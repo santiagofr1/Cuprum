@@ -20,7 +20,7 @@ from cuprum.server import BoardStore, make_server  # noqa: E402
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ui") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck"))
+    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
     store = BoardStore(find_project(folder))
     store.load()
     srv = make_server(store, 8860)
@@ -200,4 +200,40 @@ def test_confirm_all_visible(page, app):
     data = tomllib.loads((app[1] / "cuprum.toml").read_text())
     assert data["nets"]["+12V"] == {"kind": "power", "v_max": 12}
     assert "+5V" not in data["nets"]
+    assert not page.errors, page.errors
+
+
+def test_run_tab(page, app):
+    tab(page, "Correr")
+    page.wait_for_selector("#missing")
+    page.click("#run-btn")
+    page.wait_for_selector("#check-rows .spin", timeout=10000)
+    assert page.locator("#run-btn").is_disabled()
+    page.wait_for_selector("#counts", timeout=180000)
+    assert page.locator("#run-btn").is_enabled()
+    assert page.locator(".check-row").count() >= 8
+    assert page.locator(".check-row[data-status='running']").count() == 0
+    assert (app[1] / "cuprum-results" / "latest.json").exists()
+    page.evaluate("window.cuprum.viewer.fit()")
+    page.screenshot(path=str(SHOTS / "cuprum_f3_resultados.png"))
+    finding = page.locator(".finding", has_text="allowed current").first
+    if finding.count() == 0:
+        finding = page.locator(".finding").first
+    before = view(page)["s"]
+    finding.click()
+    assert view(page)["s"] > before * 2
+    assert page.locator("#viewer circle.mark").count() >= 1
+    options = page.locator("#map-select option").all_inner_texts()
+    dens = next(o for o in options if o.startswith("Current density") and "B.Cu" in o)
+    page.select_option("#map-select", label=dens)
+    assert page.locator("#viewer [data-overlay='results'] image").count() == 1
+    assert page.locator("#colorbar .cb-grad").count() == 1
+    page.evaluate("window.cuprum.viewer.fit()")
+    page.screenshot(path=str(SHOTS / "cuprum_f3_densidad.png"))
+    pot = next(o for o in options if o.startswith("DC drop") and "B.Cu" in o)
+    page.select_option("#map-select", label=pot)
+    page.fill("#map-opacity", "60")
+    page.screenshot(path=str(SHOTS / "cuprum_f3_potencial.png"))
+    page.select_option("#map-select", label="No map")
+    assert page.locator("#viewer [data-overlay='results']").count() == 0
     assert not page.errors, page.errors

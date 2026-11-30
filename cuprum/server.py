@@ -13,6 +13,7 @@ from .board_json import board_to_json
 from .config import TOML_NAME, Ctx, inferred_json, load_toml, merged, save_toml, validate
 from .geometry import net_copper
 from .infer import infer
+from .runner import RunInput, RunState, check_plan, latest
 from .schematic import _stamp, load_netlist
 
 WEB = (Path(__file__).parent / "web").resolve()
@@ -33,6 +34,7 @@ class BoardStore:
         self.netlist = None
         self.inferred = None
         self._copper = {}
+        self.run = None
 
     def load(self):
         with self.lock:
@@ -60,6 +62,20 @@ class BoardStore:
                 self._load()
             elif _stamp(self.project) != self.sch_stamp:
                 self._infer()
+
+    # ---- runs ----
+    def start_run(self):
+        """Start a run in a worker thread; None when one is already active."""
+        if self.run and not self.run.finished:
+            return None
+        self.run = RunState(self)  # the worker takes the board lock; a changed file is reloaded by the next request
+        self.run.start()
+        return self.run
+
+    def plan_json(self):
+        self.reload_if_changed()
+        with self.lock:
+            return check_plan(self.project, RunInput(self.board, self.facts, self.netlist, self.inferred))
 
     # ---- configuration ----
     def config_json(self):
@@ -146,12 +162,44 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.store.config_json())
             elif path == "/api/infer":
                 self._json(200, self.store.infer_json())
+            elif path == "/api/checks":
+                self._json(200, self.store.plan_json())
+            elif path == "/api/results/latest":
+                data = latest(self.store.project)
+                if data is None:
+                    self._error(404, "no results yet")
+                else:
+                    self._send(200, data, "application/json")
+            elif path.startswith("/api/run/") and path.endswith("/events"):
+                self._events(path.split("/")[3])
             else:
                 self._error(404, "no encontrado")
         except Exception as e:
             self._error(500, str(e))
 
     do_HEAD = do_GET
+
+    def _events(self, run_id):
+        run = self.store.run
+        if run is None or run.id != run_id:
+            return self._error(404, "unknown run")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        def write(kind, data):
+            if kind == "ping":
+                self.wfile.write(b": ping\n\n")
+            else:
+                self.wfile.write(f"event: {kind}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode())
+            self.wfile.flush()
+        try:
+            run.stream(write)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_PUT(self):
         path = self.path.split("?", 1)[0]
@@ -181,6 +229,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/reload":
                 self.store.reload_if_changed()
                 self._board()
+            elif path == "/api/run":
+                run = self.store.start_run()
+                if run is None:
+                    self._error(409, "a run is already active")
+                else:
+                    self._json(200, {"id": run.id})
             else:
                 self._error(404, "no encontrado")
         except Exception as e:

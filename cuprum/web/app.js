@@ -1,4 +1,5 @@
 import { Form } from "/static/form.js";
+import { Results } from "/static/results.js";
 import { Viewer } from "/static/viewer.js";
 
 const STRINGS = {
@@ -13,7 +14,8 @@ const STRINGS = {
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($("viewer"));
 const form = new Form({ viewer, side: $("side"), body: $("tab-body") });
-window.cuprum = { viewer, form };
+const results = new Results({ viewer, form, goTab: (i) => select(i) });
+window.cuprum = { viewer, form, results };
 
 function renderTabs() {
   const tabs = $("tabs");
@@ -31,11 +33,7 @@ function renderTabs() {
 function select(i) {
   [...$("tabs").children].forEach((b, k) => b.classList.toggle("active", k === i));
   form.render(i);
-  if (i < 4) return;
-  const p = document.createElement("p");
-  p.className = "placeholder";
-  p.textContent = `${STRINGS.tabs[i]}: ${STRINGS.soon}`;
-  $("tab-body").appendChild(p);
+  if (i === 4) results.render($("tab-body"));
 }
 
 async function getBoard(url, method) {
@@ -77,3 +75,4 @@ $("reload").addEventListener("click", async () => {
 
 renderTabs();
 load();
+results.init();

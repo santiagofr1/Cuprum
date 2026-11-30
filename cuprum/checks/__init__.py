@@ -1,0 +1,68 @@
+"""Check framework: Check / Result / Finding and the registry of checks.
+
+A check is `Check(id, group, title, needs, run, run_without=None)`; `run(ctx) -> Result`. `needs` lists data keys
+(`currents`, `v_max`, `schematic`, `kicad_cli`). When one is missing the runner calls `run_without` if the check
+has one, otherwise the check is skipped with an English reason.
+"""
+from dataclasses import dataclass, field
+from typing import Callable, List, Optional
+
+from ..values import fmt as _fmt
+
+STATUSES = ("pass", "warn", "fail", "info", "skipped")
+SEVERITIES = ("error", "warning", "info")
+GROUPS = ["Integrity", "Current", "Voltage"]
+
+
+@dataclass
+class Finding:
+    severity: str                       # error | warning | info
+    message: str                        # English
+    where: dict = field(default_factory=dict)        # x, y, layer, net, refs
+    provenance: List[dict] = field(default_factory=list)  # [{what, source}] inputs it relied on
+    data: dict = field(default_factory=dict)
+
+
+@dataclass
+class Result:
+    status: str
+    summary: str
+    findings: List[Finding] = field(default_factory=list)
+    overlays: List[dict] = field(default_factory=list)
+    data: dict = field(default_factory=dict)
+
+
+@dataclass
+class Check:
+    id: str
+    group: str
+    title: str
+    needs: List[str]
+    run: Callable
+    run_without: Optional[Callable] = None
+
+
+_REGISTRY: List[Check] = []
+
+
+def register(*checks):
+    for c in checks:
+        if all(c.id != x.id for x in _REGISTRY):
+            _REGISTRY.append(c)
+
+
+def all_checks() -> List[Check]:
+    """Every registered check in group order (registration order inside a group)."""
+    from . import current, integrity, voltage  # noqa: F401  (importing registers their checks)
+    order = {g: i for i, g in enumerate(GROUPS)}
+    return sorted(_REGISTRY, key=lambda c: order.get(c.group, 99))
+
+
+def worst_status(findings, ok="pass"):
+    sev = {f.severity for f in findings}
+    return "fail" if "error" in sev else "warn" if "warning" in sev else ok
+
+
+def fmt(v, digits=3):
+    """Number with a decimal point and `digits` significant digits (values.fmt uses the Spanish comma)."""
+    return _fmt(v, digits).replace(",", ".")

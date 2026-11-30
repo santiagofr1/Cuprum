@@ -82,9 +82,10 @@ docs/DESIGN.md            this file
 | GET | `/api/config` | merged JSON for the form: every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to `<project>/cuprum.toml`; returns the merged JSON or 400 `{errors: [{path, message}]}` |
 | GET | `/api/infer` | inference results only |
-| POST | `/api/run` | start a run, returns `{id}` |
-| GET | `/api/run/<id>/events` | Server-Sent Events: `progress`, `check`, `done` |
+| POST | `/api/run` | start a run, returns `{id}`; 409 while one is active |
+| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
+| GET | `/api/checks` | the check plan: `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback}]` (the Run tab lists `missing`) |
 | GET | `/api/report` | static HTML report of the last run |
 
 Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
@@ -151,6 +152,7 @@ airflow = "natural"       # natural | forced
 air_speed_ms = 0          # used when forced
 copper_rise_c = 10        # allowed temperature rise of the copper
 fab = "generic"           # generic | jlcpcb | pcbway: manufacturing rule set
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }   # optional per-layer copper thickness, overrides the stackup
 
 [nets."/V_Load"]
 kind = "power"            # power | ground | signal | analog | switching | highspeed
@@ -195,7 +197,8 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): salida de 3,3 V".
 - **Regulators**: value or lib part matches `(AMS|LM|LD|AP|MCP|XC|TLV|TPS|RT|MP|LMR|LM2596|L78|78)\w*`
   and the part has an input pin (VIN/IN/VI), an output pin (VO/VOUT/OUT/SW/LX/PH) and GND or FB.
   Output voltage from a `-3.3`/`-5.0`/`33`/`50` suffix (and `78xx`); when unreadable and FB has a
-  resistor divider to the output net and GND: Vout = Vref·(1 + Rtop/Rbot), Vref 0.8 V (a `default`
+  resistor divider to the output net and GND: Vout = Vref·(1 + Rtop/Rbot), Vref from the `FB_VREF` table in `infer.py` (datasheet values with their URL: MP2307, MP1584,
+  MP2315 0.791 V, LM2596, LM2576, TPS5430, TPS54331, XL4015, AP3012, MT3608) or 0.8 V as a `default`
   assumption, said in the `why`; it never overrides a voltage given by the net name, it only adds a
   note). The output net gets the voltage, the input net gets v_max ≥ output ("entrada del regulador").
 - **Switching nodes**: a net on a regulator SW/LX/PH pin that also touches an inductor → kind
@@ -250,8 +253,11 @@ live in a `STRINGS` object per file.
    ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode.
 4. **Componentes**: table ref / valor / P (W) / disipador / θjb / Tmax of the heat candidates (plus any
    part with declared values); clicking a row zooms to the footprint and outlines it.
-5. **Correr**: placeholder "Próximamente" until the runner exists. It will list missing data at the
-   top ("sin corrientes declaradas, el chequeo de densidad informa capacidad, no pasa/falla").
+5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, one
+   row per check (CSS spinner while running), counts by status, findings grouped by check and sorted
+   error, warning, info (click: `viewer.zoomTo(x, y, 6)` + mark + select its net; each shows its provenance
+   tags), a maps selector (check · case · layer) with colour bar and opacity slider, and the latest stored
+   result loaded on startup. The copper table of the Environment tab is editable (`copper_um`).
 
 Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref)`,
 `viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`),
@@ -259,7 +265,8 @@ Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(r
 
 ## Checks
 
-Each check module exposes `CHECKS = [Check(id, group, title, needs, run)]`; `run(ctx)` returns
+Check modules register their checks with `register(Check(id, group, title, needs, run, run_without=None))`
+(`checks/__init__.py`; `checks/context.py` has the `Context`; the user interface and all result text are English); `run(ctx)` returns
 `Result(status, summary, findings, overlays, data)`. `status` is `pass | warn | fail | info |
 skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs), `provenance`.
 
@@ -268,15 +275,15 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 | Integrity | DRC + schematic parity | `kicad-cli pcb drc --schematic-parity --severity-all --refill-zones --format json` | no errors |
 | Integrity | ERC | `kicad-cli sch erc --format json` | no errors |
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, annular ring, drill, hole-to-copper, silk to pad) | no errors |
-| Current | Current density | DC solver per current case; current per unit width at each cell vs the IPC-2152 width for `copper_rise_c` | max ratio ≤ 1 |
+| Current | Current density | DC solver per current case; I_local = Js × local width (EDT based) vs the IPC-2221 current (k 0.048 outer, 0.024 inner) for `copper_rise_c`; cells within 1 mm of an injection pad are skipped (radial spreading) | max ratio ≤ 1 (warn > 0.8) |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
 | Current | Thermal reliefs | spokes of pads in a current path: solver current vs spoke capacity | ≤ 1 |
 | Current | Fusing | Onderdonk: the narrowest copper in a fault path must survive `fault_amps` for 1 s | survives |
 | Voltage | DC drop | solver: drop between injections, loss in W | drop ≤ 2 % of v_max (warn) |
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
-| Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω): error voltage seen by the sense nets attached to its pads vs ideal | ≤ 1 % of shunt drop |
-| Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max, vs IPC-2221B (B2 outer uncoated, B1 inner) | meets table |
+| Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
+| Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1 (B2 outer uncoated, B1 inner; above 500 V the per-volt term is added to the 301-500 V value). Without voltages: the tightest gap per layer and the voltage it holds | meets table |
 | Thermal | Coupled heat map | 2D FD per layer with vertical coupling through FR4 and vias; sources = part power + copper I²R from the solver; convection natural (h from plate correlation) or forced; radiation ε = 0.9 linearised | every part ≤ t_max, copper rise ≤ copper_rise_c |
 | Thermal | Junction | board temperature under the part + P·θjb | ≤ t_max |
 | Thermal | Thermal vias | hot parts (> 0.5 W) with an exposed pad: vias under the pad | ≥ 1 per 0.25 W (warn) |
@@ -297,7 +304,7 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 
 ## Solvers
 
-- **dc.py**: grid of `step` mm (default 0.2, coarser automatically if the grid exceeds 3 M
+- **dc.py** (`solvers/width.py` holds the width, medial axis and IPC/Onderdonk formulas): the grid covers only the net's bbox + 1 mm; vias and plated holes join every adjacent copper pair they span, spread over the cells of the barrel; the reference nodes are eliminated (Dirichlet), direct solve up to 400 k unknowns, Jacobi-preconditioned CG above; grid of `step` mm (default 0.2, coarser automatically if the grid exceeds 3 M
   cells); one node per copper cell per layer; sheet conductance `t/ρ` between neighbours;
   vias and plated holes join their layers with barrel conductance; injections spread over the
   pad's cells; reference = first injection; solve only the component connected to it
@@ -312,7 +319,10 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 
 ## Results
 
-`cuprum-results/<timestamp>.json` next to the project plus `latest.json`, and the HTML report.
+`cuprum-results/<timestamp>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and the HTML report (later phase).
+Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`.
+`--run` prints `[PASS|WARN|FAIL|INFO|SKIP] Group · Title — summary` per check and exits 1 on any FAIL.
+Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`), copied over the project's own `.kicad_dru` in a temporary copy of the project.
 The results tab lists findings by severity; clicking one calls `viewer.zoomTo` and shows its
 marker. Maps (current density, potential, temperature) are overlay images with a colour bar,
 one selector per case and layer.

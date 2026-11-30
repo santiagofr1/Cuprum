@@ -14,6 +14,7 @@ KINDS = KIND_ORDER
 AIRFLOW = ["natural", "forced"]
 FABS = ["generic", "jlcpcb", "pcbway"]
 ENV_FIELDS = ["ambient_c", "airflow", "air_speed_ms", "copper_rise_c", "fab"]
+ENV_ALL = ENV_FIELDS + ["copper_um"]  # copper_um: {layer name: thickness in um}, overrides the stackup
 PART_FIELDS = ["power_w", "heatsink", "theta_jb", "t_max_c"]
 
 
@@ -24,6 +25,7 @@ class Environment:
     air_speed_ms: Optional[float] = None
     copper_rise_c: Optional[float] = None
     fab: Optional[str] = None
+    copper_um: Optional[Dict[str, float]] = None
 
 
 @dataclass
@@ -58,7 +60,7 @@ class Declared:
 
     def to_dict(self):
         def clean(o):
-            return {k: v for k, v in vars(o).items() if v is not None}
+            return {k: v for k, v in vars(o).items() if v is not None and v != {}}
         return {"environment": clean(self.environment),
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
                 "currents": [vars(c).copy() for c in self.currents],
@@ -67,7 +69,7 @@ class Declared:
 
 def declared_from_dict(d: dict) -> Declared:
     """Build Declared from already validated JSON/TOML structure."""
-    env = Environment(**{k: v for k, v in d.get("environment", {}).items() if k in ENV_FIELDS})
+    env = Environment(**{k: v for k, v in d.get("environment", {}).items() if k in ENV_ALL})
     nets = {n: NetSettings(**{k: v for k, v in s.items() if k in ("kind", "v_max")}) for n, s in d.get("nets", {}).items()}
     cur = [CurrentCase(name=c.get("name", ""), net=c.get("net", ""), injections=[dict(i) for i in c.get("injections", [])],
                        fault_amps=c.get("fault_amps", 0)) for c in d.get("currents", [])]
@@ -115,7 +117,7 @@ def toml_text(declared: Declared, project_name="") -> str:
     out = [f"# Cuprum settings for {project_name}. Only values you declared are stored; the rest is inferred on every run.", ""]
     if d["environment"]:
         out.append("[environment]")
-        out += [f"{k} = {_v(d['environment'][k])}" for k in ENV_FIELDS if k in d["environment"]]
+        out += [f"{k} = {_v(d['environment'][k])}" for k in ENV_ALL if k in d["environment"]]
         out.append("")
     for name in sorted(d["nets"]):
         out.append(f"[nets.{_s(name)}]")
@@ -178,7 +180,10 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
                "soa": d.soa if d and d.soa else []}
         parts.append(row)
     parts.sort(key=lambda r: (not r["candidate"], r["ref"]))
-    return {"environment": env, "stackup": [{"layer": k, "copper_um": v.to_dict()} for k, v in inf.stackup.items()],
+    over = declared.environment.copper_um or {}
+    stackup = [{"layer": k, "copper_um": ({"value": over[k], "source": "declared", "why": "declarado en cuprum.toml"}
+                                          if k in over else v.to_dict())} for k, v in inf.stackup.items()]
+    return {"environment": env, "stackup": stackup,
             "nets": nets, "currents": currents, "parts": parts,
             "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
                             "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],

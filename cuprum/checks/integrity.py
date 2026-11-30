@@ -1,0 +1,129 @@
+"""Integrity checks that call kicad-cli: DRC with schematic parity, ERC and the fab rule set."""
+import collections
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from . import Check, Finding, Result, register
+
+FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
+IGNORE = shutil.ignore_patterns("*-backups", "cuprum-results", ".git", "fp-info-cache", "*.lck", "*.kicad_prl")
+SEV = {"error": "error", "warning": "warning"}
+
+
+def _copy(project, tmp):
+    dst = Path(tmp) / "p"
+    shutil.copytree(project.dir, dst, ignore=IGNORE)
+    return dst
+
+
+def _run(cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def _drc_json(ctx, folder, parity, out):
+    cmd = ["kicad-cli", "pcb", "drc", "--severity-all", "--refill-zones", "--format", "json", "-o", str(out)]
+    if parity:
+        cmd.append("--schematic-parity")
+    code, text = _run(cmd + [str(folder / ctx.project.pcb.name)])
+    if not out.exists():
+        raise RuntimeError(f"kicad-cli drc failed: {text[-300:]}")
+    return json.loads(out.read_text())
+
+
+def _items(report):
+    for kind in ("violations", "unconnected_items", "schematic_parity"):
+        for v in report.get(kind, []):
+            yield kind, v
+
+
+def _finding(v, prov):
+    item = (v.get("items") or [{}])[0]
+    pos = item.get("pos") or {}
+    where = {}
+    if pos:
+        where = {"x": round(pos["x"], 3), "y": round(pos["y"], 3)}
+    refs = [it.get("description", "") for it in v.get("items", [])]
+    return Finding(SEV.get(v.get("severity"), "info"), f"{v.get('description', v.get('type'))}: {'; '.join(refs)}",
+                   where, prov, {"type": v.get("type")})
+
+
+def _drc(ctx):
+    parity = ctx.project.sch is not None
+    ctx.progress("Running kicad-cli DRC" + (" with schematic parity" if parity else ""))
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _copy(ctx.project, tmp)
+        report = _drc_json(ctx, folder, parity, Path(tmp) / "drc.json")
+    prov = [ctx.prov("board design rules (.kicad_pro, .kicad_dru)", "declared")]
+    findings, counts = [], collections.Counter()
+    for kind, v in _items(report):
+        if v.get("severity") not in SEV:
+            continue
+        findings.append(_finding(v, prov))
+        counts[(v["severity"], v["type"])] += 1
+    errors = sum(n for (s, _), n in counts.items() if s == "error")
+    warnings = sum(n for (s, _), n in counts.items() if s == "warning")
+    by_type = ", ".join(f"{t} x{n}" for (_, t), n in counts.most_common(6))
+    status = "fail" if errors else "warn" if warnings else "pass"
+    summary = f"{errors} errors, {warnings} warnings" + (f" ({by_type})" if by_type else "") + \
+              ("" if parity else "; no schematic, parity not checked")
+    return Result(status, summary, findings, [], {"counts": {f"{s}:{t}": n for (s, t), n in counts.items()}})
+
+
+def _erc(ctx):
+    ctx.progress("Running kicad-cli ERC")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _copy(ctx.project, tmp)
+        out = Path(tmp) / "erc.json"
+        _run(["kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "-o", str(out),
+              str(folder / ctx.project.sch.name)])
+        if not out.exists():
+            raise RuntimeError("kicad-cli erc produced no report")
+        report = json.loads(out.read_text())
+    prov = [ctx.prov("schematic", "declared")]
+    findings, counts = [], collections.Counter()
+    for sheet in report.get("sheets", []):
+        for v in sheet.get("violations", []):
+            if v.get("severity") not in SEV:
+                continue
+            f = _finding(v, prov)
+            f.where = {"sheet": sheet.get("path", "/")}  # schematic coordinates are not board coordinates
+            findings.append(f)
+            counts[(v["severity"], v["type"])] += 1
+    errors = sum(n for (s, _), n in counts.items() if s == "error")
+    warnings = sum(n for (s, _), n in counts.items() if s == "warning")
+    by_type = ", ".join(f"{t} x{n}" for (_, t), n in counts.most_common(6))
+    return Result("fail" if errors else "warn" if warnings else "pass",
+                  f"{errors} errors, {warnings} warnings" + (f" ({by_type})" if by_type else ""), findings, [], {})
+
+
+def _fab(ctx):
+    fab = ctx.env("fab")
+    rules = FAB_DIR / f"{fab}.kicad_dru"
+    ctx.progress(f"DRC against the {fab} fab rules")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _copy(ctx.project, tmp)
+        shutil.copy(rules, folder / f"{ctx.project.pcb.stem}.kicad_dru")  # replaces the project rules for this run only
+        report = _drc_json(ctx, folder, False, Path(tmp) / "fab.json")
+    prov = [ctx.env_prov("fab", "fab rule set"), ctx.prov(f"cuprum/fab/{fab}.kicad_dru", "default")]
+    findings, counts = [], collections.Counter()
+    for _, v in _items(report):
+        if "rule 'fab:" not in v.get("description", "") or v.get("severity") not in SEV:
+            continue
+        findings.append(_finding(v, prov))
+        counts[v["type"]] += 1
+    if not findings:
+        return Result("pass", f"meets the {fab} fab rules", [], [], {"fab": fab})
+    summary = f"{len(findings)} violations of the {fab} rules (" + ", ".join(f"{t} x{n}" for t, n in counts.most_common(6)) + ")"
+    return Result("fail" if any(f.severity == "error" for f in findings) else "warn", summary, findings, [],
+                  {"fab": fab, "counts": dict(counts)})
+
+
+register(
+    Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_cli"], _drc),
+    Check("integrity.erc", "Integrity", "ERC", ["kicad_cli", "schematic"], _erc),
+    Check("integrity.fab", "Integrity", "Fab rules", ["kicad_cli"], _fab),
+)

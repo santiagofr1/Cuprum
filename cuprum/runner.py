@@ -1,0 +1,174 @@
+"""Runs every registered check in order, catching errors per check, and saves the results as JSON."""
+import json
+import threading
+import time
+import traceback
+from dataclasses import asdict, dataclass
+from datetime import datetime
+
+import numpy as np
+
+from .checks import GROUPS, Finding, Result, all_checks
+from .checks.context import MISSING_TEXT, Cancelled, Context
+from .config import TOML_NAME, load_toml, merged
+
+RESULTS_DIR = "cuprum-results"
+STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP"}
+
+
+@dataclass
+class RunInput:
+    """What a run needs from the loaded project (the BoardStore fills it)."""
+    board: object
+    facts: dict
+    netlist: object
+    inferred: object
+
+
+def _default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(f"not serializable: {type(o)}")
+
+
+def make_context(project, inp, progress=None, cancel=None):
+    declared = load_toml(project.dir / TOML_NAME)
+    m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
+    ctx = Context(project, inp.board, inp.facts, inp.netlist, inp.inferred, declared, m, progress)
+    if cancel is not None:
+        ctx.cancel = cancel
+    return ctx
+
+
+def check_plan(project, inp):
+    """[{id, group, title, needs, missing: [{need, message, tab}]}] for the Run tab."""
+    ctx = make_context(project, inp)
+    out = []
+    for c in all_checks():
+        miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]} for n in ctx.missing(c.needs)]
+        out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
+                    "has_fallback": c.run_without is not None})
+    return out
+
+
+def _run_one(check, ctx):
+    missing = ctx.missing(check.needs)
+    if missing:
+        if check.run_without is None:
+            return Result("skipped", "; ".join(MISSING_TEXT[n][0] for n in missing))
+        res = check.run_without(ctx)
+        res.data["without_data"] = missing
+        return res
+    return check.run(ctx)
+
+
+def run_all(project, config: RunInput, on_event=None, cancel=None):
+    """Run every check; on_event(kind, data) gets 'progress', 'check' and 'done'. Returns the results dict."""
+    emit = on_event or (lambda kind, data: None)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    t0 = time.time()
+    current = {"id": None}
+    ctx = make_context(project, config, lambda msg: emit("progress", {"check": current["id"], "message": msg}), cancel)
+    checks = all_checks()
+    emit("progress", {"phase": "start", "id": stamp,
+                      "checks": [{"id": c.id, "group": c.group, "title": c.title} for c in checks]})
+    out = []
+    for c in checks:
+        current["id"] = c.id
+        emit("progress", {"check": c.id, "state": "running", "message": c.title})
+        t = time.time()
+        try:
+            res = _run_one(c, ctx)
+        except Cancelled:
+            emit("done", {"id": stamp, "cancelled": True})
+            return None
+        except Exception as e:  # a failing check must not stop the run
+            res = Result("fail", f"internal error: {e}",
+                         [Finding("error", f"internal error: {e}", {}, [], {"traceback": traceback.format_exc()})],
+                         [], {"traceback": traceback.format_exc()})
+        row = {"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "status": res.status,
+               "summary": res.summary, "elapsed_s": round(time.time() - t, 2),
+               "findings": [asdict(f) for f in res.findings], "overlays": res.overlays, "data": res.data}
+        out.append(row)
+        emit("check", {k: row[k] for k in ("id", "group", "title", "status", "summary", "elapsed_s")} |
+             {"findings": len(row["findings"]), "overlays": len(row["overlays"])})
+    counts = {s: sum(1 for r in out if r["status"] == s) for s in STATUS_LABEL}
+    results = {"id": stamp, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
+               "elapsed_s": round(time.time() - t0, 2), "counts": counts, "checks": out}
+    save(project, results)
+    emit("done", {"id": stamp, "counts": counts, "elapsed_s": results["elapsed_s"]})
+    return results
+
+
+def save(project, results):
+    folder = project.dir / RESULTS_DIR
+    folder.mkdir(exist_ok=True)
+    text = json.dumps(results, default=_default, separators=(",", ":"))
+    (folder / f"{results['id']}.json").write_text(text)
+    (folder / "latest.json").write_text(text)
+
+
+def latest(project):
+    p = project.dir / RESULTS_DIR / "latest.json"
+    return p.read_bytes() if p.exists() else None
+
+
+def format_line(row):
+    return f"[{STATUS_LABEL[row['status']]}] {row['group']} · {row['title']} — {row['summary']}"
+
+
+class RunState:
+    """One run in a worker thread; events are kept so late SSE subscribers can replay them."""
+
+    def __init__(self, store):
+        self.id = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.store = store
+        self.events = []
+        self.cond = threading.Condition()
+        self.finished = False
+        self.cancel = threading.Event()
+
+    def emit(self, kind, data):
+        with self.cond:
+            self.events.append((kind, data))
+            if kind == "done":
+                self.finished = True
+            self.cond.notify_all()
+
+    def start(self):
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def _work(self):
+        try:
+            with self.store.lock:  # pcbnew is not thread safe: the run owns the board
+                if self.store.project.pcb.stat().st_mtime != self.store.mtime:
+                    self.store._load()
+                run_all(self.store.project, RunInput(self.store.board, self.store.facts, self.store.netlist,
+                                                     self.store.inferred), self.emit, self.cancel)
+        except Exception as e:
+            self.emit("done", {"id": self.id, "error": str(e)})
+        finally:
+            if not self.finished:
+                self.emit("done", {"id": self.id})
+
+    def stream(self, write):
+        """Call write(kind, data) for every event until the run is done."""
+        i = 0
+        while True:
+            with self.cond:
+                while i >= len(self.events) and not self.finished:
+                    self.cond.wait(15)
+                    if i >= len(self.events) and not self.finished:
+                        break
+                batch, i = self.events[i:], len(self.events)
+                end = self.finished and i >= len(self.events)
+            for kind, data in batch:
+                write(kind, data)
+            if not batch:
+                write("ping", {})
+            if end:
+                return

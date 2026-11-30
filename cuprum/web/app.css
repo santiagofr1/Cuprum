@@ -158,3 +158,32 @@ table.parts th, table.parts td { padding-left: 2px; padding-right: 2px; }
 #form-footer button { font-size: 12px; padding: 5px 9px; white-space: nowrap; }
 #form-footer .foot-row { flex-wrap: wrap; }
 #dirty { flex: 1; min-width: 110px; }
+
+/* ---- results tab ---- */
+.run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
+.small { font-size: 11px; }
+.missing-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; font-size: 12px; }
+button.link { background: none; border: 0; color: #58a6ff; padding: 2px 4px; cursor: pointer; font-size: 12px; white-space: nowrap; }
+.st-pass { --st: #3fb950; } .st-warn { --st: #d29922; } .st-fail { --st: #f85149; }
+.st-info { --st: #58a6ff; } .st-skipped, .st-queued { --st: #6e7681; }
+.badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 2px solid var(--st); color: var(--st); margin: 0 6px 4px 0; }
+.counts { width: 100%; }
+.dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--st, #6e7681); background: transparent; margin-top: 3px; }
+.spin { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 2px solid #30363d; border-top-color: #58a6ff; animation: cuprum-spin .8s linear infinite; margin-top: 3px; }
+@keyframes cuprum-spin { to { transform: rotate(360deg); } }
+.check-row { display: flex; gap: 10px; padding: 5px 0; align-items: flex-start; }
+.check-main { flex: 1; min-width: 0; }
+.check-title { font-size: 13px; }
+.fgroup { margin-bottom: 14px; }
+.fgroup-title { font-weight: 600; font-size: 12px; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+.finding { display: flex; gap: 10px; padding: 6px 4px; border-top: 1px solid var(--line); cursor: pointer; font-size: 12px; }
+.finding:hover { background: #222; }
+.finding.sev-error .dot { --st: #f85149; background: #f85149; }
+.finding.sev-warning .dot { --st: #d29922; }
+.finding.sev-info .dot { --st: #58a6ff; }
+.fbody { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.tag { font-size: 10px; padding: 0 6px; border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); color: var(--muted); }
+.cb-grad { height: 10px; border-radius: 3px; margin: 4px 0; }
+.cb-ends { display: flex; justify-content: space-between; }
+#maps input[type=range] { vertical-align: middle; margin-left: 8px; }

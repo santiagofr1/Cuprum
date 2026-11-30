@@ -10,6 +10,23 @@ from .infer_parts import infer_parts
 from .schematic import Netlist, parse_rating, parse_value
 from .values import Value, fmt
 
+# Feedback reference voltage (V) of common adjustable regulators: (regex on value/part, Vref, source).
+# Each value was read from the manufacturer datasheet (TPS/LM from TI, XL4015 from XLSEMI, MP2315 and MP2307 from
+# MPS, MT3608 from the vendor PDF); the MP1584 and AP3012 URLs are reproductions of the datasheet table.
+FB_VREF = [
+    (re.compile(r"MP2307", re.I), 0.925, "https://cdn-shop.adafruit.com/datasheets/MP2307_r1.9.pdf"),
+    (re.compile(r"MP1584", re.I), 0.8, "https://digibuo.uniovi.es/dspace/bitstream/handle/10651/80287/Anexos%20TFM%20Alba%20Gonz%C3%A1lez%20Fern%C3%A1ndez.pdf"),
+    (re.compile(r"MP2315", re.I), 0.791, "https://www.monolithicpower.com/en/documentview/productdocument/index/version/2/document_type/Datasheet/lang/en/sku/MP2315/"),
+    (re.compile(r"LM2596", re.I), 1.23, "https://www.ti.com/lit/ds/symlink/lm2596.pdf"),
+    (re.compile(r"LM2576", re.I), 1.23, "https://www.ti.com/lit/ds/symlink/lm2576.pdf"),
+    (re.compile(r"TPS5430", re.I), 1.221, "https://www.ti.com/lit/ds/symlink/tps5430.pdf"),
+    (re.compile(r"TPS54331", re.I), 0.8, "https://www.ti.com/lit/ds/symlink/tps54331.pdf"),
+    (re.compile(r"XL4015", re.I), 1.25, "http://www.xlsemi.com/datasheet/XL4015-EN.pdf"),
+    (re.compile(r"AP3012", re.I), 1.25, "https://www.diodes.com/datasheet/download/AP3012.pdf"),
+    (re.compile(r"MT3608", re.I), 0.6, "https://www.olimex.com/Products/Breadboarding/BB-PWR-3608/resources/MT3608.pdf"),
+]
+DEFAULT_VREF = 0.8
+
 KIND_ORDER = ["power", "ground", "switching", "analog", "highspeed", "signal"]
 REG_PREFIX = re.compile(r"^(AMS|LM|LD|AP|MCP|XC|TLV|TPS|RT|MP|LMR|LM2596|L78|78)\w*", re.I)
 IN_FN, OUT_FN, SW_FN = {"VIN", "IN", "VI"}, {"VO", "VOUT", "OUT"}, {"SW", "LX", "PH"}
@@ -133,7 +150,17 @@ def _detect_regulators(nl: Netlist, is_ground):
     return regs
 
 
-def _fb_divider(nl, reg, fb_net, is_ground, vref=0.8):
+def _vref_for(*texts):
+    """(Vref, why, from_table) from the FB_VREF table, or the 0.8 V default."""
+    for rx, v, url in FB_VREF:
+        if any(rx.search(t or "") for t in texts):
+            return v, f"dato del fabricante ({url})", True
+    return DEFAULT_VREF, "supuesto, sin dato del fabricante", False
+
+
+def _fb_divider(nl, reg, fb_net, is_ground):
+    comp = nl.components.get(reg.ref)
+    vref, vref_src, known = _vref_for(reg.value, comp.part if comp else "")
     top = bot = None
     for n in nl.nets.get(fb_net, []):
         if n.ref == reg.ref or not n.ref.startswith("R"):
@@ -150,9 +177,9 @@ def _fb_divider(nl, reg, fb_net, is_ground, vref=0.8):
     if top and bot:
         v = vref * (1 + top[1] / bot[1])
         reg.fb_derived = True
-        reg.vout = Value(round(v, 3), "inferred",
+        reg.vout = Value(round(v, 3), "inferred" if known else "default",
                          f"{reg.value} ({reg.ref}): divisor FB {top[0]}/{bot[0]} con Vref {fmt(vref)} V "
-                         f"(supuesto, sin dato del fabricante) da {fmt(v)} V")
+                         f"({vref_src}) da {fmt(v)} V")
         if not reg.vout_net:
             reg.vout_net = top[2]
 

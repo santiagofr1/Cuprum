@@ -212,7 +212,7 @@ def test_merged_provenance(pot, tmp_path):
 @pytest.fixture()
 def tmp_server(tmp_path):
     folder = tmp_path / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck"))
+    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
     store = BoardStore(find_project(folder))
     store.load()
     srv = make_server(store, 8850)

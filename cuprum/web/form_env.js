@@ -1,5 +1,5 @@
 // Entorno tab: ambient temperature, airflow, copper rise, fab, and the read-only stackup.
-import { field, h, P, ring } from "./form_common.js";
+import { field, h, P } from "./form_common.js";
 
 const STRINGS = {
   ambient: "Temperatura ambiente (°C)",
@@ -36,6 +36,7 @@ export function renderEnv(form, body) {
     h("table", { class: "grid" },
       h("thead", {}, h("tr", {}, h("th", {}, STRINGS.layer), h("th", {}, STRINGS.copper))),
       h("tbody", {}, form.config.stackup.map((s) => h("tr", {}, h("td", {}, s.layer),
-        h("td", {}, ring(h("span", { class: "ro" }, String(s.copper_um.value)), s.copper_um)))))),
+        h("td", {}, field(form, { type: "number", path: ["environment", "copper_um", s.layer], state: s.copper_um,
+          min: 1, errorPath: `environment.copper_um.${s.layer}` })))))),
   );
 }

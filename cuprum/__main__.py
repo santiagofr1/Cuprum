@@ -6,22 +6,42 @@ import webbrowser
 from .project import ProjectError, find_project
 
 
+def run_headless(project):
+    """Load, run every check, print one line per check and write cuprum-results/. Exit 1 on any FAIL."""
+    from .board import board_facts, load_board
+    from .infer import infer
+    from .runner import RunInput, format_line, run_all
+    from .schematic import load_netlist
+    try:
+        board = load_board(project.pcb)
+    except Exception as e:
+        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+        return 1
+    facts = board_facts(project, board)
+    netlist = load_netlist(project)
+    results = run_all(project, RunInput(board, facts, netlist, infer(project, facts, netlist)),
+                      lambda kind, data: None)
+    for row in results["checks"]:
+        print(format_line(row), flush=True)
+    print(f"Results: {project.dir / 'cuprum-results' / 'latest.json'}")
+    return 1 if results["counts"]["fail"] else 0
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="cuprum", description="Revisa un proyecto KiCad 10 como lo haria un banco de pruebas.")
+    ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
     ap.add_argument("project", help="carpeta del proyecto, o un .kicad_pro / .kicad_pcb")
     ap.add_argument("--port", type=int, default=8765, help="puerto (si esta ocupado se prueban los 20 siguientes)")
     ap.add_argument("--no-browser", action="store_true", help="no abrir el navegador")
     ap.add_argument("--run", action="store_true", help="modo sin interfaz: corre los chequeos y escribe el informe")
     args = ap.parse_args(argv)
 
-    if args.run:
-        print("not implemented yet", file=sys.stderr)
-        return 2
     try:
         project = find_project(args.project)
     except ProjectError as e:
         print(f"Cuprum: {e}", file=sys.stderr)
         return 1
+    if args.run:
+        return run_headless(project)
 
     from .server import BoardStore, make_server
     store = BoardStore(project)

@@ -115,6 +115,29 @@ def copper_by_net(board, layer_id):
     return {code: unary_union(g) for code, g in parts.items()}
 
 
+def copper_all_by_net(board, layer_id):
+    """{net name: geometry} of zones, tracks, vias and pads on one layer, every net in a single pass."""
+    parts = {}
+    add = lambda name, g: parts.setdefault(name, []).append(g)
+    for z in board.Zones():
+        if not z.GetIsRuleArea() and z.IsOnLayer(layer_id):
+            add(z.GetNetname(), poly_set(z.GetFilledPolysList(layer_id)))
+    for t in board.GetTracks():
+        cls = t.GetClass()
+        if cls == "PCB_VIA":
+            if layer_id in via_layer_ids(board, t):
+                p = t.GetPosition()
+                add(t.GetNetname(), Point(MM(p.x), MM(p.y)).buffer(MM(t.GetWidth(layer_id)) / 2, 16))
+        elif t.GetLayer() == layer_id:
+            line = LineString(_arc_points(t) if cls == "PCB_ARC" else [_xy(t.GetStart()), _xy(t.GetEnd())])
+            add(t.GetNetname(), line.buffer(MM(t.GetWidth()) / 2, 8))
+    for fp in board.GetFootprints():
+        for pad in fp.Pads():
+            if pad.IsOnLayer(layer_id) and pad.GetNetname():
+                add(pad.GetNetname(), pad_geom(pad, layer_id))
+    return {n: unary_union(g) for n, g in parts.items() if n}
+
+
 def outline(board):
     """Board outline (Edge.Cuts) as a shapely geometry."""
     ps = pcbnew.SHAPE_POLY_SET()
@@ -123,15 +146,19 @@ def outline(board):
 
 
 class Grid:
-    """Raster grid over the board edges bounding box; `step` in mm."""
+    """Raster grid over the board edges bounding box (or over `bbox` = x0, y0, x1, y1 in mm); `step` in mm.
 
-    def __init__(self, board, step):
-        bb = board.GetBoardEdgesBoundingBox()
-        self.bbox = (MM(bb.GetLeft()), MM(bb.GetTop()), MM(bb.GetRight()), MM(bb.GetBottom()))
+    Cell (i, j) is centred at (x0 + j*step, y0 + i*step)."""
+
+    def __init__(self, board, step, bbox=None):
+        if bbox is None:
+            bb = board.GetBoardEdgesBoundingBox()
+            bbox = (MM(bb.GetLeft()), MM(bb.GetTop()), MM(bb.GetRight()), MM(bb.GetBottom()))
+        self.bbox = tuple(bbox)
         self.x0, self.y0 = self.bbox[0], self.bbox[1]
         self.step = step
-        self.nx = int(np.ceil(MM(bb.GetWidth()) / step)) + 1
-        self.ny = int(np.ceil(MM(bb.GetHeight()) / step)) + 1
+        self.nx = int(np.ceil((bbox[2] - bbox[0]) / step)) + 1
+        self.ny = int(np.ceil((bbox[3] - bbox[1]) / step)) + 1
 
     def cell(self, x, y):
         return int(round((y - self.y0) / self.step)), int(round((x - self.x0) / self.step))

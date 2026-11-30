@@ -1,7 +1,7 @@
 """Validation of declared values before saving (messages in Spanish, with the field path)."""
 import math
 
-from .config import AIRFLOW, ENV_FIELDS, FABS, KINDS, PART_FIELDS, declared_from_dict
+from .config import AIRFLOW, ENV_ALL, FABS, KINDS, PART_FIELDS, declared_from_dict
 
 TOP = {"environment", "nets", "currents", "parts"}
 NUM_ENV = {"ambient_c": (-100, None), "air_speed_ms": (0, None), "copper_rise_c": (0, None)}
@@ -38,8 +38,16 @@ def validate(raw, ctx: Ctx):
     env = dict_of("environment")
     for k, v in env.items():
         p = f"environment.{k}"
-        if k not in ENV_FIELDS:
+        if k not in ENV_ALL:
             err(p, f"Campo desconocido: {k}")
+        elif k == "copper_um":
+            if not isinstance(v, dict):
+                err(p, "Debe ser un objeto {capa: µm}")
+            for lname, um in (v.items() if isinstance(v, dict) else []):
+                if lname not in ctx.layers:
+                    err(f"{p}.{lname}", f"La capa {lname} no existe")
+                elif not _num(um) or um <= 0:
+                    err(f"{p}.{lname}", "Debe ser un número finito > 0")
         elif k == "airflow" and v not in AIRFLOW:
             err(p, "Debe ser natural o forced")
         elif k == "fab" and v not in FABS:

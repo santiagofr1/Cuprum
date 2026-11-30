@@ -1,4 +1,4 @@
-"""Command line entry point: python -m cuprum <project> [--port N] [--no-browser] [--run]."""
+"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run]."""
 import argparse
 import sys
 import webbrowser
@@ -29,27 +29,35 @@ def run_headless(project):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
-    ap.add_argument("project", help="carpeta del proyecto, o un .kicad_pro / .kicad_pcb")
-    ap.add_argument("--port", type=int, default=8765, help="puerto (si esta ocupado se prueban los 20 siguientes)")
-    ap.add_argument("--no-browser", action="store_true", help="no abrir el navegador")
-    ap.add_argument("--run", action="store_true", help="modo sin interfaz: corre los chequeos y escribe el informe")
+    ap.add_argument("project", nargs="?", help="project folder, or a .kicad_pro / .kicad_pcb (omit to pick one in the browser)")
+    ap.add_argument("--port", type=int, default=8765, help="port (if busy, the next 20 are tried)")
+    ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    ap.add_argument("--run", action="store_true", help="headless: run every check and write the results")
     args = ap.parse_args(argv)
 
-    try:
-        project = find_project(args.project)
-    except ProjectError as e:
-        print(f"Cuprum: {e}", file=sys.stderr)
+    if args.run and not args.project:
+        print("Cuprum: --run needs a project (folder, .kicad_pro or .kicad_pcb)", file=sys.stderr)
         return 1
+    project = None
+    if args.project:
+        try:
+            project = find_project(args.project)
+        except ProjectError as e:
+            print(f"Cuprum: {e}", file=sys.stderr)
+            return 1
     if args.run:
         return run_headless(project)
 
+    from . import picker
     from .server import BoardStore, make_server
     store = BoardStore(project)
     try:
         store.load()
     except Exception as e:  # pcbnew raises plain RuntimeError/IOError
-        print(f"Cuprum: no se pudo cargar {project.pcb}: {e}", file=sys.stderr)
+        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
         return 1
+    if project:
+        picker.recent_add(project.name, project.pro or project.pcb, project.dir)
     server = make_server(store, args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}"
     print(f"Cuprum: {url}", flush=True)

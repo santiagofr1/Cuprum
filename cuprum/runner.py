@@ -9,7 +9,7 @@ from datetime import datetime
 import numpy as np
 
 from .checks import GROUPS, Finding, Result, all_checks
-from .checks.context import MISSING_TEXT, Cancelled, Context
+from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .config import TOML_NAME, load_toml, merged
 
 RESULTS_DIR = "cuprum-results"
@@ -46,10 +46,12 @@ def make_context(project, inp, progress=None, cancel=None):
 
 def check_plan(project, inp):
     """[{id, group, title, needs, missing: [{need, message, tab}]}] for the Run tab."""
-    ctx = make_context(project, inp)
+    declared = load_toml(project.dir / TOML_NAME)
+    nets = merged(project, inp.facts, inp.netlist, inp.inferred, declared)["nets"]
     out = []
     for c in all_checks():
-        miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]} for n in ctx.missing(c.needs)]
+        miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]}
+                for n in c.needs if not has_need(n, declared, nets, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None})
     return out
@@ -77,12 +79,18 @@ def run_all(project, config: RunInput, on_event=None, cancel=None):
     emit("progress", {"phase": "start", "id": stamp,
                       "checks": [{"id": c.id, "group": c.group, "title": c.title} for c in checks]})
     out = []
+    noted = False
+    ctx.cases()
     for c in checks:
         current["id"] = c.id
         emit("progress", {"check": c.id, "state": "running", "message": c.title})
         t = time.time()
         try:
             res = _run_one(c, ctx)
+            if c.group == "Current" and not noted:
+                noted = True
+                for name, why in ctx.skipped:
+                    res.findings.append(Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", "declared")]))
         except Cancelled:
             emit("done", {"id": stamp, "cancelled": True})
             return None
@@ -145,10 +153,16 @@ class RunState:
     def _work(self):
         try:
             with self.store.lock:  # pcbnew is not thread safe: the run owns the board
-                if self.store.project.pcb.stat().st_mtime != self.store.mtime:
-                    self.store._load()
-                run_all(self.store.project, RunInput(self.store.board, self.store.facts, self.store.netlist,
-                                                     self.store.inferred), self.emit, self.cancel)
+                st = self.store.state
+                if st.project.pcb.stat().st_mtime != st.mtime:
+                    self.store.reload_if_changed()
+                    st = self.store.state
+
+                def emit(kind, data):
+                    if kind == "done":  # results are on disk by now; cache them before announcing
+                        st.results = latest(st.project)
+                    self.emit(kind, data)
+                run_all(st.project, st.run_input(), emit, self.cancel)
         except Exception as e:
             self.emit("done", {"id": self.id, "error": str(e)})
         finally:

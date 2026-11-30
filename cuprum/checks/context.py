@@ -14,6 +14,28 @@ MISSING_TEXT = {
 }
 
 
+def case_problem(c):
+    """Why a declared case cannot be solved (None when it can): it needs an entry and an exit point."""
+    amps = [i["amps"] for i in c.injections]
+    if len(amps) < 2 or not any(a > 0 for a in amps) or not any(a < 0 for a in amps):
+        return "A case needs at least one entry and one exit point"
+    return None
+
+
+def has_need(need, declared, nets, netlist):
+    """Is a data need met? `nets` is merged()['nets']. Needs no board, so the plan can be built while a run holds it."""
+    if need == "currents":
+        return any(case_problem(c) is None for c in declared.currents)
+    if need == "v_max":
+        vals = {n["v_max"]["value"] for n in nets if n["v_max"]["value"] is not None}
+        return len(vals) >= 2
+    if need == "schematic":
+        return bool(netlist.components)
+    if need == "kicad_cli":
+        return shutil.which("kicad-cli") is not None
+    return True
+
+
 class Cancelled(Exception):
     pass
 
@@ -52,6 +74,7 @@ class Context:
             for p in fp.Pads():
                 self._pads.setdefault(f"{fp.GetReference()}.{p.GetNumber()}", []).append(p)
         self._nets = {n["name"]: n for n in self.merged["nets"]}
+        self.skipped = []          # [(case name, reason)] of cases that cannot be solved
 
     # ---- run control ----
     def progress(self, msg):
@@ -62,16 +85,7 @@ class Context:
 
     # ---- data availability ----
     def has(self, need):
-        if need == "currents":
-            return any(c.injections for c in self.declared.currents)
-        if need == "v_max":
-            vals = {n["v_max"]["value"] for n in self._nets.values() if n["v_max"]["value"] is not None}
-            return len(vals) >= 2
-        if need == "schematic":
-            return bool(self.netlist.components)
-        if need == "kicad_cli":
-            return shutil.which("kicad-cli") is not None
-        return True
+        return has_need(need, self.declared, self.merged["nets"], self.netlist)
 
     def missing(self, needs):
         return [n for n in needs if not self.has(n)]
@@ -124,6 +138,13 @@ class Context:
     def k_ipc(self, layer):
         return 0.048 if self.is_outer(layer) else 0.024
 
+    def nearest_pad(self, x, y, net=None):
+        """Id of the pad closest to (x, y), preferring pads of `net`; None on a board without pads."""
+        pads = self.facts["pads"]
+        same = [p for p in pads if p["net"] == net] if net else []
+        best = min(same or pads, key=lambda p: (p["x"] - x) ** 2 + (p["y"] - y) ** 2, default=None)
+        return best["id"] if best else None
+
     def pads(self, pad_id):
         return self._pads.get(pad_id, [])
 
@@ -133,6 +154,10 @@ class Context:
             out = []
             fault_of = {c["name"]: c["fault_amps"] for c in self.merged["currents"]}
             for i, c in enumerate(self.declared.currents):
+                problem = case_problem(c)
+                if problem:
+                    self.skipped.append((c.name, problem))
+                    continue
                 inj = []
                 for it in c.injections:
                     if "pad" in it:

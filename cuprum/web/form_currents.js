@@ -1,34 +1,34 @@
-// Corrientes tab: DC current cases. Each case injects current at pads of one net; the sum must be 0.
+// Currents tab: DC current cases. Each case injects current at pads of one net; the sum must be 0.
 import { field, h, P, ring } from "./form_common.js";
 
 const STRINGS = {
-  newCase: "Nuevo caso",
-  name: "Nombre del caso",
-  net: "Red",
-  searchNet: "Buscar red…",
-  create: "Crear",
-  cancel: "Cancelar",
-  none: "Todavía no hay casos. Creá uno con «Nuevo caso».",
-  pickPads: "Elegir pads",
-  pickDone: "Terminar de elegir",
-  freePoint: "Punto libre",
-  remove: "Quitar",
-  delCase: "Borrar caso",
-  fault: "Corriente de falla (A)",
-  entra: "entra",
-  sale: "sale",
+  newCase: "New case",
+  name: "Case name",
+  net: "Net",
+  searchNet: "Search net…",
+  create: "Create",
+  cancel: "Cancel",
+  none: "No cases yet. Create one with \"New case\".",
+  pickPads: "Pick pads",
+  pickDone: "Done picking",
+  freePoint: "Free point",
+  remove: "Remove",
+  delCase: "Delete case",
+  fault: "Fault current (A)",
+  in: "in",
+  out: "out",
   amps: "A",
-  sum: "Suma",
-  padHint: "Hacé clic en un pad de la red %NET% (Esc para terminar).",
-  freeHint: "Hacé clic sobre cobre de la red %NET% (Esc para terminar).",
-  wrongNet: (pad, net, want) => `El pad ${pad} está en la red «${net}», no en «${want}». Se ignora.`,
-  notPad: "Ahí no hay un pad. Hacé clic sobre un pad.",
-  wrongCopper: (net, want) => `Ahí hay cobre de «${net || "sin red"}», no de «${want}». Se ignora.`,
-  dup: (pad) => `El pad ${pad} ya está en el caso.`,
-  needName: "Poné un nombre y elegí una red.",
-  dupName: "Ya hay un caso con ese nombre.",
-  noFault: "sin fusible: no se chequea",
-  fuse: (ref) => `fusible ${ref}`,
+  sum: "Sum",
+  padHint: "Click a pad of net %NET% (Esc to finish).",
+  freeHint: "Click on copper of net %NET% (Esc to finish).",
+  wrongNet: (pad, net, want) => `Pad ${pad} is on net "${net}", not "${want}". Ignored.`,
+  notPad: "There is no pad there. Click a pad.",
+  wrongCopper: (net, want) => `That copper belongs to "${net || "no net"}", not "${want}". Ignored.`,
+  dup: (pad) => `Pad ${pad} is already in the case.`,
+  needName: "Enter a name and choose a net.",
+  dupName: "A case with that name already exists.",
+  noFault: "no fuse: not checked",
+  fuse: (ref) => `fuse ${ref}`,
 };
 
 const dirOf = new WeakMap(); // injection -> -1 | 1 (kept apart so zero amps still remember the direction)
@@ -40,7 +40,7 @@ export function renderCurrents(form, body) {
   const current = () => cases()[st.selected];
   const sumOf = (c) => c.injections.reduce((a, i) => a + i.amps, 0);
   const sumOk = (c) => Math.abs(sumOf(c)) < 1e-6;
-  const fmt = (v) => String(Math.round(v * 1e6) / 1e6).replace(".", ",");
+  const fmt = (v) => String(Math.round(v * 1e6) / 1e6);
 
   const stop = () => { st.mode = null; form.viewer.setPicker(null); };
   form.onLeave = () => { stop(); form.viewer.clearMarks(); };
@@ -52,7 +52,7 @@ export function renderCurrents(form, body) {
     if (!c) return;
     c.injections.forEach((inj, j) => {
       const p = inj.pad ? form.padById(inj.pad) : inj;
-      if (p) v.mark(`inj-${j}`, p.x, p.y, dir(inj) > 0 ? "entra" : "sale", 2);
+      if (p) v.mark(`inj-${j}`, p.x, p.y, dir(inj) > 0 ? "in" : "out", 2);
     });
   }
 
@@ -85,7 +85,7 @@ export function renderCurrents(form, body) {
   function setMode(mode) {
     if (st.mode === mode) { stop(); st.msg = ""; } else {
       st.mode = mode;
-      st.msg = (mode === "pad" ? STRINGS.padHint : STRINGS.freeHint).replace("%NET%", `«${current().net}»`);
+      st.msg = (mode === "pad" ? STRINGS.padHint : STRINGS.freeHint).replace("%NET%", `"${current().net}"`);
       form.viewer.setPicker(pick);
     }
     draw();
@@ -133,12 +133,12 @@ export function renderCurrents(form, body) {
       const label = inj.pad ? inj.pad : `(${inj.x}; ${inj.y}) ${inj.layer}`;
       const amps = h("input", { type: "number", class: "num", min: 0, step: "any", value: String(Math.abs(inj.amps)) });
       const btn = h("button", { type: "button", class: "dir " + (dir(inj) > 0 ? "in" : "out"), "data-dir": "" },
-        dir(inj) > 0 ? STRINGS.entra : STRINGS.sale);
+        dir(inj) > 0 ? STRINGS.in : STRINGS.out);
       const apply = () => { inj.amps = dir(inj) * (Number(amps.value) || 0); update(); };
       amps.addEventListener("input", apply);
       btn.addEventListener("click", () => {
         dirOf.set(inj, -dir(inj));
-        btn.textContent = dir(inj) > 0 ? STRINGS.entra : STRINGS.sale;
+        btn.textContent = dir(inj) > 0 ? STRINGS.in : STRINGS.out;
         btn.className = "dir " + (dir(inj) > 0 ? "in" : "out");
         apply();
       });

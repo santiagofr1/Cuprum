@@ -64,5 +64,5 @@ def worst_status(findings, ok="pass"):
 
 
 def fmt(v, digits=3):
-    """Number with a decimal point and `digits` significant digits (values.fmt uses the Spanish comma)."""
-    return _fmt(v, digits).replace(",", ".")
+    """Number with a decimal point and `digits` significant digits (same as values.fmt)."""
+    return _fmt(v, digits)

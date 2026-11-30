@@ -263,3 +263,48 @@ def test_copper_override_roundtrip(tmp_path):
     ctx = Ctx([], ["F.Cu", "B.Cu"], lambda p: None, lambda *a: True)
     assert validate({"environment": {"copper_um": {"F.Cu": 70}}}, ctx)[1] == []
     assert validate({"environment": {"copper_um": {"In9.Cu": 70}}}, ctx)[1]
+
+
+def test_invalid_case_is_skipped(env, tmp_path, monkeypatch):
+    from dataclasses import replace
+    bad = TOML + '\n[[currents]]\nname = "Bad"\nnet = "/V_Load"\ninjections = [ { pad = "J1.2", amps = 3 } ]\n'
+    (tmp_path / "cuprum.toml").write_text(bad)
+    project = replace(env[0], dir=tmp_path)
+    ctx = make_context(project, env[1])
+    assert "Bad" not in [c.name for c in ctx.cases()] and ctx.skipped[0][0] == "Bad"
+    density = next(c for c in all_checks() if c.id == "current.density")
+    monkeypatch.setattr("cuprum.runner.all_checks", lambda: [density])
+    res = run_all(project, env[1])
+    row = res["checks"][0]
+    notes = [f for f in row["findings"] if f["severity"] == "info" and "'Bad' skipped" in f["message"]]
+    assert notes and row["status"] in ("pass", "warn", "fail")
+    for f in row["findings"]:
+        if f["data"].get("ratio"):
+            assert " near " in f["message"] and "x" in f["where"] and "y" in f["where"]
+
+
+def test_checks_endpoint_does_not_wait_for_a_run(tmp_path):
+    folder = copy_project(tmp_path)
+    store = BoardStore(find_project(folder))
+    store.load()
+    srv = make_server(store, 8873)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with store.lock:
+            held.set()
+            release.wait(30)
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    try:
+        t0 = time.time()
+        plan = json.load(urllib.request.urlopen(base + "/api/checks", timeout=5))
+        assert plan and time.time() - t0 < 3
+    finally:
+        release.set()
+        t.join()
+        srv.shutdown()
+        srv.server_close()

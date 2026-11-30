@@ -20,8 +20,8 @@ class Value:
 
 
 def fmt(v, digits=3):
-    """Number in Spanish notation without trailing zeros: 3.3 -> '3,3'."""
+    """Number with a decimal point and no trailing zeros: 3.3 -> '3.3'."""
     if v is None:
         return "?"
     s = f"{v:.{digits}g}" if abs(v) < 1e5 else f"{v:.0f}"
-    return s.replace(".", ",")
+    return s

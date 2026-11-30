@@ -14,12 +14,16 @@ results on the board.
 ## Usage
 
 ```
-./cuprum.sh <project folder>
+./cuprum.sh                       # opens the browser on a project picker
+./cuprum.sh <project folder>      # or a .kicad_pro / .kicad_pcb: opens that project directly
+./cuprum.sh <project> --run       # headless: run every check, exit code 1 on errors
 ```
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
-`http://127.0.0.1:8765`. Options: `--port`, `--no-browser`.
+`http://127.0.0.1:8765`. Options: `--port`, `--no-browser`, `--run` (needs a project).
+The picker searches for projects, lists the recent ones (`~/.config/cuprum/recent.json`) and
+browses folders; the "Open project" button in the header brings it back at any time.
 
 ## Status
 
-Phase 1: board viewer. See `docs/DESIGN.md` for the full design.
+Viewer, settings form, checks and results tabs, project picker. See `docs/DESIGN.md` for the full design.

@@ -4,11 +4,11 @@ REPO="$(dirname "$(readlink -f "$0")")"
 cd "$REPO"
 
 if ! command -v kicad-cli >/dev/null 2>&1; then
-  echo "Cuprum: no se encontro 'kicad-cli'. Instala KiCad 10 y volve a intentar." >&2
+  echo "Cuprum: 'kicad-cli' not found. Install KiCad 10 and try again." >&2
   exit 1
 fi
 if ! python3 -c 'import pcbnew' >/dev/null 2>&1; then
-  echo "Cuprum: python3 del sistema no puede importar 'pcbnew'. Instala KiCad 10 con sus bindings de Python." >&2
+  echo "Cuprum: the system python3 cannot import 'pcbnew'. Install KiCad 10 with its Python bindings." >&2
   exit 1
 fi
 

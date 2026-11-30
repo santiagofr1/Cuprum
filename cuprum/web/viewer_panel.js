@@ -1,12 +1,12 @@
 // Layer panel and view tools of the viewer.
 const STRINGS = {
-  layers: "Capas",
+  layers: "Layers",
   pads: "Pads",
-  vias: "Vías",
-  footprints: "Componentes",
-  references: "Referencias",
-  flip: "Ver de abajo",
-  fit: "Ajustar",
+  vias: "Vias",
+  footprints: "Parts",
+  references: "References",
+  flip: "View from below",
+  fit: "Fit",
 };
 
 export function buildPanel(v) {

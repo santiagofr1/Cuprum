@@ -37,6 +37,13 @@ export class Results {
     this.body = null;
   }
 
+  // forget the previous project's results
+  reset() {
+    Object.assign(S, { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", overlay: "",
+      open: new Set() });
+    this.viewer.clearOverlay("results");
+  }
+
   async init() {
     try {
       const r = await fetch("/api/results/latest");

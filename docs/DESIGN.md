@@ -6,15 +6,16 @@ electrical data it cannot infer (currents, voltages, power per part), runs every
 draws the results on the board.
 
 ```
-./cuprum.sh ~/projects/my-board          # opens http://127.0.0.1:8765
-./cuprum.sh ~/projects/my-board --run    # headless: uses cuprum.toml, writes the report, exit code 1 on errors
+./cuprum.sh                              # opens http://127.0.0.1:8765 on the project picker
+./cuprum.sh ~/projects/my-board          # opens that project directly (folder, .kicad_pro or .kicad_pcb)
+./cuprum.sh ~/projects/my-board --run    # headless (needs a project): uses cuprum.toml, writes the report, exit code 1 on errors
 ```
 
 ## Principles
 
 1. **Nothing is guessed silently.** Every input value carries a provenance:
    `declared` (present in `cuprum.toml`), `field` (a `Cuprum_*` field of the schematic symbol),
-   `inferred` (derived from the project by a rule in `infer.py`, with a Spanish `why`),
+   `inferred` (derived from the project by a rule in `infer.py`, with a short English `why`),
    `default` (a generic assumption, with `why`) or `missing` (no value yet). The report shows it
    next to every result.
 2. **Ask the question backwards when data is missing.** Without a current, a net still gets
@@ -24,8 +25,8 @@ draws the results on the board.
    vias of every copper layer (inner layers included), with the thickness from the stackup.
 4. **One geometry for drawing and computing.** The viewer draws the same polygons the solvers
    rasterize, so maps line up with the copper exactly.
-5. Code, identifiers and docs in English. The user interface text is in Spanish
-   (`web/` strings), kept in one `STRINGS` object per JS file so it can be translated later.
+5. Code, identifiers, docs and the whole user interface are in English (`web/` strings live in one
+   `STRINGS` object per JS file). Decimal separator is always `.`.
 
 ## Layout
 
@@ -35,9 +36,13 @@ cuprum.sh                 launcher: creates .venv (python3 -m venv --system-site
                           runs python -m cuprum "$@"
 requirements.txt          numpy scipy shapely pillow
 cuprum/
-  __main__.py             CLI (argparse): project dir, --port (8765, next free if busy),
-                          --no-browser, --run
+  __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
+                          --no-browser, --run (needs a project)
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
+  store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
+                          netlist, inferred, cached board JSON, last results) replaced as a whole when a
+                          project is opened; `Busy` while a run is active
+  picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
   board.py                load with pcbnew, fill zones, stackup from the .kicad_pcb s-expression,
                           board_facts(): plain-python pads/nets/tracks summary for the inference
   geometry.py             shapely geometry per (net, layer); outline; pads; vias; Grid rasterizer
@@ -49,13 +54,13 @@ cuprum/
                           candidates, limits, ratings, part_power()
   config.py               cuprum.toml load/save (hand-written serializer), dataclasses, merged();
                           config_validate.py: validation of declared values before saving
-  server.py               stdlib ThreadingHTTPServer (no web framework)
+  server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
   runner.py               runs the checks in a worker thread, emits progress events
   checks/                 one module per check group, registered in checks/__init__.py
   solvers/                dc.py (current/voltage FEM on the grid), thermal.py (coupled)
   report.py               static HTML report (self-contained, same drawing code as the viewer)
-  web/                    index.html, app.css, viewer.js (+ viewer_panel.js), form.js with one
-                          form_*.js per tab, results.js (no build step)
+  web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
+                          form.js with one form_*.js per tab, results.js (no build step)
 tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
                           ~/Git/cargaelectronica) and skips when they are missing
 docs/DESIGN.md            this file
@@ -77,6 +82,12 @@ docs/DESIGN.md            this file
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/` and `/static/*` | `web/` files |
+| GET | `/api/state` | `{project: null \| {name, dir, pro}}` |
+| GET | `/api/recent` | `[{name, pro, dir, opened_at, exists}]` from `~/.config/cuprum/recent.json`, newest first, max 15 (a project goes to the top when opened) |
+| DELETE | `/api/recent?pro=<path>` | removes one entry, returns the list |
+| GET | `/api/browse?dir=<path>&hidden=1` | `{dir, parent, entries: [{name, path, kind: dir\|project, has_project}]}`; default dir = home; folders sorted, hidden folders omitted unless `hidden=1`, `.kicad_pro` files as `project` entries, symlinks resolved; unreadable folder: 403 `{error}` |
+| GET | `/api/search?q=<text>&root=<path>` | `{root, results: [{name, pro, dir}], truncated}`: `.kicad_pro` files under root (default home) whose file name or parent folder contains q (case-insensitive); depth ≤ 8, skips hidden folders, `.git .venv venv node_modules __pycache__ .cache snap` and `*-backups`; stops at 200 results or 3 s (`truncated: true`) |
+| POST | `/api/open` | body `{path}` (folder, .kicad_pro or .kicad_pcb): loads it like the CLI (same English errors, 400), adds it to recent, returns `{project, board}`; 409 while a run is active |
 | GET | `/api/board` | board JSON (below), cached; recomputed when the .kicad_pcb mtime changes |
 | POST | `/api/reload` | reload project files, returns the new board JSON |
 | GET | `/api/config` | merged JSON for the form: every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
@@ -85,11 +96,26 @@ docs/DESIGN.md            this file
 | POST | `/api/run` | start a run, returns `{id}`; 409 while one is active |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
-| GET | `/api/checks` | the check plan: `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback}]` (the Run tab lists `missing`) |
+| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback}]` (the Run tab lists `missing`) |
 | GET | `/api/report` | static HTML report of the last run |
 
 Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
-request handlers directly (handlers read cached data).
+request handlers directly (handlers read cached data). Without a loaded project every project
+endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
+(`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
+
+## Project picker (web/picker.js)
+
+Shown when `/api/state` has no project and when the header button "Open project" is pressed. A
+760 px centered column over the board view: title "Open a KiCad project"; search box (debounce
+300 ms, Enter opens the first or the highlighted result, arrows move; label "in: <root>" with a
+"change" link that sets the root to the folder being browsed; root defaults to home); "Recent"
+(name, dimmed path, "2 h ago", missing files dimmed with a Remove button); "Browse" (breadcrumb
+with clickable segments, Up, folders with an amber ring and a "KiCad" tag when they hold a
+.kicad_pro, project files open on click). While loading it shows "Loading board and schematic…";
+errors appear inline. After opening, the page swaps to the board without reloading
+(`form.reset()`, `results.reset()`, `viewer.setBoard`), the tab title becomes
+"Cuprum · <project>" and the project path is the tooltip of the name in the header.
 
 ## Board JSON (viewer input)
 
@@ -120,9 +146,9 @@ shapely `simplify(0.005)`.
   highlight.
 - Colours: F.Cu `#c83434`, B.Cu `#4d7fc4`, inner layers `#c2a000`, `#3fa34d`, `#a050c0`, …;
   copper at 0.75 opacity, pads `#d4a017`, vias `#b0b0b0`, outline `#d0d0d0` on a `#111` background.
-- Pan: drag. Zoom: wheel around the cursor (factor 1.15). "Ajustar" button fits the board.
+- Pan: drag. Zoom: wheel around the cursor (factor 1.15). "Fit" button fits the board.
 - Layer panel: one checkbox per copper layer, plus pads, vias, footprints, references.
-  "Ver de abajo" mirrors the view (scale(-1,1)) and draws B.Cu on top.
+  "View from below" mirrors the view (scale(-1,1)) and draws B.Cu on top.
 - Hover a pad: tooltip `J1.2 · /V_Load`. Click a pad: select its net (everything else dims to
   0.25 opacity, the net's copper is drawn bright in a highlight group) and emit a
   `pad-click` event with the pad id (form.js uses it in pick mode). Esc clears.
@@ -138,7 +164,7 @@ load, so the file never goes stale. The provenance of a value is therefore:
 |---|---|
 | `declared` | present in `cuprum.toml` |
 | `field` | a symbol field `Cuprum_P`, `Cuprum_Vmax`, `Cuprum_I`, `Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink`; wins over inferred, loses to declared |
-| `inferred` | a rule in `infer.py`, with a `why` string in Spanish |
+| `inferred` | a rule in `infer.py`, with a `why` string in English |
 | `default` | a generic assumption, with `why` |
 | `missing` | no value (for example the power of a part nobody told us about) |
 
@@ -159,7 +185,7 @@ kind = "power"            # power | ground | signal | analog | switching | highs
 v_max = 60                # V, worst case relative to GND
 
 [[currents]]              # one DC case; injections sum to zero
-name = "Carga a plena corriente"
+name = "Full load"
 net = "/V_Load"
 injections = [ { pad = "J1.2", amps = 14.5 }, { pad = "Q1.2", amps = -7.25 }, { pad = "Q2.2", amps = -7.25 } ]
 fault_amps = 0            # short-circuit current for the fusing check (0 = skip)
@@ -177,8 +203,8 @@ soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
 A pad is written `REF.NUMBER`. A free point (when current enters through a wire soldered to a
 plane) is `{ x = 30.0, y = 10.0, layer = "B.Cu", amps = … }`.
 
-Validation on save (`PUT /api/config`, errors in Spanish as `{errors: [{path, message}]}`):
-injections sum to 0 within 1e-6 A; every pad exists on the board and is on the case's net; a free
+Validation on save (`PUT /api/config`, errors in English as `{errors: [{path, message}]}`):
+a case has at least 2 injections, at least one entering (> 0) and one leaving (< 0) ("A case needs at least one entry and one exit point"); injections sum to 0 within 1e-6 A; every pad exists on the board and is on the case's net; a free
 point lies inside copper of that net on that layer; kinds come from the enum; numbers are finite
 and ≥ 0 where it makes sense.
 
@@ -187,8 +213,8 @@ and ≥ 0 where it makes sense.
 `infer(project, board_facts, netlist)` returns an `Inferred` in which every value is
 `Value(value, source, why)`. The netlist comes from `kicad-cli sch export netlist --format kicadxml`
 (cached by the mtime of the project's schematic files); without a schematic the rules work from the
-board alone. Pin functions are normalised (KiCad appends `_<pin>`). The `why` is one short Spanish
-line naming the parts, e.g. "AMS1117-3.3 (U10): salida de 3,3 V".
+board alone. Pin functions are normalised (KiCad appends `_<pin>`). The `why` is one short English
+line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V rail".
 
 - **Net voltage from the name** (last path component, case-insensitive): `^\+?(\d+)V(\d+)?`
   (`12V`, `+3V3` → 3.3, optional suffix such as `_ESP` or `A`), `^\+?(\d+\.\d+)V`,
@@ -200,7 +226,7 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): salida de 3,3 V".
   resistor divider to the output net and GND: Vout = Vref·(1 + Rtop/Rbot), Vref from the `FB_VREF` table in `infer.py` (datasheet values with their URL: MP2307, MP1584,
   MP2315 0.791 V, LM2596, LM2576, TPS5430, TPS54331, XL4015, AP3012, MT3608) or 0.8 V as a `default`
   assumption, said in the `why`; it never overrides a voltage given by the net name, it only adds a
-  note). The output net gets the voltage, the input net gets v_max ≥ output ("entrada del regulador").
+  note). The output net gets the voltage, the input net gets v_max ≥ output ("input of regulator").
 - **Switching nodes**: a net on a regulator SW/LX/PH pin that also touches an inductor → kind
   `switching`, v_max = regulator input voltage when known.
 - **Power nets** (kind `power`): the net touches a resistor ≤ 0.1 Ω (shunt), a fuse (F*), a regulator
@@ -234,24 +260,24 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): salida de 3,3 V".
 Right-hand panel. At the top a legend of the provenance rings; every editable field is wrapped in a
 2 px ring: declared `#3fb950`, field `#58a6ff`, inferred `#d29922`, default `#6e7681`, missing
 `#f85149` dashed. Hovering shows the `why` in a small tooltip. Editing a field makes it `declared`
-and the form dirty. A sticky footer has "Guardar" (`PUT /api/config`), "Confirmar todo lo visible"
+and the form dirty. A sticky footer has "Save" (`PUT /api/config`), "Confirm all visible"
 (copies the visible inferred/field values into declared) and a dirty indicator; server errors are
 listed in the footer and shown next to the field. No emojis; state is colour and rings. All strings
 live in a `STRINGS` object per file.
 
-1. **Entorno**: ambient, airflow (natural/forzado), air speed (enabled only when forced), copper
+1. **Environment**: ambient, airflow (natural/forced), air speed (enabled only when forced), copper
    rise, fab (generic/jlcpcb/pcbway), and a read-only stackup table (copper µm per layer with its
    provenance).
-2. **Redes**: table name / tipo (select) / V máx, a filter box and the checkbox "solo potencia y
-   analógicas" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
-3. **Corrientes**: list of cases, each with a ring that is green when its sum is 0 and red when not.
-   "Nuevo caso" asks a name and a net (searchable select). "Elegir pads" toggles pick mode: clicking
-   a pad of that net adds an injection row (pad id, amps, entra/sale toggle for the sign); a pad of
-   another net shows a message and is ignored. "Punto libre" stores the clicked board point
+2. **Nets**: table name / kind (select) / V max, a filter box and the checkbox "power and
+   analog only" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
+3. **Currents**: list of cases, each with a ring that is green when its sum is 0 and red when not.
+   "New case" asks a name and a net (searchable select). "Pick pads" toggles pick mode: clicking
+   a pad of that net adds an injection row (pad id, amps, in/out toggle for the sign); a pad of
+   another net shows a message and is ignored. "Free point" stores the clicked board point
    (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the
-   injections are drawn on the board (green entra, orange sale) and the running sum is shown (red when
+   injections are drawn on the board (green in, orange out) and the running sum is shown (red when
    ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode.
-4. **Componentes**: table ref / valor / P (W) / disipador / θjb / Tmax of the heat candidates (plus any
+4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax of the heat candidates (plus any
    part with declared values); clicking a row zooms to the footprint and outlines it.
 5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, one
    row per check (CSS spinner while running), counts by status, findings grouped by check and sorted
@@ -261,7 +287,7 @@ live in a `STRINGS` object per file.
 
 Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref)`,
 `viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`),
-`viewer.mark(id, x, y, severity|"entra"|"sale", r)`, `viewer.clearMarks()`.
+`viewer.mark(id, x, y, severity|"in"|"out", r)`, `viewer.clearMarks()`.
 
 ## Checks
 
@@ -275,7 +301,7 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 | Integrity | DRC + schematic parity | `kicad-cli pcb drc --schematic-parity --severity-all --refill-zones --format json` | no errors |
 | Integrity | ERC | `kicad-cli sch erc --format json` | no errors |
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, annular ring, drill, hole-to-copper, silk to pad) | no errors |
-| Current | Current density | DC solver per current case; I_local = Js × local width (EDT based) vs the IPC-2221 current (k 0.048 outer, 0.024 inner) for `copper_rise_c`; cells within 1 mm of an injection pad are skipped (radial spreading) | max ratio ≤ 1 (warn > 0.8) |
+| Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding); findings give x, y and the nearest pad of the case net ("near J1.2 at (x, y)"); I_local = Js × local width (EDT based) vs the IPC-2221 current (k 0.048 outer, 0.024 inner) for `copper_rise_c`; cells within 1 mm of an injection pad are skipped (radial spreading) | max ratio ≤ 1 (warn > 0.8) |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
 | Current | Thermal reliefs | spokes of pads in a current path: solver current vs spoke capacity | ≤ 1 |

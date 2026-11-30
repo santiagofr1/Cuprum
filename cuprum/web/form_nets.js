@@ -1,15 +1,15 @@
-// Redes tab: kind and maximum voltage of every net; clicking a row selects the net on the board.
+// Nets tab: kind and maximum voltage of every net; clicking a row selects the net on the board.
 import { field, h, P } from "./form_common.js";
 
 const STRINGS = {
-  filter: "Filtrar redes…",
-  onlyPower: "solo potencia y analógicas",
-  net: "Red",
-  kind: "Tipo",
-  vmax: "V máx",
-  none: "Ninguna red coincide",
-  kinds: { power: "potencia", ground: "tierra", switching: "conmutada", analog: "analógica",
-    highspeed: "rápida", signal: "señal" },
+  filter: "Filter nets…",
+  onlyPower: "power and analog only",
+  net: "Net",
+  kind: "Kind",
+  vmax: "V max",
+  none: "No net matches",
+  kinds: { power: "power", ground: "ground", switching: "switching", analog: "analog",
+    highspeed: "high speed", signal: "signal" },
 };
 const SHOWN = ["power", "analog", "switching"];
 

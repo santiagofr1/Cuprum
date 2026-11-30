@@ -1,21 +1,23 @@
 import { Form } from "/static/form.js";
+import { Picker } from "/static/picker.js";
 import { Results } from "/static/results.js";
 import { Viewer } from "/static/viewer.js";
 
 const STRINGS = {
-  tabs: ["Entorno", "Redes", "Corrientes", "Componentes", "Correr"],
-  soon: "Próximamente",
-  loading: "Cargando…",
-  reloading: "Recargando…",
-  loadError: "No se pudo cargar la placa",
-  stats: (b) => `${b.layers.length} capas · ${b.pads.length} pads · ${b.vias.length} vías`,
+  tabs: ["Environment", "Nets", "Currents", "Parts", "Run"],
+  loading: "Loading…",
+  reloading: "Reloading…",
+  loadError: "Could not load the board",
+  noProject: "No project open",
+  stats: (b) => `${b.layers.length} layers · ${b.pads.length} pads · ${b.vias.length} vias`,
 };
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($("viewer"));
 const form = new Form({ viewer, side: $("side"), body: $("tab-body") });
 const results = new Results({ viewer, form, goTab: (i) => select(i) });
-window.cuprum = { viewer, form, results };
+const picker = new Picker({ onOpened: (data) => adopt(data) });
+window.cuprum = { viewer, form, results, picker };
 
 function renderTabs() {
   const tabs = $("tabs");
@@ -43,25 +45,49 @@ async function getBoard(url, method) {
   return data;
 }
 
+function setProject(p) {
+  $("project-name").textContent = p ? p.name : "";
+  $("project-name").title = p ? p.pro : "";
+  document.title = p ? `Cuprum · ${p.name}` : "Cuprum";
+}
+
 function show(board, keepView) {
-  $("project-name").textContent = board.project;
-  document.title = `Cuprum · ${board.project}`;
   $("status").textContent = STRINGS.stats(board);
   viewer.setBoard(board, { keepView });
   if (!form.config || !form.isDirty) form.load();
 }
 
+// a project was just opened through the picker: switch views without reloading the page
+async function adopt(data) {
+  setProject(data.project);
+  form.reset();
+  results.reset();
+  select(0);
+  show(data.board, false);
+  await results.init();
+}
+
 async function load() {
+  const { project } = await (await fetch("/api/state")).json();
+  setProject(project);
+  if (!project) {
+    $("status").textContent = STRINGS.noProject;
+    return picker.show(false);
+  }
   $("status").textContent = STRINGS.loading;
   try {
     show(await getBoard("/api/board", "GET"), false);
   } catch (e) {
     $("status").textContent = `${STRINGS.loadError}: ${e.message}`;
   }
+  await results.init();
 }
+
+$("open-project").addEventListener("click", () => picker.show(!!viewer.board));
 
 $("reload").addEventListener("click", async () => {
   const btn = $("reload");
+  if (!viewer.board) return;
   btn.disabled = true;
   $("status").textContent = STRINGS.reloading;
   try {
@@ -75,4 +101,3 @@ $("reload").addEventListener("click", async () => {
 
 renderTabs();
 load();
-results.init();

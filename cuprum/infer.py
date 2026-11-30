@@ -1,4 +1,4 @@
-"""Inference rules: values derived from the board and the schematic, each with a Spanish `why`.
+"""Inference rules: values derived from the board and the schematic, each with a short English `why`.
 
 Nothing here reads cuprum.toml: declared values are merged on top by config.merged().
 """
@@ -101,7 +101,7 @@ class Inferred:
 
     def fault_amps(self, net):
         amps = [f["amps"] for f in self.fuses if net in f["nets"]]
-        return Value(min(amps), "inferred", "fusible de la red") if amps else Value(0, "default", "sin fusible: no se chequea")
+        return Value(min(amps), "inferred", "fuse on the net") if amps else Value(0, "default", "no fuse: not checked")
 
 
 def _norm_fn(pf):
@@ -136,7 +136,7 @@ def _detect_regulators(nl: Netlist, is_ground):
                         vin_net=pick(IN_FN), vout_net=pick(OUT_FN), sw_net=pick(SW_FN))
         v = _vout_from_text(comp.value, comp.part)
         if v is not None:
-            reg.vout = Value(v, "inferred", f"{comp.value} ({ref}): salida de {fmt(v)} V")
+            reg.vout = Value(v, "inferred", f"{comp.value} ({ref}): {fmt(v)} V output")
         elif "FB" in fns:
             _fb_divider(nl, reg, fns["FB"][0], is_ground)
         if reg.type == "switching" and not reg.vout_net:
@@ -154,8 +154,8 @@ def _vref_for(*texts):
     """(Vref, why, from_table) from the FB_VREF table, or the 0.8 V default."""
     for rx, v, url in FB_VREF:
         if any(rx.search(t or "") for t in texts):
-            return v, f"dato del fabricante ({url})", True
-    return DEFAULT_VREF, "supuesto, sin dato del fabricante", False
+            return v, f"manufacturer data ({url})", True
+    return DEFAULT_VREF, "assumed, no manufacturer data", False
 
 
 def _fb_divider(nl, reg, fb_net, is_ground):
@@ -178,8 +178,8 @@ def _fb_divider(nl, reg, fb_net, is_ground):
         v = vref * (1 + top[1] / bot[1])
         reg.fb_derived = True
         reg.vout = Value(round(v, 3), "inferred" if known else "default",
-                         f"{reg.value} ({reg.ref}): divisor FB {top[0]}/{bot[0]} con Vref {fmt(vref)} V "
-                         f"({vref_src}) da {fmt(v)} V")
+                         f"{reg.value} ({reg.ref}): FB divider {top[0]}/{bot[0]} with Vref {fmt(vref)} V "
+                         f"({vref_src}) gives {fmt(v)} V")
         if not reg.vout_net:
             reg.vout_net = top[2]
 
@@ -188,17 +188,17 @@ def infer(project, board, netlist: Netlist) -> Inferred:
     """board: dict from board.board_facts(). netlist: schematic.load_netlist()."""
     inf = Inferred()
     inf.environment = {
-        "ambient_c": Value(25, "default", "temperatura ambiente típica de banco"),
-        "airflow": Value("natural", "default", "sin ventilador declarado"),
-        "air_speed_ms": Value(0, "default", "convección natural"),
-        "copper_rise_c": Value(10, "default", "subida de temperatura admitida del cobre"),
-        "fab": Value("generic", "default", "reglas de fabricación genéricas"),
+        "ambient_c": Value(25, "default", "typical bench ambient"),
+        "airflow": Value("natural", "default", "no fan declared"),
+        "air_speed_ms": Value(0, "default", "natural convection"),
+        "copper_rise_c": Value(10, "default", "allowed copper temperature rise"),
+        "fab": Value("generic", "default", "generic fab rules"),
     }
     st = board["stackup"]
     for lname in board["layers"]:
         um = st["copper_um"].get(lname)
-        inf.stackup[lname] = (Value(um, "inferred", "del stackup de la placa") if um is not None
-                              else Value(35.0, "default", "la placa no define stackup: 35 µm"))
+        inf.stackup[lname] = (Value(um, "inferred", "from the board stackup") if um is not None
+                              else Value(35.0, "default", "the board has no stackup: 35 µm"))
     names = [n for n in board["nets"]]
     comps = netlist.components
     inf.regulators = _detect_regulators(netlist, is_ground_name)
@@ -206,13 +206,13 @@ def infer(project, board, netlist: Netlist) -> Inferred:
     kinds, vmax, why_kind = {}, {}, {}
     for n in names:
         if is_ground_name(n):
-            kinds[n] = ("ground", f"nombre de la red ({last_component(n)})")
+            kinds[n] = ("ground", f"net name ({last_component(n)})")
             vmax[n] = Value(0, "inferred", "tierra: 0 V")
         else:
             v = name_voltage(n)
             if v is not None:
-                vmax[n] = Value(v, "inferred", f"nombre de la red: {fmt(v)} V")
-                kinds[n] = ("power", f"riel de alimentación por el nombre ({fmt(v)} V)")
+                vmax[n] = Value(v, "inferred", f"net name says {fmt(v)} V")
+                kinds[n] = ("power", f"name says {fmt(v)} V rail")
     # regulators: output voltage, input v_max, switching node
     for ref, r in inf.regulators.items():
         if r.vout.known and r.vout_net in names:
@@ -224,15 +224,15 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         if r.vout.known and r.vin_net in names:
             old = vmax.get(r.vin_net)
             if not (old and old.known and old.value >= r.vout.value):
-                vmax[r.vin_net] = Value(r.vout.value, "inferred", f"entrada del regulador {ref}")
-        for net, why in ((r.vin_net, f"entrada del regulador {ref}"), (r.vout_net, f"salida del regulador {ref}")):
+                vmax[r.vin_net] = Value(r.vout.value, "inferred", f"input of regulator {ref}")
+        for net, why in ((r.vin_net, f"input of regulator {ref}"), (r.vout_net, f"output of regulator {ref}")):
             if net in names and kinds.get(net, ("",))[0] not in ("ground",):
-                kinds.setdefault(net, ("power", f"pin VIN/VOUT del regulador {ref}"))
+                kinds.setdefault(net, ("power", f"VIN/VOUT pin of regulator {ref}"))
         if r.sw_net in names and any(x.ref.startswith("L") and not x.ref.startswith("LED")
                                       for x in netlist.nets.get(r.sw_net, [])):
-            kinds[r.sw_net] = ("switching", f"nodo SW de {r.value} ({ref}) hacia un inductor")
+            kinds[r.sw_net] = ("switching", f"SW node of {r.value} ({ref}) going to an inductor")
             vin = vmax.get(r.vin_net)
-            vmax[r.sw_net] = (Value(vin.value, "inferred", f"tensión de entrada de {ref}")
+            vmax[r.sw_net] = (Value(vin.value, "inferred", f"input voltage of {ref}")
                               if vin and vin.known else Value())
 
     pads_by_net: Dict[str, list] = {}
@@ -256,28 +256,28 @@ def infer(project, board, netlist: Netlist) -> Inferred:
             if node.ref.startswith("R") and not node.ref.startswith("RV"):
                 v = parse_value(c.value)
                 if v is not None and 0 < v <= 0.1:
-                    return f"toca el shunt {node.ref} ({c.value})"
+                    return f"touches shunt {node.ref} ({c.value})"
         if n in fuse_nets:
-            return f"toca el fusible {fuse_nets[n]}"
+            return f"touches fuse {fuse_nets[n]}"
         for p in pads_by_net.get(n, []):
             fp = board["footprints"].get(p["ref"], {})
             conn = re.match(r"^(J|P|X|CN)\d", p["ref"]) or re.search(r"Connector|Terminal", fp.get("fpid", ""))
             if conn and not HEADER_FP.search(fp.get("fpid", "")) and (p["drill"] > 1.0 or p["size"] >= 2.0):
-                return f"pad de conector {p['id']} (taladro {fmt(p['drill'])} mm, pad {fmt(p['size'])} mm)"
+                return f"connector pad {p['id']} (drill {fmt(p['drill'])} mm, pad {fmt(p['size'])} mm)"
         t = board["tracks"].get(n)
         if t and t["len"] > 0 and t["wide"] / t["len"] > 0.5:
-            return f"pistas anchas (≥ 0,8 mm en {t['wide'] / t['len'] * 100:.0f} % del largo)"
+            return f"wide tracks (≥ 0.8 mm over {t['wide'] / t['len'] * 100:.0f} % of the length)"
         return None
 
     def analog_reason(n, by_pin=True):
         if ANALOG_NAME.search(last_component(n)):
-            return f"el nombre ({last_component(n)}) indica una señal analógica"
+            return f"name ({last_component(n)}) says analog signal"
         if not by_pin:
             return None
         for node in netlist.nets.get(n, []):
             c = comps.get(node.ref)
             if c and (ANALOG_PART.match(c.value) or ANALOG_PART.match(c.part)) and ANALOG_PIN.match(node.pinfunction or ""):
-                return f"entrada {node.pinfunction} de {c.value} ({node.ref})"
+                return f"input {node.pinfunction} of {c.value} ({node.ref})"
         return None
 
     for n in names:
@@ -297,16 +297,16 @@ def infer(project, board, netlist: Netlist) -> Inferred:
             continue
         last = last_component(n)
         if HIGHSPEED.search(last):
-            kinds[n] = ("highspeed", f"el nombre ({last}) indica una línea rápida")
+            kinds[n] = ("highspeed", f"name ({last}) says fast line")
         elif SIGNAL_BUS.match(last):
-            kinds[n] = ("signal", f"bus I2C/SPI por el nombre ({last})")
+            kinds[n] = ("signal", f"I2C/SPI bus by name ({last})")
         else:
-            kinds[n] = ("signal", "ninguna regla de potencia, analógica o rápida aplica")
+            kinds[n] = ("signal", "no power, analog or fast rule applies")
 
     _propagate_vmax(netlist, names, kinds, vmax, board)
     for n in names:
         inf.nets[n] = NetInfo(n, Value(kinds[n][0], "inferred", kinds[n][1]) if n in kinds
-                              else Value("signal", "default", "sin reglas"), vmax.get(n, Value()))
+                              else Value("signal", "default", "no rules"), vmax.get(n, Value()))
     inf.parts = infer_parts(board, netlist, inf)
     return inf
 
@@ -320,7 +320,7 @@ def _propagate_vmax(nl, names, kinds, vmax, board):
             v = float(m.group(1).replace(",", "."))
             for _p, (net, _f, _t) in nl.pins_of(ref).items():
                 if net in names and not known(net) and kinds.get(net, ("",))[0] != "ground":
-                    vmax[net] = Value(v, "inferred", f"valor del conector {ref}: {fmt(v)} V")
+                    vmax[net] = Value(v, "inferred", f"connector value {ref}: {fmt(v)} V")
     for _ in range(2):
         for ref in nl.components:
             if not re.match(r"^(D|F|FB)\d", ref):
@@ -331,7 +331,7 @@ def _propagate_vmax(nl, names, kinds, vmax, board):
             a, b = nets
             for x, y in ((a, b), (b, a)):
                 if known(x) and y in names and not known(y) and kinds.get(y, ("",))[0] != "ground":
-                    vmax[y] = Value(vmax[x].value, "inferred", f"a través de {ref} desde {x}")
+                    vmax[y] = Value(vmax[x].value, "inferred", f"through {ref} from {x}")
     for n in names:
         if known(n) or n.startswith("unconnected-") or kinds.get(n, ("",))[0] in ("ground",):
             continue
@@ -343,4 +343,4 @@ def _propagate_vmax(nl, names, kinds, vmax, board):
                 if ptype == "power_in" and known(net2) and (best is None or vmax[net2].value > best[0]):
                     best = (vmax[net2].value, node.ref, net2)
         if best:
-            vmax[n] = Value(best[0], "inferred", f"alimentación de {best[1]} ({best[2]}, {fmt(best[0])} V)")
+            vmax[n] = Value(best[0], "inferred", f"supply of {best[1]} ({best[2]}, {fmt(best[0])} V)")

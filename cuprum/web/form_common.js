@@ -70,8 +70,8 @@ export function setSource(w, source, why) {
   w._why = why;
 }
 
-const SOURCE_LABEL = { declared: "declarado", field: "campo del esquemático", inferred: "inferido",
-  default: "por defecto", missing: "sin dato" };
+const SOURCE_LABEL = { declared: "declared", field: "schematic field", inferred: "inferred",
+  default: "default", missing: "missing" };
 
 // ---- editable field bound to the declared draft ----
 // opts: {type: number|select|bool, path: [..], state: {value, source, why}, options, min, step, disabled}
@@ -87,7 +87,7 @@ export function field(form, opts) {
       setSource(w, "missing", "");
     } else {
       form.setDeclared(path, val);
-      setSource(w, "declared", "editado");
+      setSource(w, "declared", "edited");
     }
   };
   if (type === "number") {

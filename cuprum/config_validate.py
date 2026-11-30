@@ -1,4 +1,4 @@
-"""Validation of declared values before saving (messages in Spanish, with the field path)."""
+"""Validation of declared values before saving (messages in English, with the field path)."""
 import math
 
 from .config import AIRFLOW, ENV_ALL, FABS, KINDS, PART_FIELDS, declared_from_dict
@@ -23,15 +23,15 @@ def validate(raw, ctx: Ctx):
     errs = []
     err = lambda path, msg: errs.append({"path": path, "message": msg})
     if not isinstance(raw, dict):
-        return None, [{"path": "", "message": "El cuerpo debe ser un objeto"}]
+        return None, [{"path": "", "message": "The body must be an object"}]
     for k in raw:
         if k not in TOP:
-            err(k, f"Campo desconocido: {k}")
+            err(k, f"Unknown field: {k}")
 
     def dict_of(key):
         v = raw.get(key, {})
         if not isinstance(v, dict):
-            err(key, "Debe ser un objeto")
+            err(key, "Must be an object")
             return {}
         return v
 
@@ -39,42 +39,42 @@ def validate(raw, ctx: Ctx):
     for k, v in env.items():
         p = f"environment.{k}"
         if k not in ENV_ALL:
-            err(p, f"Campo desconocido: {k}")
+            err(p, f"Unknown field: {k}")
         elif k == "copper_um":
             if not isinstance(v, dict):
-                err(p, "Debe ser un objeto {capa: µm}")
+                err(p, "Must be an object {layer: µm}")
             for lname, um in (v.items() if isinstance(v, dict) else []):
                 if lname not in ctx.layers:
-                    err(f"{p}.{lname}", f"La capa {lname} no existe")
+                    err(f"{p}.{lname}", f"Layer {lname} does not exist")
                 elif not _num(um) or um <= 0:
-                    err(f"{p}.{lname}", "Debe ser un número finito > 0")
+                    err(f"{p}.{lname}", "Must be a finite number > 0")
         elif k == "airflow" and v not in AIRFLOW:
-            err(p, "Debe ser natural o forced")
+            err(p, "Must be natural or forced")
         elif k == "fab" and v not in FABS:
-            err(p, "Debe ser generic, jlcpcb o pcbway")
+            err(p, "Must be generic, jlcpcb or pcbway")
         elif k in NUM_ENV:
             lo = NUM_ENV[k][0]
             if not _num(v):
-                err(p, "Debe ser un número finito")
+                err(p, "Must be a finite number")
             elif v < lo:
-                err(p, f"Debe ser ≥ {lo}")
+                err(p, f"Must be ≥ {lo}")
     for name, s in dict_of("nets").items():
         p = f'nets."{name}"'
         if not isinstance(s, dict):
-            err(p, "Debe ser un objeto")
+            err(p, "Must be an object")
             continue
         for k, v in s.items():
             if k == "kind":
                 if v not in KINDS:
-                    err(f"{p}.kind", "Tipo inválido: " + ", ".join(KINDS))
+                    err(f"{p}.kind", "Invalid kind: " + ", ".join(KINDS))
             elif k == "v_max":
                 if not _num(v) or v < 0:
-                    err(f"{p}.v_max", "Debe ser un número finito ≥ 0")
+                    err(f"{p}.v_max", "Must be a finite number ≥ 0")
             else:
-                err(f"{p}.{k}", f"Campo desconocido: {k}")
+                err(f"{p}.{k}", f"Unknown field: {k}")
     cases = raw.get("currents", [])
     if not isinstance(cases, list):
-        err("currents", "Debe ser una lista")
+        err("currents", "Must be a list")
         cases = []
     seen = set()
     for i, c in enumerate(cases):
@@ -82,20 +82,20 @@ def validate(raw, ctx: Ctx):
     for ref, s in dict_of("parts").items():
         p = f"parts.{ref}"
         if not isinstance(s, dict):
-            err(p, "Debe ser un objeto")
+            err(p, "Must be an object")
             continue
         for k, v in s.items():
             if k == "heatsink":
                 if not isinstance(v, bool):
-                    err(f"{p}.heatsink", "Debe ser verdadero o falso")
+                    err(f"{p}.heatsink", "Must be true or false")
             elif k in ("power_w", "theta_jb", "t_max_c"):
                 if not _num(v) or (k != "t_max_c" and v < 0):
-                    err(f"{p}.{k}", "Debe ser un número finito" + ("" if k == "t_max_c" else " ≥ 0"))
+                    err(f"{p}.{k}", "Must be a finite number" + ("" if k == "t_max_c" else " ≥ 0"))
             elif k == "soa":
                 if not (isinstance(v, list) and all(isinstance(q, list) and len(q) == 2 and all(_num(z) and z >= 0 for z in q) for q in v)):
-                    err(f"{p}.soa", "Debe ser una lista de pares [V, A] ≥ 0")
+                    err(f"{p}.soa", "Must be a list of [V, A] pairs ≥ 0")
             else:
-                err(f"{p}.{k}", f"Campo desconocido: {k}")
+                err(f"{p}.{k}", f"Unknown field: {k}")
     if errs:
         return None, errs
     return declared_from_dict(raw), []
@@ -105,48 +105,50 @@ def _case(i, c, ctx, errs, seen):
     p = f"currents[{i}]"
     err = lambda path, msg: errs.append({"path": path, "message": msg})
     if not isinstance(c, dict):
-        return err(p, "Debe ser un objeto")
+        return err(p, "Must be an object")
     name, net = c.get("name"), c.get("net")
     if not isinstance(name, str) or not name.strip():
-        err(f"{p}.name", "Falta el nombre del caso")
+        err(f"{p}.name", "The case needs a name")
     elif name in seen:
-        err(f"{p}.name", f"Ya hay un caso llamado «{name}»")
+        err(f"{p}.name", f"A case named '{name}' already exists")
     else:
         seen.add(name)
     if net not in ctx.net_names:
-        err(f"{p}.net", f"La red «{net}» no existe en la placa")
+        err(f"{p}.net", f"Net '{net}' does not exist on the board")
     fa = c.get("fault_amps", 0)
     if not _num(fa) or fa < 0:
-        err(f"{p}.fault_amps", "Debe ser un número finito ≥ 0")
+        err(f"{p}.fault_amps", "Must be a finite number ≥ 0")
     inj = c.get("injections", [])
     if not isinstance(inj, list):
-        return err(f"{p}.injections", "Debe ser una lista")
+        return err(f"{p}.injections", "Must be a list")
     total, ok = 0.0, True
     for j, it in enumerate(inj):
         q = f"{p}.injections[{j}]"
         if not isinstance(it, dict):
-            err(q, "Debe ser un objeto")
+            err(q, "Must be an object")
             ok = False
             continue
         if not _num(it.get("amps")):
-            err(f"{q}.amps", "Debe ser un número finito")
+            err(f"{q}.amps", "Must be a finite number")
             ok = False
         else:
             total += it["amps"]
         if "pad" in it:
             padnet = ctx.pad_net(it["pad"])
             if padnet is None:
-                err(f"{q}.pad", f"El pad {it['pad']} no existe en la placa")
+                err(f"{q}.pad", f"Pad {it['pad']} does not exist on the board")
             elif padnet != net:
-                err(f"{q}.pad", f"El pad {it['pad']} está en la red «{padnet}», no en «{net}»")
+                err(f"{q}.pad", f"Pad {it['pad']} is on net '{padnet}', not '{net}'")
         elif all(k in it for k in ("x", "y", "layer")):
             if not (_num(it["x"]) and _num(it["y"])):
-                err(f"{q}.x", "Las coordenadas deben ser números finitos")
+                err(f"{q}.x", "Coordinates must be finite numbers")
             elif it["layer"] not in ctx.layers:
-                err(f"{q}.layer", f"La capa {it['layer']} no existe")
+                err(f"{q}.layer", f"Layer {it['layer']} does not exist")
             elif net in ctx.net_names and not ctx.point_in_net(it["x"], it["y"], it["layer"], net):
-                err(f"{q}", f"El punto ({it['x']}, {it['y']}) no está sobre cobre de «{net}» en {it['layer']}")
+                err(f"{q}", f"Point ({it['x']}, {it['y']}) is not on copper of '{net}' on {it['layer']}")
         else:
-            err(q, "Falta el pad o las coordenadas x, y, layer")
-    if ok and inj and abs(total) > 1e-6:
-        err(f"{p}.injections", f"Las corrientes no suman 0 (suma = {total:g} A)")
+            err(q, "Needs a pad or the coordinates x, y, layer")
+    if ok and (len(inj) < 2 or not (any(it["amps"] > 0 for it in inj) and any(it["amps"] < 0 for it in inj))):
+        err(f"{p}.injections", "A case needs at least one entry and one exit point")
+    elif ok and abs(total) > 1e-6:
+        err(f"{p}.injections", f"The currents do not sum to 0 (sum = {total:g} A)")

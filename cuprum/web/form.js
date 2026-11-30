@@ -1,4 +1,4 @@
-// Right-hand panel: provenance legend, tabs Entorno/Redes/Corrientes/Componentes, sticky save footer.
+// Right-hand panel: provenance legend, tabs Environment/Nets/Currents/Parts, sticky save footer.
 import { canon, h, SOURCES } from "./form_common.js";
 import { renderCurrents } from "./form_currents.js";
 import { renderEnv } from "./form_env.js";
@@ -6,17 +6,17 @@ import { renderNets } from "./form_nets.js";
 import { renderParts } from "./form_parts.js";
 
 const STRINGS = {
-  legend: { declared: "declarado", field: "campo del esquemático", inferred: "inferido", default: "por defecto",
-    missing: "sin dato" },
-  save: "Guardar",
-  confirmAll: "Confirmar todo lo visible",
-  dirty: "Cambios sin guardar",
-  clean: "Todo guardado",
-  saving: "Guardando…",
-  saved: "Guardado en cuprum.toml",
-  loadError: "No se pudo leer la configuración",
-  saveError: "No se pudo guardar",
-  errors: (n) => `${n} ${n === 1 ? "error" : "errores"}`,
+  legend: { declared: "declared", field: "schematic field", inferred: "inferred", default: "default",
+    missing: "missing" },
+  save: "Save",
+  confirmAll: "Confirm all visible",
+  dirty: "Unsaved changes",
+  clean: "All saved",
+  saving: "Saving…",
+  saved: "Saved to cuprum.toml",
+  loadError: "Could not read the settings",
+  saveError: "Could not save",
+  errors: (n) => `${n} ${n === 1 ? "error" : "errors"}`,
 };
 const RENDERERS = [renderEnv, renderNets, renderCurrents, renderParts];
 
@@ -66,6 +66,20 @@ export class Form {
       h("div", { class: "foot-row" }, this.dirtyEl, h("span", { class: "spacer" }), this.confirmBtn, this.saveBtn));
     side.append(this.footer);
     window.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.onEscape) this.onEscape(); });
+  }
+
+  // forget everything of the previous project
+  reset() {
+    if (this.onLeave) { this.onLeave(); this.onLeave = null; }
+    this.viewer.setPicker(null);
+    this.viewer.clearMarks();
+    this.config = null;
+    this.draft = { environment: {}, nets: {}, currents: [], parts: {} };
+    this.errors = [];
+    this.cur = null;
+    this.tab = -1;
+    this._pads = null;
+    this.body.replaceChildren();
   }
 
   async load() {

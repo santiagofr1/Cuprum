@@ -74,18 +74,18 @@ def _limits(p, value, lib, inf):
     f = p.fields
     tmax = _field_val(f, "Cuprum_Tmax")
     p.t_max_c = (Value(tmax, "field", "campo Cuprum_Tmax") if tmax is not None else
-                 Value(85, "default", "módulo con microcontrolador: 85 °C") if MCU.search(f"{value} {lib}") else
-                 Value(125, "default", "límite genérico de silicio: 125 °C"))
+                 Value(85, "default", "microcontroller module: 85 °C") if MCU.search(f"{value} {lib}") else
+                 Value(125, "default", "generic silicon limit: 125 °C"))
     tj = _field_val(f, "Cuprum_ThetaJB")
     p.theta_jb = (Value(tj, "field", "campo Cuprum_ThetaJB") if tj is not None else
-                  Value(0, "default", "sin dato: se informa la temperatura de la placa"))
+                  Value(0, "default", "no data: only the board temperature is reported"))
     hs = f.get("Cuprum_Heatsink")
     if hs not in (None, ""):
         p.heatsink = Value(hs.strip().lower() in TRUE, "field", "campo Cuprum_Heatsink")
     elif p.role == "transistor" and BIG_PKG.search(p.footprint):
-        p.heatsink = Value(True, "inferred", f"encapsulado {BIG_PKG.search(p.footprint).group(0)}: se asume disipador")
+        p.heatsink = Value(True, "inferred", f"package {BIG_PKG.search(p.footprint).group(0)}: a heatsink is assumed")
     else:
-        p.heatsink = Value(False, "default", "sin disipador declarado")
+        p.heatsink = Value(False, "default", "no heatsink declared")
     pw = _field_val(f, "Cuprum_P")
     p.power_w = Value(pw, "field", "campo Cuprum_P") if pw is not None else Value()
 
@@ -96,9 +96,9 @@ def _ratings(p, value):
     if vm is not None:
         p.rated_volts = Value(vm, "field", "campo Cuprum_Vmax")
     elif r["volts"] and p.role != "connector":
-        p.rated_volts = Value(r["volts"], "inferred", f"valor del componente: {value}")
+        p.rated_volts = Value(r["volts"], "inferred", f"part value: {value}")
     if r["watts"] and p.role == "resistor":
-        p.rated_watts = Value(r["watts"], "inferred", f"valor del componente: {value}")
+        p.rated_watts = Value(r["watts"], "inferred", f"part value: {value}")
     elif p.role == "resistor" and p.package in CHIP_WATTS:
         p.rated_watts = Value(CHIP_WATTS[p.package], "default", f"encapsulado {p.package}")
 
@@ -107,21 +107,21 @@ def _candidate(p, inf, kind_of):
     on_power = any(kind_of(n) in ("power", "switching") for _pin, n in p.pins)
     why = ""
     if p.power_w.source == "field":
-        why = "tiene el campo Cuprum_P"
+        why = "has a Cuprum_P field"
     elif p.ref in inf.regulators:
         why = "regulador"
     elif p.role == "resistor" and p.num is not None and 0 < p.num <= 0.1:
-        why = f"shunt de {fmt(p.num)} Ω"
+        why = f"{fmt(p.num)} Ω shunt"
     elif p.role == "diode" and on_power and not SIGNAL_DIODE.search(p.value):
-        why = "diodo en una red de potencia"
+        why = "diode on a power net"
     elif p.role == "transistor" and on_power:
-        why = "transistor en una red de potencia"
+        why = "transistor on a power net"
     elif p.role == "inductor" and on_power:
-        why = "inductor en una red de potencia"
+        why = "inductor on a power net"
     elif p.role == "resistor" and p.rated_watts.source == "inferred" and p.rated_watts.value >= 1:
-        why = f"resistor de {fmt(p.rated_watts.value)} W"
+        why = f"{fmt(p.rated_watts.value)} W resistor"
     elif p.role == "resistor" and on_power and p.num is not None and (p.num <= 100 or not p.package):
-        why = "resistor de potencia"
+        why = "power resistor"
     p.candidate, p.why_candidate = bool(why), why
 
 
@@ -142,15 +142,15 @@ def part_power(inf, ref, currents) -> Value:
             if str(inj.get("pad", "")).startswith(ref + ".") and (best is None or abs(inj["amps"]) > best[0]):
                 best = (abs(inj["amps"]), case.name)
     if p.role == "resistor" and p.num and best:
-        return Value(best[0] ** 2 * p.num, "inferred", f"I²R: {fmt(best[0])} A en «{best[1]}» sobre {p.value}")
+        return Value(best[0] ** 2 * p.num, "inferred", f"I²R: {fmt(best[0])} A in '{best[1]}' through {p.value}")
     if p.role == "diode" and best:
         vf = _vf(p)
-        return Value(vf * best[0], "inferred", f"Vf·I: {fmt(vf)} V × {fmt(best[0])} A en «{best[1]}»")
+        return Value(vf * best[0], "inferred", f"Vf·I: {fmt(vf)} V × {fmt(best[0])} A in '{best[1]}'")
     reg = inf.regulators.get(ref)
     if reg and reg.type == "linear" and reg.vout.known:
         iout = sum(abs(i["amps"]) for c in currents if c.net == reg.vout_net for i in c.injections if i["amps"] < 0)
         vin = inf.nets.get(reg.vin_net)
         if iout > 0 and vin and vin.v_max.known:
             return Value((vin.v_max.value - reg.vout.value) * iout, "inferred",
-                         f"(Vin − Vout)·Iout de {ref}: ({fmt(vin.v_max.value)} − {fmt(reg.vout.value)}) V × {fmt(iout)} A")
+                         f"(Vin − Vout)·Iout of {ref}: ({fmt(vin.v_max.value)} − {fmt(reg.vout.value)}) V × {fmt(iout)} A")
     return Value()

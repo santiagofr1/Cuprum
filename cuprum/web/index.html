@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cuprum</title>
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/picker.css">
 </head>
 <body>
 <header id="topbar">
@@ -12,7 +13,8 @@
   <span id="project-name"></span>
   <span class="spacer"></span>
   <span id="status"></span>
-  <button id="reload" type="button">Recargar</button>
+  <button id="open-project" type="button">Open project</button>
+  <button id="reload" type="button">Reload</button>
 </header>
 <main>
   <section id="board-area">
@@ -23,6 +25,28 @@
     <div id="tab-body"></div>
   </aside>
 </main>
+<section id="picker" hidden>
+  <div class="pk-col">
+    <div class="pk-head">
+      <h1>Open a KiCad project</h1>
+      <button id="pk-close" type="button" hidden>Close</button>
+    </div>
+    <input id="pk-search" type="search" class="pk-input" placeholder="Search projects by name or folder" autocomplete="off">
+    <div class="pk-root">in: <span id="pk-root"></span> <a href="#" id="pk-root-change">change</a></div>
+    <div id="pk-results" class="pk-list" hidden></div>
+    <div id="pk-progress" class="pk-progress" hidden>Loading board and schematic…</div>
+    <div id="pk-error" class="pk-error" hidden></div>
+    <h2>Recent</h2>
+    <div id="pk-recent" class="pk-list"></div>
+    <h2>Browse</h2>
+    <div class="pk-bar">
+      <button id="pk-up" type="button">Up</button>
+      <div id="pk-crumbs" class="pk-crumbs"></div>
+      <label class="inline"><input id="pk-hidden" type="checkbox"> hidden folders</label>
+    </div>
+    <div id="pk-browse" class="pk-list"></div>
+  </div>
+</section>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

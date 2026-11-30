@@ -1,7 +1,9 @@
 """Headless browser check of the viewer and the form (needs `pip install -r requirements-dev.txt` and Google Chrome)."""
 import os
+import json
 import shutil
 import threading
+import urllib.request
 import tomllib
 from pathlib import Path
 
@@ -17,17 +19,29 @@ from cuprum.project import find_project  # noqa: E402
 from cuprum.server import BoardStore, make_server  # noqa: E402
 
 
+IGNORE = ("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results")
+
+
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("ui") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
-    store = BoardStore(find_project(folder))
-    store.load()
+    """A server with no project loaded; HOME is a tmp folder holding copies of Control and Potencia."""
+    home = tmp_path_factory.mktemp("home")
+    for name in ("Control", "Potencia"):
+        shutil.copytree(BOARDS / name, home / name, ignore=shutil.ignore_patterns(*IGNORE))
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HOME", str(home))
+    store = BoardStore()
     srv = make_server(store, 8860)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{srv.server_address[1]}", folder
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    for name in ("Control", "Potencia"):  # seed the recent list, then forget the loaded project
+        req = urllib.request.Request(base + "/api/open", json.dumps({"path": str(home / name)}).encode(), method="POST")
+        urllib.request.urlopen(req).read()
+    store.state = None
+    yield base, home / "Potencia", home
     srv.shutdown()
     srv.server_close()
+    mp.undo()
 
 
 @pytest.fixture(scope="module")
@@ -43,9 +57,16 @@ def page(app):
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         pg.errors = errors
         pg.goto(app[0])
-        pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
         yield pg
         browser.close()
+
+
+def wait_board(page, name):
+    try:
+        page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
+    except sync_api.TimeoutError:
+        raise AssertionError(f"board did not load: {page.errors} {page.inner_text('#pk-error')!r}")
+    assert page.evaluate("window.cuprum.viewer.board.project") == name
 
 
 def board_pad(page, pad_id):
@@ -67,6 +88,33 @@ def tab(page, name):
     page.locator("#tabs button", has_text=name).click()
 
 
+def test_picker_flow(page, app):
+    page.wait_for_selector("#picker:not([hidden])")
+    assert page.title() == "Cuprum"
+    page.wait_for_selector("#pk-recent .pk-row")
+    page.wait_for_selector("#pk-browse .pk-tag")
+    assert page.locator("#pk-recent .pk-row").count() == 2
+    assert page.locator("#pk-browse .pk-row .pk-tag").count() == 2  # Control and Potencia hold a project
+    page.fill("#pk-search", "Control")
+    page.wait_for_selector("#pk-results .pk-row")
+    assert page.locator("#pk-results .pk-row").count() == 1
+    page.screenshot(path=str(SHOTS / "cuprum_f4_picker.png"))
+    page.press("#pk-search", "Enter")
+    page.wait_for_selector("#picker", state="hidden", timeout=60000)
+    wait_board(page, "Control")
+    assert page.title() == "Cuprum · Control"
+    assert str(app[2] / "Control" / "Control.kicad_pro") == page.get_attribute("#project-name", "title")
+    page.click("#open-project")
+    page.wait_for_selector("#picker:not([hidden])")
+    assert page.locator("#pk-close").is_visible()
+    page.locator('#pk-recent .pk-row[data-pro$="Potencia.kicad_pro"]').click()
+    page.wait_for_selector("#picker", state="hidden", timeout=60000)
+    wait_board(page, "Potencia")
+    assert page.title() == "Cuprum · Potencia"
+    assert page.locator("#tabs button").all_inner_texts() == ["Environment", "Nets", "Currents", "Parts", "Run"]
+    assert not page.errors, page.errors
+
+
 def test_viewer_interactions(page):
     page.evaluate("window.cuprum.viewer.fit()")
     v0 = view(page)
@@ -82,9 +130,9 @@ def test_viewer_interactions(page):
     page.mouse.wheel(0, -300)
     page.wait_for_timeout(100)
     assert view(page)["s"] > v1["s"]
-    page.locator(".layer-panel label", has_text="Ver de abajo").locator("input").check()
+    page.locator(".layer-panel label", has_text="View from below").locator("input").check()
     assert view(page)["flipped"] is True
-    page.locator(".layer-panel label", has_text="Ver de abajo").locator("input").uncheck()
+    page.locator(".layer-panel label", has_text="View from below").locator("input").uncheck()
     assert view(page)["flipped"] is False
     click_pad(page, "J1.2")
     net = page.evaluate("window.cuprum.viewer.selectedNet")
@@ -96,7 +144,7 @@ def test_viewer_interactions(page):
 
 
 def test_redes_and_componentes(page):
-    tab(page, "Redes")
+    tab(page, "Nets")
     rows = page.locator("#tab-body tr.pick")
     n_filtered = rows.count()
     page.locator("#tab-body label.inline input").uncheck()
@@ -111,15 +159,17 @@ def test_redes_and_componentes(page):
     page.locator("#tab-body tr[data-net='+12V'] .ring").first.hover()
     assert page.locator(".why-tip").is_visible()
     page.evaluate("window.cuprum.viewer.fit()")
-    page.screenshot(path=str(SHOTS / "cuprum_f2_redes.png"))
-    tab(page, "Componentes")
+    page.screenshot(path=str(SHOTS / "cuprum_f2_nets.png"))
+    tab(page, "Nets")
+    page.screenshot(path=str(SHOTS / "cuprum_f4_nets.png"))
+    tab(page, "Parts")
     assert page.locator("#tab-body tr[data-ref='R5']").count() == 1
     page.locator("#tab-body tr[data-ref='R5'] td").first.click()
     assert page.locator("#viewer .fp-hl-rect").count() == 1
     page.screenshot(path=str(SHOTS / "cuprum_f2_componentes.png"))
     page.keyboard.press("Escape")
     assert page.locator("#viewer .fp-hl-rect").count() == 0
-    tab(page, "Entorno")
+    tab(page, "Environment")
     assert page.locator("#tab-body input[type=number]").nth(1).is_disabled()
     page.locator("#tab-body select").first.select_option("forced")
     assert page.locator("#tab-body input[type=number]").nth(1).is_enabled()
@@ -128,9 +178,9 @@ def test_redes_and_componentes(page):
 
 
 def test_current_case_and_save(page, app):
-    tab(page, "Corrientes")
+    tab(page, "Currents")
     page.click("#case-new")
-    page.fill("#tab-body input[type=text]", "Carga a plena corriente")
+    page.fill("#tab-body input[type=text]", "Full load")
     page.fill("#tab-body input[type=search]", "V_Load")
     page.locator("#tab-body select.wide").select_option("/V_Load")
     page.click("#case-create")
@@ -138,7 +188,7 @@ def test_current_case_and_save(page, app):
     page.click("#pick-pads")
     # a pad of another net is refused with a message
     click_pad(page, "J1.3")
-    assert "no en" in page.inner_text("#pick-msg")
+    assert "not" in page.inner_text("#pick-msg")
     assert page.locator("table.inj tr").count() == 0
     for pad in ("J1.2", "Q1.2", "Q2.2"):
         click_pad(page, pad)
@@ -148,7 +198,7 @@ def test_current_case_and_save(page, app):
     for k in (1, 2):
         rows.nth(k).locator("button.dir").click()
         rows.nth(k).locator("input").fill("7.25")
-    assert page.locator(".sum.ok").count() == 1 and page.inner_text(".sum").startswith("Suma: 0")
+    assert page.locator(".sum.ok").count() == 1 and page.inner_text(".sum").startswith("Sum: 0")
     assert page.locator("#viewer circle.mark").count() == 3
     assert page.locator("#viewer circle.mark[stroke='#3fb950']").count() == 1
     assert page.locator("#viewer circle.mark[stroke='#f0883e']").count() == 2
@@ -164,7 +214,7 @@ def test_current_case_and_save(page, app):
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     assert page.locator("table.inj tr").count() == 4
     assert page.locator("table.inj tr").nth(3).inner_text().startswith("(")
-    assert page.inner_text(".sum").startswith("Suma: 0")
+    assert page.inner_text(".sum").startswith("Sum: 0")
     page.keyboard.press("Escape")
     page.locator("table.inj tr").nth(3).locator("button.x").click()
     page.click("#pick-pads") if page.locator("#pick-pads.on").count() else None
@@ -174,7 +224,7 @@ def test_current_case_and_save(page, app):
     page.locator("table.inj tr").nth(2).locator("input").fill("1")
     page.click("#save")
     page.wait_for_selector("#form-status.err")
-    assert "no suman 0" in page.inner_text("#form-status")
+    assert "do not sum to 0" in page.inner_text("#form-status")
     assert page.locator(".field-err").count() >= 1
     page.locator("table.inj tr").nth(2).locator("input").fill("7.25")
     assert page.locator("#dirty.dirty").count() == 1
@@ -183,14 +233,14 @@ def test_current_case_and_save(page, app):
     assert page.locator("#dirty.clean").count() == 1
     data = tomllib.loads((app[1] / "cuprum.toml").read_text())
     case = data["currents"][0]
-    assert case["name"] == "Carga a plena corriente" and case["net"] == "/V_Load"
+    assert case["name"] == "Full load" and case["net"] == "/V_Load"
     amps = {i["pad"]: i["amps"] for i in case["injections"]}
     assert amps == {"J1.2": 14.5, "Q1.2": -7.25, "Q2.2": -7.25}
     assert not page.errors, page.errors
 
 
 def test_confirm_all_visible(page, app):
-    tab(page, "Redes")
+    tab(page, "Nets")
     page.locator("#tab-body input.filter").fill("+12v")
     assert page.locator("#tab-body tr.pick").count() == 1
     page.click("#confirm-all")
@@ -204,7 +254,7 @@ def test_confirm_all_visible(page, app):
 
 
 def test_run_tab(page, app):
-    tab(page, "Correr")
+    tab(page, "Run")
     page.wait_for_selector("#missing")
     page.click("#run-btn")
     page.wait_for_selector("#check-rows .spin", timeout=10000)
@@ -216,6 +266,7 @@ def test_run_tab(page, app):
     assert (app[1] / "cuprum-results" / "latest.json").exists()
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f3_resultados.png"))
+    page.screenshot(path=str(SHOTS / "cuprum_f4_run.png"))
     finding = page.locator(".finding", has_text="allowed current").first
     if finding.count() == 0:
         finding = page.locator(".finding").first

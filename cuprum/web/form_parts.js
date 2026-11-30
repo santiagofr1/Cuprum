@@ -1,14 +1,14 @@
-// Componentes tab: parts that can heat the board, with power, heatsink, theta_jb and Tmax.
+// Parts tab: parts that can heat the board, with power, heatsink, theta_jb and Tmax.
 import { field, h, P } from "./form_common.js";
 
 const STRINGS = {
   ref: "Ref",
-  value: "Valor",
+  value: "Value",
   power: "P (W)",
-  heatsink: "Disipador",
+  heatsink: "Heatsink",
   theta: "θjb",
   tmax: "Tmax",
-  none: "Ningún componente candidato",
+  none: "No candidate parts",
 };
 
 export function renderParts(form, body) {

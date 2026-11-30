@@ -108,6 +108,9 @@ def _density(ctx):
             sev = "error" if ratio > 1 else "warning"
             msg = (f"{fmt(ratio, 3)} x the allowed current in {name}: local width {fmt(w, 2)} mm, carries {fmt(il, 3)} A "
                    f"and IPC-2221 allows {fmt(al, 3)} A at +{fmt(ctx.env('copper_rise_c'))} C (case '{case.name}')")
+            near = ctx.nearest_pad(x, y, case.net)
+            if near:
+                msg += f", near {near} at ({fmt(x, 4)}, {fmt(y, 4)})"
             prov = ctx.case_prov(case, name) + [ctx.env_prov("copper_rise_c", "allowed copper rise")]
             findings.append(Finding(sev, msg, {"x": round(x, 3), "y": round(y, 3), "layer": name, "net": case.net}, prov,
                                     {"ratio": ratio, "width_mm": w, "amps": il, "allowed_amps": al}))

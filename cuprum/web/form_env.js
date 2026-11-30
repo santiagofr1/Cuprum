@@ -1,18 +1,18 @@
-// Entorno tab: ambient temperature, airflow, copper rise, fab, and the read-only stackup.
+// Environment tab: ambient temperature, airflow, copper rise, fab, and the read-only stackup.
 import { field, h, P } from "./form_common.js";
 
 const STRINGS = {
-  ambient: "Temperatura ambiente (°C)",
-  airflow: "Aire",
+  ambient: "Ambient temperature (°C)",
+  airflow: "Airflow",
   natural: "Natural",
-  forced: "Forzado",
-  speed: "Velocidad del aire (m/s)",
-  rise: "Subida admitida del cobre (°C)",
-  fab: "Fabricante",
-  fabs: { generic: "Genérico", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
-  stackup: "Cobre por capa",
-  layer: "Capa",
-  copper: "Cobre (µm)",
+  forced: "Forced",
+  speed: "Air speed (m/s)",
+  rise: "Allowed copper temperature rise (°C)",
+  fab: "Fab rules",
+  fabs: { generic: "Generic", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
+  stackup: "Copper per layer",
+  layer: "Layer",
+  copper: "Copper (µm)",
 };
 
 export function renderEnv(form, body) {

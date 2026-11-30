@@ -1,110 +1,16 @@
 """stdlib HTTP server: static web/ files and the board API. Bound to 127.0.0.1 only."""
-import gzip
 import json
 import mimetypes
-import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from shapely.geometry import Point
-
-from .board import board_facts, load_board
-from .board_json import board_to_json
-from .config import TOML_NAME, Ctx, inferred_json, load_toml, merged, save_toml, validate
-from .geometry import net_copper
-from .infer import infer
-from .runner import RunInput, RunState, check_plan, latest
-from .schematic import _stamp, load_netlist
+from . import picker
+from .project import ProjectError
+from .store import Busy, BoardStore, State  # noqa: F401  (BoardStore is re-exported)
 
 WEB = (Path(__file__).parent / "web").resolve()
 mimetypes.add_type("text/javascript", ".js")
-
-
-class BoardStore:
-    """Holds the loaded board JSON, facts and inference. All pcbnew work happens under one lock."""
-
-    def __init__(self, project):
-        self.project = project
-        self.lock = threading.Lock()
-        self.json_bytes = b""
-        self.mtime = None
-        self.sch_stamp = None
-        self.board = None
-        self.facts = None
-        self.netlist = None
-        self.inferred = None
-        self._copper = {}
-        self.run = None
-
-    def load(self):
-        with self.lock:
-            self._load()
-
-    def _load(self):
-        mtime = self.project.pcb.stat().st_mtime
-        board = load_board(self.project.pcb)
-        self.board = board
-        self._copper = {}
-        self.json_bytes = json.dumps(board_to_json(self.project, board), separators=(",", ":")).encode()
-        self.gzip_bytes = gzip.compress(self.json_bytes, 5)
-        self.facts = board_facts(self.project, board)
-        self.mtime = mtime
-        self._infer()
-
-    def _infer(self):
-        self.sch_stamp = _stamp(self.project)
-        self.netlist = load_netlist(self.project)
-        self.inferred = infer(self.project, self.facts, self.netlist)
-
-    def reload_if_changed(self):
-        with self.lock:
-            if self.project.pcb.stat().st_mtime != self.mtime:
-                self._load()
-            elif _stamp(self.project) != self.sch_stamp:
-                self._infer()
-
-    # ---- runs ----
-    def start_run(self):
-        """Start a run in a worker thread; None when one is already active."""
-        if self.run and not self.run.finished:
-            return None
-        self.run = RunState(self)  # the worker takes the board lock; a changed file is reloaded by the next request
-        self.run.start()
-        return self.run
-
-    def plan_json(self):
-        self.reload_if_changed()
-        with self.lock:
-            return check_plan(self.project, RunInput(self.board, self.facts, self.netlist, self.inferred))
-
-    # ---- configuration ----
-    def config_json(self):
-        self.reload_if_changed()
-        with self.lock:
-            return merged(self.project, self.facts, self.netlist, self.inferred)
-
-    def infer_json(self):
-        self.reload_if_changed()
-        with self.lock:
-            return inferred_json(self.inferred)
-
-    def _point_in_net(self, x, y, layer, net):
-        key = (net, layer)
-        if key not in self._copper:
-            self._copper[key] = net_copper(self.board, net, self.board.GetLayerID(layer))
-        return self._copper[key].buffer(1e-6).contains(Point(x, y))
-
-    def put_config(self, raw):
-        """Validate and save declared values. Returns (merged or None, errors)."""
-        self.reload_if_changed()
-        with self.lock:
-            pads = {p["id"]: p["net"] for p in self.facts["pads"]}
-            ctx = Ctx(self.facts["nets"], self.facts["layers"], pads.get, self._point_in_net)
-            declared, errors = validate(raw, ctx)
-            if errors:
-                return None, errors
-            save_toml(self.project.dir / TOML_NAME, declared, self.project.name)
-            return merged(self.project, self.facts, self.netlist, self.inferred), []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -134,7 +40,12 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status, obj):
         self._send(status, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
 
+    def _query(self):
+        return {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+
     def _board(self):
+        if self.store.state is None:
+            return self._error(409, "No project loaded")
         if "gzip" in self.headers.get("Accept-Encoding", ""):
             self._send(200, self.store.gzip_bytes, "application/json", {"Content-Encoding": "gzip"})
         else:
@@ -143,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, rel):
         target = (WEB / rel).resolve()
         if ".." in rel.split("/") or WEB not in target.parents or not target.is_file():
-            return self._error(404 if ".." not in rel else 403, "no encontrado")
+            return self._error(404 if ".." not in rel else 403, "not found")
         ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype == "application/json":
             ctype += "; charset=utf-8"
@@ -156,8 +67,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._static("index.html")
             elif path.startswith("/static/"):
                 self._static(path[len("/static/"):])
+            elif path == "/api/state":
+                st = self.store.state
+                self._json(200, {"project": st.info() if st else None})
+            elif path == "/api/recent":
+                self._json(200, picker.recent_list())
+            elif path in ("/api/browse", "/api/search"):
+                self._picker(path)
             elif path == "/api/board":
                 self._board()
+            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results/")) and self.store.state is None:
+                self._error(409, "No project loaded")
             elif path == "/api/config":
                 self._json(200, self.store.config_json())
             elif path == "/api/infer":
@@ -165,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/checks":
                 self._json(200, self.store.plan_json())
             elif path == "/api/results/latest":
-                data = latest(self.store.project)
+                data = self.store.state.results
                 if data is None:
                     self._error(404, "no results yet")
                 else:
@@ -173,11 +93,47 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/api/run/") and path.endswith("/events"):
                 self._events(path.split("/")[3])
             else:
-                self._error(404, "no encontrado")
+                self._error(404, "not found")
         except Exception as e:
             self._error(500, str(e))
 
     do_HEAD = do_GET
+
+    def _picker(self, path):
+        q = self._query()
+        try:
+            if path == "/api/browse":
+                self._json(200, picker.browse(q.get("dir"), q.get("hidden") == "1"))
+            else:
+                self._json(200, picker.search(q.get("q", ""), q.get("root")))
+        except picker.PickerError as e:
+            self._error(e.status, str(e))
+
+    def do_DELETE(self):
+        if urlsplit(self.path).path != "/api/recent":
+            return self._error(404, "not found")
+        try:
+            self._json(200, picker.recent_remove(self._query().get("pro", "")))
+        except Exception as e:
+            self._error(500, str(e))
+
+    def _open(self, body):
+        try:
+            path = json.loads(body or b"{}").get("path")
+        except (ValueError, AttributeError):
+            path = None
+        if not isinstance(path, str) or not path:
+            return self._error(400, "Missing 'path'")
+        try:
+            project = self.store.open_path(path)
+        except Busy as e:
+            return self._error(409, str(e))
+        except ProjectError as e:
+            return self._error(400, str(e))
+        except Exception as e:  # pcbnew raises plain RuntimeError/IOError
+            return self._error(400, f"Could not load {path}: {e}")
+        picker.recent_add(project.name, project.pro or project.pcb, project.dir)
+        self._send(200, self.store.board_payload(), "application/json")
 
     def _events(self, run_id):
         run = self.store.run
@@ -206,12 +162,14 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
         try:
+            if self.store.state is None:
+                return self._error(409, "No project loaded")
             if path != "/api/config":
-                return self._error(404, "no encontrado")
+                return self._error(404, "not found")
             try:
                 raw = json.loads(body or b"{}")
             except ValueError:
-                return self._json(400, {"errors": [{"path": "", "message": "JSON inválido"}]})
+                return self._json(400, {"errors": [{"path": "", "message": "Invalid JSON"}]})
             result, errors = self.store.put_config(raw)
             if errors:
                 self._json(400, {"errors": errors})
@@ -223,10 +181,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
-        if n:
-            self.rfile.read(n)
+        body = self.rfile.read(n) if n else b""
         try:
-            if path == "/api/reload":
+            if path == "/api/open":
+                self._open(body)
+            elif self.store.state is None and path.startswith("/api/"):
+                self._error(409, "No project loaded")
+            elif path == "/api/reload":
                 self.store.reload_if_changed()
                 self._board()
             elif path == "/api/run":
@@ -236,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._json(200, {"id": run.id})
             else:
-                self._error(404, "no encontrado")
+                self._error(404, "not found")
         except Exception as e:
             self._error(500, str(e))
 
@@ -248,4 +209,4 @@ def make_server(store, port, tries=21):
             return ThreadingHTTPServer(("127.0.0.1", p), handler)
         except OSError:
             continue
-    raise OSError(f"No hay puertos libres entre {port} y {port + tries - 1}")
+    raise OSError(f"No free port between {port} and {port + tries - 1}")

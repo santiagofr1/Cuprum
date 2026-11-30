@@ -175,13 +175,16 @@ def test_validation(ctx):
     d, e = config.validate(_case(), ctx)
     assert not e and d.currents[0].net == "/V_Load"
     _, e = config.validate(_case(injections=[{"pad": "J1.2", "amps": 14.5}, {"pad": "Q1.2", "amps": -7.0}]), ctx)
-    assert "no suman 0" in _paths(e)["currents[0].injections"]
+    assert "do not sum to 0" in _paths(e)["currents[0].injections"]
     _, e = config.validate(_case(injections=[{"pad": "J1.3", "amps": 1}, {"pad": "Q1.2", "amps": -1}]), ctx)
-    assert "no está en" not in str(e) and "red «GND»" in _paths(e)["currents[0].injections[0].pad"]
+    assert "net 'GND'" in _paths(e)["currents[0].injections[0].pad"]
     _, e = config.validate(_case(injections=[{"pad": "ZZ.1", "amps": 1}, {"pad": "Q1.2", "amps": -1}]), ctx)
-    assert "no existe" in _paths(e)["currents[0].injections[0].pad"]
+    assert "does not exist" in _paths(e)["currents[0].injections[0].pad"]
     _, e = config.validate(_case(injections=[{"x": 1, "y": 2, "layer": "F.Cu", "amps": 1}, {"pad": "Q1.2", "amps": -1}]), ctx)
-    assert "no está sobre cobre" in _paths(e)["currents[0].injections[0]"]
+    assert "is not on copper" in _paths(e)["currents[0].injections[0]"]
+    for inj in ([{"pad": "J1.2", "amps": 1}], [{"pad": "J1.2", "amps": 1}, {"pad": "Q1.2", "amps": 1}], []):
+        _, e = config.validate(_case(injections=inj), ctx)
+        assert "at least one entry and one exit point" in _paths(e)["currents[0].injections"]
     _, e = config.validate(_case(net="/nada"), ctx)
     assert "currents[0].net" in _paths(e)
     _, e = config.validate({"nets": {"GND": {"kind": "bogus", "v_max": -1}}, "environment": {"ambient_c": math.inf, "fab": "x"},

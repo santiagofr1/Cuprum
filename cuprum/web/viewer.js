@@ -1,7 +1,7 @@
 // Board viewer: one SVG, draw once, pan/zoom only change the viewBox.
 import { buildPanel } from "/static/viewer_panel.js";
 
-const STRINGS = { noNet: "sin red" };
+const STRINGS = { noNet: "no net" };
 
 const NS = "http://www.w3.org/2000/svg";
 const INNER_COLORS = ["#c2a000", "#3fa34d", "#a050c0", "#d07a30", "#30b0b0", "#c05080"];
@@ -424,7 +424,7 @@ export class Viewer extends EventTarget {
 
   mark(id, x, y, severity = "warn", r = 1.5) {
     const colors = { fail: "#ff4d4d", warn: "#ffb020", info: "#4da6ff", pass: "#4dd06a",
-      entra: "#3fb950", sale: "#f0883e" };
+      in: "#3fb950", out: "#f0883e" };
     const old = this.gMarks.querySelector(`[data-mark="${id}"]`);
     if (old) old.remove();
     el("circle", { class: "mark", "data-mark": id, cx: x, cy: y, r,
@@ -432,6 +432,7 @@ export class Viewer extends EventTarget {
   }
 
   clearMarks() {
+    if (!this.gMarks) return;
     for (const m of this.gMarks.querySelectorAll("[data-mark]")) m.remove();
   }
 }

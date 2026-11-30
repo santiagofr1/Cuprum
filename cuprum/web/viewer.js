@@ -1,0 +1,439 @@
+// Board viewer: one SVG, draw once, pan/zoom only change the viewBox.
+const STRINGS = {
+  layers: "Capas",
+  pads: "Pads",
+  vias: "Vías",
+  footprints: "Componentes",
+  references: "Referencias",
+  flip: "Ver de abajo",
+  fit: "Ajustar",
+  noNet: "sin red",
+};
+
+const NS = "http://www.w3.org/2000/svg";
+const INNER_COLORS = ["#c2a000", "#3fa34d", "#a050c0", "#d07a30", "#30b0b0", "#c05080"];
+const REF_MIN_PX_PER_MM = 5;
+const REF_SIZE_MM = 1.1;
+
+function el(tag, attrs = {}, parent = null) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+function lighten(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (c) => Math.round(c + (255 - c) * 0.45);
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+export function layerColor(name, index, count) {
+  if (name === "F.Cu") return "#c83434";
+  if (name === "B.Cu") return "#4d7fc4";
+  return INNER_COLORS[(index - 1) % INNER_COLORS.length];
+}
+
+export class Viewer extends EventTarget {
+  constructor(container) {
+    super();
+    this.container = container;
+    this.board = null;
+    this.view = { cx: 0, cy: 0, s: 1 }; // display-space centre (mm) and px per mm
+    this.flipped = false;
+    this.visible = { pads: true, vias: true, footprints: true, references: true };
+    this.layerVisible = {};
+    this.selectedNet = null;
+    this.overlays = new Map();
+
+    this.svg = el("svg", { xmlns: NS, preserveAspectRatio: "xMidYMid meet" });
+    container.appendChild(this.svg);
+    this.root = el("g", {}, this.svg);
+    this.tooltip = document.createElement("div");
+    this.tooltip.className = "tooltip";
+    container.appendChild(this.tooltip);
+    this._bindEvents();
+    new ResizeObserver(() => this._applyView()).observe(container);
+  }
+
+  // ---- board ----
+  setBoard(board, { keepView = false } = {}) {
+    const prev = { view: { ...this.view }, flipped: this.flipped };
+    this.board = board;
+    this.netName = new Map(board.nets.map((n) => [n.code, n.name]));
+    this.layerNames = board.layers.map((l) => l.name);
+    this.layerColors = Object.fromEntries(
+      board.layers.map((l, i) => [l.name, layerColor(l.name, i, board.layers.length)]));
+    for (const l of this.layerNames) if (!(l in this.layerVisible)) this.layerVisible[l] = true;
+    this._build();
+    this._buildPanel();
+    if (keepView && prev.view.s > 0) {
+      this.flipped = prev.flipped;
+      this.view = prev.view;
+      this._applyFlip();
+      this._applyView();
+    } else {
+      this.flipped = false;
+      this._applyFlip();
+      this.fit();
+    }
+    this._applyVisibility();
+    if (this.selectedNet !== null) this._renderHighlight();
+  }
+
+  _build() {
+    const b = this.board;
+    this.root.replaceChildren();
+    const g = (cls) => el("g", { class: cls }, this.root);
+    this.gOutline = g("outline-g");
+    el("path", { class: "outline", d: b.outline, "fill-rule": "evenodd" }, this.gOutline);
+
+    this.gCopper = {};
+    for (const name of [...this.layerNames].reverse()) {
+      const grp = g("cu");
+      grp.dataset.layer = name;
+      grp.setAttribute("fill", this.layerColors[name]);
+      grp.setAttribute("fill-rule", "evenodd");
+      for (const e of b.copper[name] || []) {
+        el("path", { d: e.d, "data-net": e.net }, grp);
+      }
+      this.gCopper[name] = grp;
+    }
+
+    this.gVias = g("vias");
+    for (const v of b.vias) {
+      const c = el("circle", { cx: v.x, cy: v.y, r: v.dia / 2, class: "via-ring" }, this.gVias);
+      c.dataset.net = v.net;
+      c.dataset.layers = v.layers.join(",");
+      const h = el("circle", { cx: v.x, cy: v.y, r: v.drill / 2, class: "hole" }, this.gVias);
+      h.dataset.layers = v.layers.join(",");
+    }
+
+    this.gPads = g("pads");
+    this.padEls = [];
+    for (const p of b.pads) {
+      if (!p.d) continue;
+      const path = el("path", { d: p.d, "fill-rule": "evenodd" }, this.gPads);
+      path.dataset.id = p.id;
+      path.dataset.net = p.net;
+      path.dataset.layers = p.layers.join(",");
+      this.padEls.push(path);
+      if (p.drill > 0) {
+        const h = el("circle", { cx: p.x, cy: p.y, r: p.drill / 2, class: "hole" }, this.gPads);
+        h.dataset.layers = p.layers.join(",");
+      }
+    }
+
+    this.gFoot = g("footprints");
+    this.gFoot.style.pointerEvents = "none";
+    this.refEls = [];
+    for (const f of b.footprints) {
+      if (f.d) el("path", { d: f.d, class: "fp-outline" + (f.side === "B" ? " back" : ""),
+        "fill-rule": "evenodd" }, this.gFoot);
+      const cx = (f.bbox[0] + f.bbox[2]) / 2, cy = (f.bbox[1] + f.bbox[3]) / 2;
+      const t = el("text", { class: "ref-text", "font-size": REF_SIZE_MM }, this.gFoot);
+      t.textContent = f.ref;
+      t.dataset.x = cx; t.dataset.y = cy;
+      this.refEls.push(t);
+    }
+
+    this.gHl = g("hl");
+    this.gHl.style.pointerEvents = "none";
+    this.gOverlay = g("overlays");
+    this.gOverlay.style.pointerEvents = "none";
+    this.gMarks = g("marks");
+    this.gMarks.style.pointerEvents = "none";
+    for (const [name, content] of this.overlays) this._mountOverlay(name, content);
+    this._orderLayers();
+  }
+
+  // Bottom view draws B.Cu last (on top); top view draws F.Cu last.
+  _orderLayers() {
+    const order = this.flipped ? [...this.layerNames] : [...this.layerNames].reverse();
+    for (const name of order) this.root.insertBefore(this.gCopper[name], this.gVias);
+  }
+
+  _applyVisibility() {
+    for (const [name, grp] of Object.entries(this.gCopper)) {
+      grp.style.display = this.layerVisible[name] ? "" : "none";
+    }
+    const anyLayer = (csv) => csv.split(",").some((l) => this.layerVisible[l]);
+    this.gPads.style.display = this.visible.pads ? "" : "none";
+    this.gVias.style.display = this.visible.vias ? "" : "none";
+    this.gFoot.style.display = this.visible.footprints ? "" : "none";
+    for (const n of this.gPads.children) n.style.display = anyLayer(n.dataset.layers) ? "" : "none";
+    for (const n of this.gVias.children) n.style.display = anyLayer(n.dataset.layers) ? "" : "none";
+    this._updateRefs();
+    if (this.selectedNet !== null) this._renderHighlight();
+  }
+
+  _updateRefs() {
+    const show = this.visible.references && this.view.s >= REF_MIN_PX_PER_MM;
+    const sx = this.flipped ? -1 : 1;
+    for (const t of this.refEls) {
+      t.style.display = show ? "" : "none";
+      if (show) t.setAttribute("transform", `translate(${t.dataset.x} ${t.dataset.y}) scale(${sx} 1)`);
+    }
+  }
+
+  // ---- view ----
+  _size() {
+    const r = this.container.getBoundingClientRect();
+    return { w: Math.max(r.width, 1), h: Math.max(r.height, 1) };
+  }
+
+  _bounds() {
+    const [x0, y0, x1, y1] = this.board.bbox;
+    return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+  }
+
+  fit() {
+    if (!this.board) return;
+    const { w, h } = this._size();
+    const b = this._bounds();
+    const s = Math.min(w / b.w, h / b.h) * 0.92;
+    this.view = { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, s };
+    this._applyView();
+  }
+
+  _applyFlip() {
+    const b = this._bounds();
+    this.root.setAttribute("transform",
+      this.flipped ? `translate(${b.x0 + b.x1} 0) scale(-1 1)` : "");
+  }
+
+  _applyView() {
+    if (!this.board) return;
+    const { w, h } = this._size();
+    const { cx, cy, s } = this.view;
+    this.svg.setAttribute("viewBox", `${cx - w / (2 * s)} ${cy - h / (2 * s)} ${w / s} ${h / s}`);
+    this._updateRefs();
+  }
+
+  // pixel (relative to the container) -> display-space mm
+  _toDisplay(px, py) {
+    const { w, h } = this._size();
+    const { cx, cy, s } = this.view;
+    return [cx + (px - w / 2) / s, cy + (py - h / 2) / s];
+  }
+
+  _toBoard(x, y) {
+    const b = this._bounds();
+    return [this.flipped ? b.x0 + b.x1 - x : x, y];
+  }
+
+  zoomAt(px, py, factor) {
+    const [x, y] = this._toDisplay(px, py);
+    const { w, h } = this._size();
+    const s = Math.min(Math.max(this.view.s * factor, 0.5), 400);
+    this.view = { s, cx: x - (px - w / 2) / s, cy: y - (py - h / 2) / s };
+    this._applyView();
+  }
+
+  setFlipped(flag) {
+    if (flag === this.flipped || !this.board) return;
+    const b = this._bounds();
+    this.view.cx = b.x0 + b.x1 - this.view.cx;
+    this.flipped = flag;
+    this._applyFlip();
+    this._orderLayers();
+    this._applyView();
+    if (this.selectedNet !== null) this._renderHighlight();
+  }
+
+  _bindEvents() {
+    let drag = null;
+    this.svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const r = this.container.getBoundingClientRect();
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.15 : 1 / 1.15);
+    }, { passive: false });
+    this.svg.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, moved: false };
+      this.svg.setPointerCapture(e.pointerId);
+    });
+    this.svg.addEventListener("pointermove", (e) => {
+      if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+        drag.moved = true;
+        this.svg.classList.add("dragging");
+        this.view.cx -= dx / this.view.s;
+        this.view.cy -= dy / this.view.s;
+        drag.x = e.clientX; drag.y = e.clientY;
+        this._applyView();
+        this._hideTip();
+        return;
+      }
+      this._hover(e);
+    });
+    this.svg.addEventListener("pointerup", (e) => {
+      const moved = drag && drag.moved;
+      drag = null;
+      this.svg.classList.remove("dragging");
+      if (!moved) this._click(e);
+    });
+    this.svg.addEventListener("pointerleave", () => this._hideTip());
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") this.clearSelection();
+    });
+  }
+
+  _padAt(e) {
+    const t = e.target;
+    if (t && t.parentNode === this.gPads && t.dataset.id) return t;
+    return null;
+  }
+
+  _padInfo(el_) {
+    const net = Number(el_.dataset.net);
+    return { id: el_.dataset.id, net, netName: this.netName.get(net) || STRINGS.noNet };
+  }
+
+  _hover(e) {
+    const p = this._padAt(e);
+    if (!p) return this._hideTip();
+    const info = this._padInfo(p);
+    const r = this.container.getBoundingClientRect();
+    this.tooltip.textContent = `${info.id} · ${info.netName}`;
+    this.tooltip.style.display = "block";
+    this.tooltip.style.left = `${e.clientX - r.left + 14}px`;
+    this.tooltip.style.top = `${e.clientY - r.top + 14}px`;
+  }
+
+  _hideTip() { this.tooltip.style.display = "none"; }
+
+  _click(e) {
+    const p = this._padAt(e);
+    if (!p) return;
+    const info = this._padInfo(p);
+    this.selectNet(info.net);
+    const pad = this.board.pads.find((q) => q.id === info.id);
+    this.dispatchEvent(new CustomEvent("pad-click", { detail: { pad: info.id, net: info.net, padData: pad } }));
+    this.container.dispatchEvent(new CustomEvent("pad-click", { detail: { pad: info.id, net: info.net }, bubbles: true }));
+  }
+
+  // ---- selection ----
+  selectNet(code) {
+    this.selectedNet = code;
+    this.svg.classList.add("sel-active");
+    this._renderHighlight();
+    this.dispatchEvent(new CustomEvent("net-select", { detail: { net: code } }));
+  }
+
+  clearSelection() {
+    if (this.selectedNet === null) return;
+    this.selectedNet = null;
+    this.svg.classList.remove("sel-active");
+    this.gHl.replaceChildren();
+    for (const n of this.root.querySelectorAll(".pad-hi, .via-hi")) n.classList.remove("pad-hi", "via-hi");
+    this.dispatchEvent(new CustomEvent("net-select", { detail: { net: null } }));
+  }
+
+  _renderHighlight() {
+    if (!this.board) return;
+    const net = String(this.selectedNet);
+    this.gHl.replaceChildren();
+    const order = this.flipped ? [...this.layerNames] : [...this.layerNames].reverse();
+    for (const name of order) {
+      if (!this.layerVisible[name]) continue;
+      for (const e of this.board.copper[name] || []) {
+        if (String(e.net) !== net) continue;
+        el("path", { d: e.d, fill: lighten(this.layerColors[name]), "fill-rule": "evenodd" }, this.gHl);
+      }
+    }
+    for (const n of this.gPads.children) n.classList.toggle("pad-hi", n.dataset.net === net);
+    for (const n of this.gVias.children) n.classList.toggle("via-hi", n.dataset.net === net);
+  }
+
+  // ---- overlay API (used by the results tab, later) ----
+  setOverlay(name, content) {
+    this.clearOverlay(name);
+    this.overlays.set(name, content);
+    if (this.board) this._mountOverlay(name, content);
+  }
+
+  _mountOverlay(name, content) {
+    const g = el("g", { "data-overlay": name }, this.gOverlay);
+    if (typeof content === "string") {
+      g.innerHTML = content;
+    } else {
+      const [x0, y0, x1, y1] = content.bbox;
+      el("image", { href: content.image, x: x0, y: y0, width: x1 - x0, height: y1 - y0,
+        preserveAspectRatio: "none", style: "image-rendering: pixelated" }, g);
+    }
+  }
+
+  clearOverlay(name) {
+    this.overlays.delete(name);
+    if (!this.gOverlay) return;
+    for (const g of this.gOverlay.querySelectorAll(`[data-overlay="${name}"]`)) g.remove();
+  }
+
+  zoomTo(x, y, mm) {
+    const { w, h } = this._size();
+    const b = this._bounds();
+    this.view = { cx: this.flipped ? b.x0 + b.x1 - x : x, cy: y, s: Math.min(w, h) / mm };
+    this._applyView();
+  }
+
+  mark(id, x, y, severity = "warn") {
+    const colors = { fail: "#ff4d4d", warn: "#ffb020", info: "#4da6ff", pass: "#4dd06a" };
+    const old = this.gMarks.querySelector(`[data-mark="${id}"]`);
+    if (old) old.remove();
+    el("circle", { class: "mark", "data-mark": id, cx: x, cy: y, r: 1.5,
+      stroke: colors[severity] || colors.warn }, this.gMarks);
+  }
+
+  clearMarks() { this.gMarks.replaceChildren(); }
+
+  // ---- layer panel ----
+  _buildPanel() {
+    if (this.panel) this.panel.remove();
+    if (this.tools) this.tools.remove();
+    const panel = document.createElement("div");
+    panel.className = "layer-panel";
+    panel.innerHTML = `<h3>${STRINGS.layers}</h3>`;
+    const row = (label, checked, onChange, color) => {
+      const l = document.createElement("label");
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = checked;
+      c.addEventListener("change", () => onChange(c.checked));
+      l.appendChild(c);
+      if (color) {
+        const sw = document.createElement("span");
+        sw.className = "swatch"; sw.style.background = color;
+        l.appendChild(sw);
+      }
+      l.appendChild(document.createTextNode(label));
+      panel.appendChild(l);
+    };
+    for (const name of this.layerNames) {
+      row(name, this.layerVisible[name], (v) => { this.layerVisible[name] = v; this._applyVisibility(); },
+        this.layerColors[name]);
+    }
+    panel.appendChild(document.createElement("hr"));
+    for (const key of ["pads", "vias", "footprints", "references"]) {
+      row(STRINGS[key], this.visible[key], (v) => { this.visible[key] = v; this._applyVisibility(); });
+    }
+    panel.appendChild(document.createElement("hr"));
+    const flipRow = document.createElement("label");
+    const flip = document.createElement("input");
+    flip.type = "checkbox"; flip.checked = this.flipped;
+    flip.addEventListener("change", () => this.setFlipped(flip.checked));
+    flipRow.append(flip, document.createTextNode(STRINGS.flip));
+    panel.appendChild(flipRow);
+    this.panel = panel;
+    this.container.appendChild(panel);
+
+    const tools = document.createElement("div");
+    tools.className = "view-tools";
+    const fit = document.createElement("button");
+    fit.type = "button"; fit.textContent = STRINGS.fit;
+    fit.addEventListener("click", () => this.fit());
+    tools.appendChild(fit);
+    this.tools = tools;
+    this.container.appendChild(tools);
+  }
+}

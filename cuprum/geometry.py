@@ -1,0 +1,151 @@
+"""Shapely geometry of the copper per (net, layer), in board millimetres (y down)."""
+import math
+import sys
+
+sys.path.append("/usr/lib/python3/dist-packages")
+import numpy as np  # noqa: E402
+import pcbnew  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+from shapely.geometry import LineString, Point, Polygon  # noqa: E402
+from shapely.ops import unary_union  # noqa: E402
+
+MM = pcbnew.ToMM
+ARC_POINTS = 24
+
+
+def poly_set(ps):
+    out = []
+    for i in range(ps.OutlineCount()):
+        o = ps.Outline(i)
+        pts = [(MM(o.CPoint(k).x), MM(o.CPoint(k).y)) for k in range(o.PointCount())]
+        if len(pts) < 3:
+            continue
+        g = Polygon(pts)
+        for h in range(ps.HoleCount(i)):
+            hh = ps.Hole(i, h)
+            hole = [(MM(hh.CPoint(k).x), MM(hh.CPoint(k).y)) for k in range(hh.PointCount())]
+            if len(hole) >= 3:
+                g = g.difference(Polygon(hole))
+        out.append(g.buffer(0))
+    return unary_union(out) if out else Polygon()
+
+
+def pad_geom(pad, layer):
+    ps = pcbnew.SHAPE_POLY_SET()
+    pad.TransformShapeToPolygon(ps, layer, 0, pcbnew.FromMM(0.005), pcbnew.ERROR_INSIDE)
+    return poly_set(ps)
+
+
+def _xy(p):
+    return (MM(p.x), MM(p.y))
+
+
+def _arc_points(track):
+    """Sample a PCB_ARC through its start, mid and end points."""
+    (x1, y1), (x2, y2), (x3, y3) = _xy(track.GetStart()), _xy(track.GetMid()), _xy(track.GetEnd())
+    d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2))
+    if abs(d) < 1e-12:
+        return [(x1, y1), (x3, y3)]
+    ux = ((x1**2 + y1**2) * (y2 - y3) + (x2**2 + y2**2) * (y3 - y1) + (x3**2 + y3**2) * (y1 - y2)) / d
+    uy = ((x1**2 + y1**2) * (x3 - x2) + (x2**2 + y2**2) * (x1 - x3) + (x3**2 + y3**2) * (x2 - x1)) / d
+    r = math.hypot(x1 - ux, y1 - uy)
+    a1, a2, a3 = (math.atan2(y - uy, x - ux) for y, x in ((y1, x1), (y2, x2), (y3, x3)))
+    tau = 2 * math.pi
+    ccw = (a2 - a1) % tau < (a3 - a1) % tau
+    sweep = (a3 - a1) % tau if ccw else -((a1 - a3) % tau)
+    n = max(ARC_POINTS, int(abs(sweep) / tau * 64))
+    pts = [(ux + r * math.cos(a1 + sweep * k / n), uy + r * math.sin(a1 + sweep * k / n))
+           for k in range(n + 1)]
+    pts[0], pts[-1] = (x1, y1), (x3, y3)
+    return pts
+
+
+def via_layer_ids(board, via):
+    """Copper layer ids a via spans, using the stack order."""
+    stack = [i for i in board.GetEnabledLayers().CuStack()]
+    top, bot = via.TopLayer(), via.BottomLayer()
+    if top in stack and bot in stack:
+        a, b = sorted((stack.index(top), stack.index(bot)))
+        return stack[a:b + 1]
+    return stack
+
+
+def net_copper(board, net_name, layer_id, include_pads=True, include_vias=True):
+    """Copper of one net (every net when None) on one layer as a shapely geometry."""
+    parts = []
+    for z in board.Zones():
+        if z.GetIsRuleArea() or not z.IsOnLayer(layer_id):
+            continue
+        if net_name is None or z.GetNetname() == net_name:
+            parts.append(poly_set(z.GetFilledPolysList(layer_id)))
+    for t in board.GetTracks():
+        if net_name is not None and t.GetNetname() != net_name:
+            continue
+        cls = t.GetClass()
+        if cls == "PCB_VIA":
+            if include_vias and layer_id in via_layer_ids(board, t):
+                p = t.GetPosition()
+                parts.append(Point(MM(p.x), MM(p.y)).buffer(MM(t.GetWidth(layer_id)) / 2, 16))
+        elif t.GetLayer() == layer_id:
+            if cls == "PCB_ARC":
+                line = LineString(_arc_points(t))
+            else:
+                line = LineString([_xy(t.GetStart()), _xy(t.GetEnd())])
+            parts.append(line.buffer(MM(t.GetWidth()) / 2, 8))
+    if include_pads:
+        for fp in board.GetFootprints():
+            for pad in fp.Pads():
+                if (net_name is None or pad.GetNetname() == net_name) and pad.IsOnLayer(layer_id):
+                    parts.append(pad_geom(pad, layer_id))
+    return unary_union(parts)
+
+
+def copper_by_net(board, layer_id):
+    """{net code: geometry} of zones and tracks on one layer in a single pass (no pads, no vias)."""
+    parts = {}
+    for z in board.Zones():
+        if not z.GetIsRuleArea() and z.IsOnLayer(layer_id):
+            parts.setdefault(z.GetNetCode(), []).append(poly_set(z.GetFilledPolysList(layer_id)))
+    for t in board.GetTracks():
+        cls = t.GetClass()
+        if cls == "PCB_VIA" or t.GetLayer() != layer_id:
+            continue
+        line = LineString(_arc_points(t) if cls == "PCB_ARC" else [_xy(t.GetStart()), _xy(t.GetEnd())])
+        parts.setdefault(t.GetNetCode(), []).append(line.buffer(MM(t.GetWidth()) / 2, 8))
+    return {code: unary_union(g) for code, g in parts.items()}
+
+
+def outline(board):
+    """Board outline (Edge.Cuts) as a shapely geometry."""
+    ps = pcbnew.SHAPE_POLY_SET()
+    board.GetBoardPolygonOutlines(ps, True)
+    return poly_set(ps)
+
+
+class Grid:
+    """Raster grid over the board edges bounding box; `step` in mm."""
+
+    def __init__(self, board, step):
+        bb = board.GetBoardEdgesBoundingBox()
+        self.bbox = (MM(bb.GetLeft()), MM(bb.GetTop()), MM(bb.GetRight()), MM(bb.GetBottom()))
+        self.x0, self.y0 = self.bbox[0], self.bbox[1]
+        self.step = step
+        self.nx = int(np.ceil(MM(bb.GetWidth()) / step)) + 1
+        self.ny = int(np.ceil(MM(bb.GetHeight()) / step)) + 1
+
+    def cell(self, x, y):
+        return int(round((y - self.y0) / self.step)), int(round((x - self.x0) / self.step))
+
+    def raster(self, geom):
+        """Boolean mask (ny, nx) of the cells whose centre falls inside geom."""
+        im = Image.new("L", (self.nx, self.ny), 0)
+        d = ImageDraw.Draw(im)
+        polys = [] if geom.is_empty else (list(geom.geoms) if hasattr(geom, "geoms") else [geom])
+        tr = lambda c: [((x - self.x0) / self.step, (y - self.y0) / self.step) for x, y in c]
+        for g in polys:
+            if g.geom_type != "Polygon" or g.is_empty:
+                continue
+            d.polygon(tr(g.exterior.coords), fill=1)
+            for h in g.interiors:
+                d.polygon(tr(h.coords), fill=0)
+        return np.array(im, dtype=bool)

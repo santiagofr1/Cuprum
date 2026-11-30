@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+cuprum-results/
+*.pyc
+.pytest_cache/
+.claude-flow/

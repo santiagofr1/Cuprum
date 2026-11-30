@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuprum</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header id="topbar">
+  <span class="brand">Cuprum</span>
+  <span id="project-name"></span>
+  <span class="spacer"></span>
+  <span id="status"></span>
+  <button id="reload" type="button">Recargar</button>
+</header>
+<main>
+  <section id="board-area">
+    <div id="viewer"></div>
+  </section>
+  <aside id="side">
+    <nav id="tabs" role="tablist"></nav>
+    <div id="tab-body"></div>
+  </aside>
+</main>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

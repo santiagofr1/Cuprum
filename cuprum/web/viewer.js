@@ -1,14 +1,7 @@
 // Board viewer: one SVG, draw once, pan/zoom only change the viewBox.
-const STRINGS = {
-  layers: "Capas",
-  pads: "Pads",
-  vias: "Vías",
-  footprints: "Componentes",
-  references: "Referencias",
-  flip: "Ver de abajo",
-  fit: "Ajustar",
-  noNet: "sin red",
-};
+import { buildPanel } from "/static/viewer_panel.js";
+
+const STRINGS = { noNet: "sin red" };
 
 const NS = "http://www.w3.org/2000/svg";
 const INNER_COLORS = ["#c2a000", "#3fa34d", "#a050c0", "#d07a30", "#30b0b0", "#c05080"];
@@ -44,6 +37,7 @@ export class Viewer extends EventTarget {
     this.visible = { pads: true, vias: true, footprints: true, references: true };
     this.layerVisible = {};
     this.selectedNet = null;
+    this.picker = null;
     this.overlays = new Map();
 
     this.svg = el("svg", { xmlns: NS, preserveAspectRatio: "xMidYMid meet" });
@@ -66,7 +60,7 @@ export class Viewer extends EventTarget {
       board.layers.map((l, i) => [l.name, layerColor(l.name, i, board.layers.length)]));
     for (const l of this.layerNames) if (!(l in this.layerVisible)) this.layerVisible[l] = true;
     this._build();
-    this._buildPanel();
+    buildPanel(this);
     if (keepView && prev.view.s > 0) {
       this.flipped = prev.flipped;
       this.view = prev.view;
@@ -250,7 +244,7 @@ export class Viewer extends EventTarget {
     }, { passive: false });
     this.svg.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
-      drag = { x: e.clientX, y: e.clientY, moved: false };
+      drag = { x: e.clientX, y: e.clientY, moved: false, target: e.target };
       this.svg.setPointerCapture(e.pointerId);
     });
     this.svg.addEventListener("pointermove", (e) => {
@@ -270,9 +264,10 @@ export class Viewer extends EventTarget {
     });
     this.svg.addEventListener("pointerup", (e) => {
       const moved = drag && drag.moved;
+      const target = drag ? drag.target : e.target; // pointer capture retargets pointerup to the svg
       drag = null;
       this.svg.classList.remove("dragging");
-      if (!moved) this._click(e);
+      if (!moved) this._click(e, target);
     });
     this.svg.addEventListener("pointerleave", () => this._hideTip());
     window.addEventListener("keydown", (e) => {
@@ -280,8 +275,7 @@ export class Viewer extends EventTarget {
     });
   }
 
-  _padAt(e) {
-    const t = e.target;
+  _padAt(e, t = e.target) {
     if (t && t.parentNode === this.gPads && t.dataset.id) return t;
     return null;
   }
@@ -304,8 +298,36 @@ export class Viewer extends EventTarget {
 
   _hideTip() { this.tooltip.style.display = "none"; }
 
-  _click(e) {
-    const p = this._padAt(e);
+  // Picker: while set, clicks go to fn({kind, pad, net, netName, x, y, layer}) instead of selecting.
+  setPicker(fn) {
+    this.picker = fn || null;
+    this.svg.classList.toggle("picking", !!fn);
+  }
+
+  _clickInfo(e, t) {
+    const r = this.container.getBoundingClientRect();
+    const [dx, dy] = this._toDisplay(e.clientX - r.left, e.clientY - r.top);
+    const [x, y] = this._toBoard(dx, dy);
+    const info = { kind: "none", x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+    if (t && t.parentNode === this.gPads && t.dataset.id) {
+      const order = this.flipped ? [...this.layerNames].reverse() : this.layerNames;
+      const layers = t.dataset.layers.split(",");
+      Object.assign(info, this._padInfo(t), { kind: "pad", pad: t.dataset.id,
+        layer: order.find((l) => layers.includes(l) && this.layerVisible[l]) || layers[0] });
+    } else if (t && t.parentNode && t.parentNode.dataset && t.parentNode.dataset.layer && t.dataset.net) {
+      const net = Number(t.dataset.net);
+      Object.assign(info, { kind: "copper", net, netName: this.netName.get(net) || STRINGS.noNet,
+        layer: t.parentNode.dataset.layer });
+    }
+    return info;
+  }
+
+  _click(e, target) {
+    if (this.picker) {
+      this.picker(this._clickInfo(e, target));
+      return;
+    }
+    const p = this._padAt(e, target);
     if (!p) return;
     const info = this._padInfo(p);
     this.selectNet(info.net);
@@ -322,7 +344,29 @@ export class Viewer extends EventTarget {
     this.dispatchEvent(new CustomEvent("net-select", { detail: { net: code } }));
   }
 
+  selectFootprint(ref) {
+    const f = this.board && this.board.footprints.find((q) => q.ref === ref);
+    this.clearFootprint();
+    if (!f) return;
+    const [x0, y0, x1, y1] = f.bbox;
+    const pad = 1.5;
+    this.fpHl = el("g", { class: "fp-hl" }, this.gMarks);
+    el("rect", { x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad,
+      class: "fp-hl-rect" }, this.fpHl);
+    const { w, h } = this._size();
+    const size = Math.max(x1 - x0, y1 - y0) + 2 * pad + 6;
+    this.view = { cx: this.flipped ? this._bounds().x0 + this._bounds().x1 - (x0 + x1) / 2 : (x0 + x1) / 2,
+      cy: (y0 + y1) / 2, s: Math.min(w, h) / size };
+    this._applyView();
+  }
+
+  clearFootprint() {
+    if (this.fpHl) this.fpHl.remove();
+    this.fpHl = null;
+  }
+
   clearSelection() {
+    this.clearFootprint();
     if (this.selectedNet === null) return;
     this.selectedNet = null;
     this.svg.classList.remove("sel-active");
@@ -378,62 +422,16 @@ export class Viewer extends EventTarget {
     this._applyView();
   }
 
-  mark(id, x, y, severity = "warn") {
-    const colors = { fail: "#ff4d4d", warn: "#ffb020", info: "#4da6ff", pass: "#4dd06a" };
+  mark(id, x, y, severity = "warn", r = 1.5) {
+    const colors = { fail: "#ff4d4d", warn: "#ffb020", info: "#4da6ff", pass: "#4dd06a",
+      entra: "#3fb950", sale: "#f0883e" };
     const old = this.gMarks.querySelector(`[data-mark="${id}"]`);
     if (old) old.remove();
-    el("circle", { class: "mark", "data-mark": id, cx: x, cy: y, r: 1.5,
+    el("circle", { class: "mark", "data-mark": id, cx: x, cy: y, r,
       stroke: colors[severity] || colors.warn }, this.gMarks);
   }
 
-  clearMarks() { this.gMarks.replaceChildren(); }
-
-  // ---- layer panel ----
-  _buildPanel() {
-    if (this.panel) this.panel.remove();
-    if (this.tools) this.tools.remove();
-    const panel = document.createElement("div");
-    panel.className = "layer-panel";
-    panel.innerHTML = `<h3>${STRINGS.layers}</h3>`;
-    const row = (label, checked, onChange, color) => {
-      const l = document.createElement("label");
-      const c = document.createElement("input");
-      c.type = "checkbox"; c.checked = checked;
-      c.addEventListener("change", () => onChange(c.checked));
-      l.appendChild(c);
-      if (color) {
-        const sw = document.createElement("span");
-        sw.className = "swatch"; sw.style.background = color;
-        l.appendChild(sw);
-      }
-      l.appendChild(document.createTextNode(label));
-      panel.appendChild(l);
-    };
-    for (const name of this.layerNames) {
-      row(name, this.layerVisible[name], (v) => { this.layerVisible[name] = v; this._applyVisibility(); },
-        this.layerColors[name]);
-    }
-    panel.appendChild(document.createElement("hr"));
-    for (const key of ["pads", "vias", "footprints", "references"]) {
-      row(STRINGS[key], this.visible[key], (v) => { this.visible[key] = v; this._applyVisibility(); });
-    }
-    panel.appendChild(document.createElement("hr"));
-    const flipRow = document.createElement("label");
-    const flip = document.createElement("input");
-    flip.type = "checkbox"; flip.checked = this.flipped;
-    flip.addEventListener("change", () => this.setFlipped(flip.checked));
-    flipRow.append(flip, document.createTextNode(STRINGS.flip));
-    panel.appendChild(flipRow);
-    this.panel = panel;
-    this.container.appendChild(panel);
-
-    const tools = document.createElement("div");
-    tools.className = "view-tools";
-    const fit = document.createElement("button");
-    fit.type = "button"; fit.textContent = STRINGS.fit;
-    fit.addEventListener("click", () => this.fit());
-    tools.appendChild(fit);
-    this.tools = tools;
-    this.container.appendChild(tools);
+  clearMarks() {
+    for (const m of this.gMarks.querySelectorAll("[data-mark]")) m.remove();
   }
 }

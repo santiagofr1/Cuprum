@@ -1,0 +1,203 @@
+"""Headless browser check of the viewer and the form (needs `pip install -r requirements-dev.txt` and Google Chrome)."""
+import os
+import shutil
+import threading
+import tomllib
+from pathlib import Path
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+BOARDS = Path(os.environ.get("CUPRUM_BOARDS", "~/Git/cargaelectronica")).expanduser()
+SHOTS = Path(os.environ.get("CUPRUM_SHOTS", "/tmp/claude-1000/-home-santiago/e1b249d1-09a1-4f88-aa28-1d1911ea6819/scratchpad"))
+pytestmark = pytest.mark.skipif(not (BOARDS / "Potencia" / "Potencia.kicad_pcb").exists(), reason="boards not found")
+
+from cuprum.project import find_project  # noqa: E402
+from cuprum.server import BoardStore, make_server  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("ui") / "Potencia"
+    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck"))
+    store = BoardStore(find_project(folder))
+    store.load()
+    srv = make_server(store, 8860)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", folder
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.fixture(scope="module")
+def page(app):
+    with sync_api.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(channel="chrome", headless=True)
+        except Exception:
+            browser = pw.chromium.launch(headless=True)
+        pg = browser.new_page(viewport={"width": 1500, "height": 900})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+        pg.errors = errors
+        pg.goto(app[0])
+        pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
+        yield pg
+        browser.close()
+
+
+def board_pad(page, pad_id):
+    return page.evaluate("(id) => window.cuprum.viewer.board.pads.find(p => p.id === id)", pad_id)
+
+
+def click_pad(page, pad_id, mm=14):
+    p = board_pad(page, pad_id)
+    page.evaluate("([x, y, mm]) => window.cuprum.viewer.zoomTo(x, y, mm)", [p["x"], p["y"], mm])
+    box = page.locator(f'#viewer .pads path[data-id="{pad_id}"]').bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+def view(page):
+    return page.evaluate("({...window.cuprum.viewer.view, flipped: window.cuprum.viewer.flipped})")
+
+
+def tab(page, name):
+    page.locator("#tabs button", has_text=name).click()
+
+
+def test_viewer_interactions(page):
+    page.evaluate("window.cuprum.viewer.fit()")
+    v0 = view(page)
+    c = page.locator("#viewer svg").bounding_box()
+    cx, cy = c["x"] + c["width"] / 2, c["y"] + c["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx + 80, cy + 40, steps=5)
+    page.mouse.up()
+    v1 = view(page)
+    assert v1["cx"] < v0["cx"] and v1["cy"] < v0["cy"] and v1["s"] == v0["s"]
+    page.mouse.move(cx, cy)
+    page.mouse.wheel(0, -300)
+    page.wait_for_timeout(100)
+    assert view(page)["s"] > v1["s"]
+    page.locator(".layer-panel label", has_text="Ver de abajo").locator("input").check()
+    assert view(page)["flipped"] is True
+    page.locator(".layer-panel label", has_text="Ver de abajo").locator("input").uncheck()
+    assert view(page)["flipped"] is False
+    click_pad(page, "J1.2")
+    net = page.evaluate("window.cuprum.viewer.selectedNet")
+    assert page.evaluate("(n) => window.cuprum.viewer.netName.get(n)", net) == "/V_Load"
+    assert page.locator("#viewer .hl path").count() > 0 and page.locator("#viewer .pad-hi").count() >= 3
+    page.keyboard.press("Escape")
+    assert page.evaluate("window.cuprum.viewer.selectedNet") is None
+    assert page.locator("#viewer .hl path").count() == 0
+
+
+def test_redes_and_componentes(page):
+    tab(page, "Redes")
+    rows = page.locator("#tab-body tr.pick")
+    n_filtered = rows.count()
+    page.locator("#tab-body label.inline input").uncheck()
+    assert page.locator("#tab-body tr.pick").count() > n_filtered
+    page.locator("#tab-body label.inline input").check()
+    page.locator("#tab-body input.filter").fill("v_load")
+    assert page.locator("#tab-body tr.pick").count() == 1
+    page.locator("#tab-body tr.pick").click()
+    assert page.evaluate("window.cuprum.viewer.netName.get(window.cuprum.viewer.selectedNet)") == "/V_Load"
+    page.locator("#tab-body input.filter").fill("")
+    assert page.locator("#tab-body .ring.src-inferred").count() > 5
+    page.locator("#tab-body tr[data-net='+12V'] .ring").first.hover()
+    assert page.locator(".why-tip").is_visible()
+    page.evaluate("window.cuprum.viewer.fit()")
+    page.screenshot(path=str(SHOTS / "cuprum_f2_redes.png"))
+    tab(page, "Componentes")
+    assert page.locator("#tab-body tr[data-ref='R5']").count() == 1
+    page.locator("#tab-body tr[data-ref='R5'] td").first.click()
+    assert page.locator("#viewer .fp-hl-rect").count() == 1
+    page.screenshot(path=str(SHOTS / "cuprum_f2_componentes.png"))
+    page.keyboard.press("Escape")
+    assert page.locator("#viewer .fp-hl-rect").count() == 0
+    tab(page, "Entorno")
+    assert page.locator("#tab-body input[type=number]").nth(1).is_disabled()
+    page.locator("#tab-body select").first.select_option("forced")
+    assert page.locator("#tab-body input[type=number]").nth(1).is_enabled()
+    page.screenshot(path=str(SHOTS / "cuprum_f2_entorno.png"))
+    page.locator("#tab-body select").first.select_option("natural")
+
+
+def test_current_case_and_save(page, app):
+    tab(page, "Corrientes")
+    page.click("#case-new")
+    page.fill("#tab-body input[type=text]", "Carga a plena corriente")
+    page.fill("#tab-body input[type=search]", "V_Load")
+    page.locator("#tab-body select.wide").select_option("/V_Load")
+    page.click("#case-create")
+    assert page.locator(".case-item.sel").count() == 1
+    page.click("#pick-pads")
+    # a pad of another net is refused with a message
+    click_pad(page, "J1.3")
+    assert "no en" in page.inner_text("#pick-msg")
+    assert page.locator("table.inj tr").count() == 0
+    for pad in ("J1.2", "Q1.2", "Q2.2"):
+        click_pad(page, pad)
+    rows = page.locator("table.inj tr")
+    assert rows.count() == 3
+    rows.nth(0).locator("input").fill("14.5")
+    for k in (1, 2):
+        rows.nth(k).locator("button.dir").click()
+        rows.nth(k).locator("input").fill("7.25")
+    assert page.locator(".sum.ok").count() == 1 and page.inner_text(".sum").startswith("Suma: 0")
+    assert page.locator("#viewer circle.mark").count() == 3
+    assert page.locator("#viewer circle.mark[stroke='#3fb950']").count() == 1
+    assert page.locator("#viewer circle.mark[stroke='#f0883e']").count() == 2
+    # an unbalanced case turns red
+    rows.nth(2).locator("input").fill("7")
+    assert page.locator(".sum.bad").count() == 1
+    rows.nth(2).locator("input").fill("7.25")
+    # free point on copper of the same net
+    page.click("#pick-free")
+    p = board_pad(page, "J1.2")
+    page.evaluate("([x, y, mm]) => window.cuprum.viewer.zoomTo(x, y, mm)", [p["x"], p["y"], 14])
+    box = page.locator('#viewer .pads path[data-id="J1.2"]').bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert page.locator("table.inj tr").count() == 4
+    assert page.locator("table.inj tr").nth(3).inner_text().startswith("(")
+    assert page.inner_text(".sum").startswith("Suma: 0")
+    page.keyboard.press("Escape")
+    page.locator("table.inj tr").nth(3).locator("button.x").click()
+    page.click("#pick-pads") if page.locator("#pick-pads.on").count() else None
+    page.evaluate("window.cuprum.viewer.fit()")
+    page.screenshot(path=str(SHOTS / "cuprum_f2_corrientes.png"))
+    # an invalid draft is rejected by the server and shown on the field
+    page.locator("table.inj tr").nth(2).locator("input").fill("1")
+    page.click("#save")
+    page.wait_for_selector("#form-status.err")
+    assert "no suman 0" in page.inner_text("#form-status")
+    assert page.locator(".field-err").count() >= 1
+    page.locator("table.inj tr").nth(2).locator("input").fill("7.25")
+    assert page.locator("#dirty.dirty").count() == 1
+    page.click("#save")
+    page.wait_for_selector("#form-status.ok")
+    assert page.locator("#dirty.clean").count() == 1
+    data = tomllib.loads((app[1] / "cuprum.toml").read_text())
+    case = data["currents"][0]
+    assert case["name"] == "Carga a plena corriente" and case["net"] == "/V_Load"
+    amps = {i["pad"]: i["amps"] for i in case["injections"]}
+    assert amps == {"J1.2": 14.5, "Q1.2": -7.25, "Q2.2": -7.25}
+    assert not page.errors, page.errors
+
+
+def test_confirm_all_visible(page, app):
+    tab(page, "Redes")
+    page.locator("#tab-body input.filter").fill("+12v")
+    assert page.locator("#tab-body tr.pick").count() == 1
+    page.click("#confirm-all")
+    assert page.locator("#tab-body tr.pick .ring.src-declared").count() == 2
+    page.click("#save")
+    page.wait_for_selector("#form-status.ok")
+    data = tomllib.loads((app[1] / "cuprum.toml").read_text())
+    assert data["nets"]["+12V"] == {"kind": "power", "v_max": 12}
+    assert "+5V" not in data["nets"]
+    assert not page.errors, page.errors

@@ -1,0 +1,201 @@
+// Right-hand panel: provenance legend, tabs Entorno/Redes/Corrientes/Componentes, sticky save footer.
+import { canon, h, SOURCES } from "./form_common.js";
+import { renderCurrents } from "./form_currents.js";
+import { renderEnv } from "./form_env.js";
+import { renderNets } from "./form_nets.js";
+import { renderParts } from "./form_parts.js";
+
+const STRINGS = {
+  legend: { declared: "declarado", field: "campo del esquemático", inferred: "inferido", default: "por defecto",
+    missing: "sin dato" },
+  save: "Guardar",
+  confirmAll: "Confirmar todo lo visible",
+  dirty: "Cambios sin guardar",
+  clean: "Todo guardado",
+  saving: "Guardando…",
+  saved: "Guardado en cuprum.toml",
+  loadError: "No se pudo leer la configuración",
+  saveError: "No se pudo guardar",
+  errors: (n) => `${n} ${n === 1 ? "error" : "errores"}`,
+};
+const RENDERERS = [renderEnv, renderNets, renderCurrents, renderParts];
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+// Draft -> what the server stores: no empty tables, no zero fault current.
+export function normalize(d) {
+  const out = { environment: {}, nets: {}, currents: [], parts: {} };
+  for (const [k, v] of Object.entries(d.environment || {})) if (v !== undefined && v !== null) out.environment[k] = v;
+  for (const key of ["nets", "parts"]) {
+    for (const [name, s] of Object.entries(d[key] || {})) {
+      const f = Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== null));
+      if (Object.keys(f).length) out[key][name] = f;
+    }
+  }
+  for (const c of d.currents || []) {
+    const o = { name: c.name, net: c.net, injections: c.injections.map((i) => ({ ...i })) };
+    if (c.fault_amps) o.fault_amps = c.fault_amps;
+    out.currents.push(o);
+  }
+  return out;
+}
+
+export class Form {
+  constructor({ viewer, side, body }) {
+    this.viewer = viewer;
+    this.body = body;
+    this.config = null;
+    this.draft = { environment: {}, nets: {}, currents: [], parts: {} };
+    this.errors = [];
+    this.confirmers = [];
+    this.tab = -1;
+    this._pads = null;
+    side.insertBefore(h("div", { id: "legend" }, SOURCES.map((s) =>
+      h("span", { class: "leg" }, h("span", { class: `swatch-ring src-${s}` }), STRINGS.legend[s]))), body);
+    this.dirtyEl = h("span", { id: "dirty" });
+    this.statusEl = h("div", { id: "form-status" });
+    this.saveBtn = h("button", { type: "button", id: "save", class: "primary", onclick: () => this.save() }, STRINGS.save);
+    this.confirmBtn = h("button", { type: "button", id: "confirm-all", onclick: () => this.confirmVisible() }, STRINGS.confirmAll);
+    this.footer = h("div", { id: "form-footer" }, this.statusEl,
+      h("div", { class: "foot-row" }, this.dirtyEl, h("span", { class: "spacer" }), this.confirmBtn, this.saveBtn));
+    side.append(this.footer);
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.onEscape) this.onEscape(); });
+  }
+
+  async load() {
+    try {
+      const r = await fetch("/api/config");
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      this.adopt(data);
+    } catch (e) {
+      this.body.replaceChildren(h("p", { class: "msg err" }, `${STRINGS.loadError}: ${e.message}`));
+      return;
+    }
+    this.render(this.tab < 0 ? 0 : this.tab);
+  }
+
+  adopt(config) {
+    this.config = config;
+    this.draft = normalize(clone(config.declared));
+    this.errors = [];
+    this.touch();
+  }
+
+  // ---- draft access: paths are arrays of keys / indices ----
+  getDeclared(path) {
+    let o = this.draft;
+    for (const k of path) {
+      if (o === undefined || o === null) return undefined;
+      o = o[k];
+    }
+    return o;
+  }
+
+  setDeclared(path, value) {
+    let o = this.draft;
+    path.slice(0, -1).forEach((k, i) => {
+      if (o[k] === undefined) o[k] = typeof path[i + 1] === "number" ? [] : {};
+      o = o[k];
+    });
+    o[path[path.length - 1]] = value;
+    this.touch();
+  }
+
+  unsetDeclared(path) {
+    const parent = this.getDeclared(path.slice(0, -1));
+    if (parent) delete parent[path[path.length - 1]];
+    this.touch();
+  }
+
+  get isDirty() { return canon(normalize(this.draft)) !== canon(normalize(this.config.declared)); }
+
+  touch() {
+    if (!this.config) return;
+    const d = this.isDirty;
+    this.dirtyEl.textContent = d ? STRINGS.dirty : STRINGS.clean;
+    this.dirtyEl.className = d ? "dirty" : "clean";
+    this.saveBtn.disabled = !d;
+  }
+
+  onConfirm(fn) { this.confirmers.push(fn); }
+  resetConfirm() { this.confirmers = []; }
+
+  confirmVisible() {
+    for (const fn of this.confirmers) fn();
+    this.touch();
+    this.render(this.tab);
+  }
+
+  // ---- tabs ----
+  render(i) {
+    if (this.onLeave) { this.onLeave(); this.onLeave = null; }
+    this.onEscape = null;
+    this.tab = i;
+    this.resetConfirm();
+    this.body.replaceChildren();
+    const fn = RENDERERS[i];
+    this.footer.style.display = fn ? "" : "none";
+    if (fn && this.config) fn(this, this.body);
+    this.showErrors();
+  }
+
+  // ---- save ----
+  async save() {
+    this.statusEl.textContent = STRINGS.saving;
+    this.statusEl.className = "";
+    try {
+      const r = await fetch("/api/config", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(normalize(this.draft)) });
+      const data = await r.json();
+      if (r.status === 400) {
+        this.errors = data.errors || [];
+      } else if (!r.ok) {
+        throw new Error(data.error || r.statusText);
+      } else {
+        this.adopt(data);
+        this.render(this.tab);
+        this.statusEl.textContent = STRINGS.saved;
+        this.statusEl.className = "ok";
+        return;
+      }
+    } catch (e) {
+      this.errors = [{ path: "", message: `${STRINGS.saveError}: ${e.message}` }];
+    }
+    this.showErrors();
+  }
+
+  showErrors() {
+    for (const n of this.body.querySelectorAll(".field-err")) n.remove();
+    for (const n of this.body.querySelectorAll(".has-err")) n.classList.remove("has-err");
+    for (const err of this.errors) {
+      const node = [...this.body.querySelectorAll("[data-path]")].find((n) => n.dataset.path === err.path);
+      if (!node) continue;
+      node.classList.add("has-err");
+      const msg = h("div", { class: "field-err" }, err.message);
+      (node.tagName === "TR" ? node.lastElementChild : node).after(msg);
+    }
+    if (this.errors.length) {
+      this.statusEl.className = "err";
+      this.statusEl.replaceChildren(h("strong", {}, STRINGS.errors(this.errors.length)),
+        h("ul", {}, this.errors.map((e) => h("li", {}, e.path ? `${e.path}: ${e.message}` : e.message))));
+    } else if (this.statusEl.className === "err") {
+      this.statusEl.replaceChildren();
+      this.statusEl.className = "";
+    }
+  }
+
+  // ---- helpers for the tabs ----
+  selectNetByName(name) {
+    const n = this.viewer.board && this.viewer.board.nets.find((x) => x.name === name);
+    if (n) this.viewer.selectNet(n.code);
+  }
+
+  padById(id) {
+    if (!this._pads || this._padsBoard !== this.viewer.board) {
+      this._padsBoard = this.viewer.board;
+      this._pads = new Map(this.viewer.board.pads.map((p) => [p.id, p]));
+    }
+    return this._pads.get(id);
+  }
+}

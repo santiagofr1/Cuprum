@@ -13,8 +13,10 @@ draws the results on the board.
 ## Principles
 
 1. **Nothing is guessed silently.** Every input value carries a provenance:
-   `declared` (the user typed or confirmed it), `inferred` (derived from the project with a
-   stated rule) or `default` (a generic assumption). The report shows it next to every result.
+   `declared` (present in `cuprum.toml`), `field` (a `Cuprum_*` field of the schematic symbol),
+   `inferred` (derived from the project by a rule in `infer.py`, with a Spanish `why`),
+   `default` (a generic assumption, with `why`) or `missing` (no value yet). The report shows it
+   next to every result.
 2. **Ask the question backwards when data is missing.** Without a current, a net still gets
    "its narrowest neck carries X A at +ΔT"; without a voltage, a clearance still gets
    "this gap holds X V by IPC-2221B B2".
@@ -36,18 +38,24 @@ cuprum/
   __main__.py             CLI (argparse): project dir, --port (8765, next free if busy),
                           --no-browser, --run
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
-  board.py                load with pcbnew, fill zones, stackup from the .kicad_pcb s-expression
+  board.py                load with pcbnew, fill zones, stackup from the .kicad_pcb s-expression,
+                          board_facts(): plain-python pads/nets/tracks summary for the inference
   geometry.py             shapely geometry per (net, layer); outline; pads; vias; Grid rasterizer
   board_json.py           geometry -> JSON for the viewer (SVG path strings, mm, y down)
-  schematic.py            netlist via kicad-cli (kicadxml): components, values, fields, pins, nets
-  infer.py                inference rules (see "Inference")
-  config.py               cuprum.toml load/save, dataclasses, provenance
+  values.py               Value(value, source, why): the provenance carrier
+  schematic.py            netlist via kicad-cli (kicadxml): components, values, fields, pins, nets;
+                          parse_value / parse_rating
+  infer.py                inference of nets and regulators (see "Inference"); infer_parts.py: heat
+                          candidates, limits, ratings, part_power()
+  config.py               cuprum.toml load/save (hand-written serializer), dataclasses, merged();
+                          config_validate.py: validation of declared values before saving
   server.py               stdlib ThreadingHTTPServer (no web framework)
   runner.py               runs the checks in a worker thread, emits progress events
   checks/                 one module per check group, registered in checks/__init__.py
   solvers/                dc.py (current/voltage FEM on the grid), thermal.py (coupled)
   report.py               static HTML report (self-contained, same drawing code as the viewer)
-  web/                    index.html, app.css, viewer.js, form.js, results.js (no build step)
+  web/                    index.html, app.css, viewer.js (+ viewer_panel.js), form.js with one
+                          form_*.js per tab, results.js (no build step)
 tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
                           ~/Git/cargaelectronica) and skips when they are missing
 docs/DESIGN.md            this file
@@ -71,8 +79,8 @@ docs/DESIGN.md            this file
 | GET | `/` and `/static/*` | `web/` files |
 | GET | `/api/board` | board JSON (below), cached; recomputed when the .kicad_pcb mtime changes |
 | POST | `/api/reload` | reload project files, returns the new board JSON |
-| GET | `/api/config` | current config as JSON (with provenance) merged with inference |
-| PUT | `/api/config` | save config JSON -> `cuprum.toml` |
+| GET | `/api/config` | merged JSON for the form: every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
+| PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to `<project>/cuprum.toml`; returns the merged JSON or 400 `{errors: [{path, message}]}` |
 | GET | `/api/infer` | inference results only |
 | POST | `/api/run` | start a run, returns `{id}` |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress`, `check`, `done` |
@@ -122,6 +130,20 @@ shapely `simplify(0.005)`.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 
+`cuprum.toml` stores **only declared values**. Everything else is recomputed by `infer.py` on every
+load, so the file never goes stale. The provenance of a value is therefore:
+
+| Source | Meaning |
+|---|---|
+| `declared` | present in `cuprum.toml` |
+| `field` | a symbol field `Cuprum_P`, `Cuprum_Vmax`, `Cuprum_I`, `Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink`; wins over inferred, loses to declared |
+| `inferred` | a rule in `infer.py`, with a `why` string in Spanish |
+| `default` | a generic assumption, with `why` |
+| `missing` | no value (for example the power of a part nobody told us about) |
+
+Precedence: declared > field > inferred > default. The file starts with the comment
+`# Cuprum settings for <project>. Only values you declared are stored; the rest is inferred on every run.`
+
 ```toml
 [environment]
 ambient_c = 30            # °C
@@ -133,7 +155,6 @@ fab = "generic"           # generic | jlcpcb | pcbway: manufacturing rule set
 [nets."/V_Load"]
 kind = "power"            # power | ground | signal | analog | switching | highspeed
 v_max = 60                # V, worst case relative to GND
-source = "declared"       # declared | inferred | default
 
 [[currents]]              # one DC case; injections sum to zero
 name = "Carga a plena corriente"
@@ -146,7 +167,6 @@ power_w = 1.05
 heatsink = false          # true: the part sheds its heat elsewhere, not into the board
 theta_jb = 0              # °C/W junction to board (0 = report board temperature only)
 t_max_c = 125
-source = "inferred"
 
 [parts.Q1]
 soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
@@ -155,47 +175,87 @@ soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
 A pad is written `REF.NUMBER`. A free point (when current enters through a wire soldered to a
 plane) is `{ x = 30.0, y = 10.0, layer = "B.Cu", amps = … }`.
 
+Validation on save (`PUT /api/config`, errors in Spanish as `{errors: [{path, message}]}`):
+injections sum to 0 within 1e-6 A; every pad exists on the board and is on the case's net; a free
+point lies inside copper of that net on that layer; kinds come from the enum; numbers are finite
+and ≥ 0 where it makes sense.
+
 ## Inference (infer.py)
 
-Each rule returns value + provenance `inferred` + a one-line `why` shown in the form.
+`infer(project, board_facts, netlist)` returns an `Inferred` in which every value is
+`Value(value, source, why)`. The netlist comes from `kicad-cli sch export netlist --format kicadxml`
+(cached by the mtime of the project's schematic files); without a schematic the rules work from the
+board alone. Pin functions are normalised (KiCad appends `_<pin>`). The `why` is one short Spanish
+line naming the parts, e.g. "AMS1117-3.3 (U10): salida de 3,3 V".
 
-- **Net voltage from the name**: `+12V`, `12V`, `VCC_5V`, `+3V3`, `3.3V`, `VBUS` (5 V),
-  `VBAT` (ask), `GND*`/`*GND`/`VSS` → ground (0 V, kind `ground`).
-- **Regulator outputs**: a part whose value or lib id matches a known regulator family
-  (AMS1117-x.x, LM1117, AP2112, MCP1700, LM78xx, TPS…, any value with `-3.3`/`-5.0` suffix)
-  gives its output net that voltage; its input net gets v_max ≥ output.
-- **Power nets**: nets that touch a resistor ≤ 0.1 Ω (shunt), a fuse, a power connector pin
-  (connector footprint with pads ≥ 2 mm), a regulator in/out pin, or whose tracks are mostly
-  ≥ 0.8 mm wide; ground nets.
-- **Switching nets**: net names containing `SW`, `PHASE`, `LX`, or nets between a regulator SW
-  pin and an inductor.
-- **Analog nets**: nets touching op-amp/comparator/ADC/reference inputs (lib id or value
-  matching common families), or names with `SENSE`, `ADC`, `REF`, `VREF`.
-- **Copper thickness and layer count** from the stackup.
-- **Part power** (only when the needed current is declared): resistor I²R from a current case
-  through it; diode Vf·I (Vf 0.45 V Schottky, 0.8 V silicon unless a field says otherwise);
-  linear regulator (Vin − Vout)·Iout.
-- **Fuse rating** from the value (`2A`, `500mA`) → default `fault_amps` of the nets behind it.
-- Part fields win over everything: a symbol field `Cuprum_P`, `Cuprum_Vmax`, `Cuprum_I`,
-  `Cuprum_Tmax`, `Cuprum_ThetaJB` is read as `declared`.
+- **Net voltage from the name** (last path component, case-insensitive): `^\+?(\d+)V(\d+)?`
+  (`12V`, `+3V3` → 3.3, optional suffix such as `_ESP` or `A`), `^\+?(\d+\.\d+)V`,
+  `V(CC|DD|IN|OUT)?_?(\d+)V(\d*)`, `VBUS` → 5. Ground: `^(A|D|P)?GND\w*$`, `\w*GND$`, `VSS`,
+  `0V` → kind `ground`, 0 V. A named rail is kind `power`.
+- **Regulators**: value or lib part matches `(AMS|LM|LD|AP|MCP|XC|TLV|TPS|RT|MP|LMR|LM2596|L78|78)\w*`
+  and the part has an input pin (VIN/IN/VI), an output pin (VO/VOUT/OUT/SW/LX/PH) and GND or FB.
+  Output voltage from a `-3.3`/`-5.0`/`33`/`50` suffix (and `78xx`); when unreadable and FB has a
+  resistor divider to the output net and GND: Vout = Vref·(1 + Rtop/Rbot), Vref 0.8 V (a `default`
+  assumption, said in the `why`; it never overrides a voltage given by the net name, it only adds a
+  note). The output net gets the voltage, the input net gets v_max ≥ output ("entrada del regulador").
+- **Switching nodes**: a net on a regulator SW/LX/PH pin that also touches an inductor → kind
+  `switching`, v_max = regulator input voltage when known.
+- **Power nets** (kind `power`): the net touches a resistor ≤ 0.1 Ω (shunt), a fuse (F*), a regulator
+  VIN/VOUT pin, a connector pad with drill > 1.0 mm or pad ≥ 2 mm (pin headers are excluded: their
+  1.0 mm drills are signals), or its tracks are mostly ≥ 0.8 mm wide (length-weighted).
+- **Analog nets**: a name containing SENSE, ADC, REF, VREF, NTC, ISET or DAC, or a pin of an
+  op-amp/comparator/ADC/DAC/reference part (`(LM|TL|OPA|AD|MCP|LMV|TLV|INA|MAX|LT)\d+`) with a
+  function like `+`, `-`, `IN+`, `IN-`, `VREF`, `REF`, `CH\d`, `AIN\d`. The name rule runs before the
+  power rules (so `/SENSE_P` on a connector stays analog); the pin rule runs after them.
+- **Fast nets**: SDA/SCL/SCK/MOSI/MISO → `signal` (I2C/SPI); USB D+/D-, CLK, DP/DM → `highspeed`.
+  Everything else is `signal`.
+- **v_max of other nets**: connector value such as `XT30 12 V`, propagation through series
+  diodes/fuses/ferrites, otherwise the highest voltage of the supply (`power_in`) pins of the parts
+  on the net; missing when not obvious.
+- **Fuses**: F* with a value like `2A`/`500mA` → default `fault_amps` of the nets they touch.
+- **Environment, copper**: copper thickness per layer from the stackup (`inferred`, else 35 µm
+  `default`); ambient 25 °C, natural air, 0 m/s, copper rise 10 °C, fab generic: all `default`.
+- **Heat candidates** (`infer_parts.py`): shunts, regulators, diodes (not small-signal) /
+  transistors / inductors on power nets, resistors on power nets that are ≤ 100 Ω or have no chip
+  package, resistors rated ≥ 1 W, and any part with a `Cuprum_P` field. Power is `missing` unless a
+  field gives it. `part_power(inf, ref, currents)` computes it once cases are declared: resistor I²R
+  when a pad of the resistor is an injection, diode Vf·I (0.45 V for SS/SB/MBR/BAT/1N58/Schottky,
+  else 0.8 V), linear regulator (Vin − Vout)·Iout with Iout the declared outgoing current on the
+  output net. Tmax 125 °C (MCU modules ESP32/WROOM/STM32: 85 °C); TO-220/247/264 transistors are
+  inferred to have a heatsink.
+- **Ratings for later checks**: rated volts/watts from the value (`10uF/50V`, `2.2k 3W`) or
+  `Cuprum_Vmax`; chip package (0402…2512) from the footprint name, with its default resistor watts.
 
-## Form (web/form.js)
+## Form (web/form.js and form_*.js)
 
-Right-hand panel with steps; every field shows its provenance as a coloured ring
-(declared green, inferred amber, default grey) and the `why` on hover. Editing a field makes it
-`declared`. A "Confirmar todo" button turns visible inferred values into declared.
+Right-hand panel. At the top a legend of the provenance rings; every editable field is wrapped in a
+2 px ring: declared `#3fb950`, field `#58a6ff`, inferred `#d29922`, default `#6e7681`, missing
+`#f85149` dashed. Hovering shows the `why` in a small tooltip. Editing a field makes it `declared`
+and the form dirty. A sticky footer has "Guardar" (`PUT /api/config`), "Confirmar todo lo visible"
+(copies the visible inferred/field values into declared) and a dirty indicator; server errors are
+listed in the footer and shown next to the field. No emojis; state is colour and rings. All strings
+live in a `STRINGS` object per file.
 
-1. **Entorno**: ambient, airflow, speed, copper rise, fab.
-2. **Redes**: table of nets sorted power → analog → switching → rest; kind (select), v_max.
-   Filter box. Clicking a row highlights the net on the board.
-3. **Corrientes**: list of cases. "Nuevo caso" → choose net → pick mode: clicking pads on the
-   board adds injections; each gets an amps field and an entra/sale toggle. Shows the sum,
-   which must be 0 to save. Optional fault current.
-4. **Componentes**: parts with power > 0 or inferred heat; power, heatsink, θjb, Tmax, SOA.
-5. **Correr**: button, progress list (one line per check with its state), then the results tab.
+1. **Entorno**: ambient, airflow (natural/forzado), air speed (enabled only when forced), copper
+   rise, fab (generic/jlcpcb/pcbway), and a read-only stackup table (copper µm per layer with its
+   provenance).
+2. **Redes**: table name / tipo (select) / V máx, a filter box and the checkbox "solo potencia y
+   analógicas" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
+3. **Corrientes**: list of cases, each with a ring that is green when its sum is 0 and red when not.
+   "Nuevo caso" asks a name and a net (searchable select). "Elegir pads" toggles pick mode: clicking
+   a pad of that net adds an injection row (pad id, amps, entra/sale toggle for the sign); a pad of
+   another net shows a message and is ignored. "Punto libre" stores the clicked board point
+   (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the
+   injections are drawn on the board (green entra, orange sale) and the running sum is shown (red when
+   ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode.
+4. **Componentes**: table ref / valor / P (W) / disipador / θjb / Tmax of the heat candidates (plus any
+   part with declared values); clicking a row zooms to the footprint and outlines it.
+5. **Correr**: placeholder "Próximamente" until the runner exists. It will list missing data at the
+   top ("sin corrientes declaradas, el chequeo de densidad informa capacidad, no pasa/falla").
 
-Required data missing for a check is listed at the top of step 5 ("sin corrientes declaradas,
-el chequeo de densidad informa capacidad, no pasa/falla").
+Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref)`,
+`viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`),
+`viewer.mark(id, x, y, severity|"entra"|"sale", r)`, `viewer.clearMarks()`.
 
 ## Checks
 

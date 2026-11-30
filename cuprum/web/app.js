@@ -1,3 +1,4 @@
+import { Form } from "/static/form.js";
 import { Viewer } from "/static/viewer.js";
 
 const STRINGS = {
@@ -11,6 +12,8 @@ const STRINGS = {
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($("viewer"));
+const form = new Form({ viewer, side: $("side"), body: $("tab-body") });
+window.cuprum = { viewer, form };
 
 function renderTabs() {
   const tabs = $("tabs");
@@ -27,12 +30,12 @@ function renderTabs() {
 
 function select(i) {
   [...$("tabs").children].forEach((b, k) => b.classList.toggle("active", k === i));
-  const body = $("tab-body");
-  body.replaceChildren();
+  form.render(i);
+  if (i < 4) return;
   const p = document.createElement("p");
   p.className = "placeholder";
   p.textContent = `${STRINGS.tabs[i]}: ${STRINGS.soon}`;
-  body.appendChild(p);
+  $("tab-body").appendChild(p);
 }
 
 async function getBoard(url, method) {
@@ -47,6 +50,7 @@ function show(board, keepView) {
   document.title = `Cuprum · ${board.project}`;
   $("status").textContent = STRINGS.stats(board);
   viewer.setBoard(board, { keepView });
+  if (!form.config || !form.isDirty) form.load();
 }
 
 async function load() {

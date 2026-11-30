@@ -1,0 +1,213 @@
+"""cuprum.toml: declared values only. merged() combines them with the inferred ones for the form."""
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .infer import KIND_ORDER, infer
+from .infer_parts import part_power
+from .values import Value
+
+TOML_NAME = "cuprum.toml"
+KINDS = KIND_ORDER
+AIRFLOW = ["natural", "forced"]
+FABS = ["generic", "jlcpcb", "pcbway"]
+ENV_FIELDS = ["ambient_c", "airflow", "air_speed_ms", "copper_rise_c", "fab"]
+PART_FIELDS = ["power_w", "heatsink", "theta_jb", "t_max_c"]
+
+
+@dataclass
+class Environment:
+    ambient_c: Optional[float] = None
+    airflow: Optional[str] = None
+    air_speed_ms: Optional[float] = None
+    copper_rise_c: Optional[float] = None
+    fab: Optional[str] = None
+
+
+@dataclass
+class NetSettings:
+    kind: Optional[str] = None
+    v_max: Optional[float] = None
+
+
+@dataclass
+class CurrentCase:
+    name: str = ""
+    net: str = ""
+    injections: List[dict] = field(default_factory=list)  # {pad, amps} | {x, y, layer, amps}
+    fault_amps: float = 0
+
+
+@dataclass
+class PartSettings:
+    power_w: Optional[float] = None
+    heatsink: Optional[bool] = None
+    theta_jb: Optional[float] = None
+    t_max_c: Optional[float] = None
+    soa: Optional[List[list]] = None
+
+
+@dataclass
+class Declared:
+    environment: Environment = field(default_factory=Environment)
+    nets: Dict[str, NetSettings] = field(default_factory=dict)
+    currents: List[CurrentCase] = field(default_factory=list)
+    parts: Dict[str, PartSettings] = field(default_factory=dict)
+
+    def to_dict(self):
+        def clean(o):
+            return {k: v for k, v in vars(o).items() if v is not None}
+        return {"environment": clean(self.environment),
+                "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
+                "currents": [vars(c).copy() for c in self.currents],
+                "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
+
+
+def declared_from_dict(d: dict) -> Declared:
+    """Build Declared from already validated JSON/TOML structure."""
+    env = Environment(**{k: v for k, v in d.get("environment", {}).items() if k in ENV_FIELDS})
+    nets = {n: NetSettings(**{k: v for k, v in s.items() if k in ("kind", "v_max")}) for n, s in d.get("nets", {}).items()}
+    cur = [CurrentCase(name=c.get("name", ""), net=c.get("net", ""), injections=[dict(i) for i in c.get("injections", [])],
+                       fault_amps=c.get("fault_amps", 0)) for c in d.get("currents", [])]
+    parts = {r: PartSettings(**{k: v for k, v in s.items() if k in PART_FIELDS + ["soa"]}) for r, s in d.get("parts", {}).items()}
+    return Declared(env, nets, cur, parts)
+
+
+def load_toml(path) -> Declared:
+    p = Path(path)
+    if not p.exists():
+        return Declared()
+    return declared_from_dict(tomllib.loads(p.read_text(encoding="utf-8")))
+
+
+# ---- serializer for exactly this schema ----
+_ESC = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r", "\b": "\\b", "\f": "\\f"}
+
+
+def _s(text):
+    return '"' + "".join(_ESC.get(c, c if ord(c) >= 0x20 and ord(c) != 0x7F else f"\\u{ord(c):04x}") for c in str(text)) + '"'
+
+
+def _key(k):
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else _s(k)
+
+
+def _v(x):
+    if isinstance(x, bool):
+        return "true" if x else "false"
+    if isinstance(x, int):
+        return str(x)
+    if isinstance(x, float):
+        return repr(x)
+    if isinstance(x, str):
+        return _s(x)
+    if isinstance(x, (list, tuple)):
+        return "[" + ", ".join(_v(i) for i in x) + "]"
+    if isinstance(x, dict):
+        return "{ " + ", ".join(f"{_key(k)} = {_v(v)}" for k, v in x.items()) + " }"
+    raise TypeError(f"no se puede escribir {x!r}")
+
+
+def toml_text(declared: Declared, project_name="") -> str:
+    d = declared.to_dict()
+    out = [f"# Cuprum settings for {project_name}. Only values you declared are stored; the rest is inferred on every run.", ""]
+    if d["environment"]:
+        out.append("[environment]")
+        out += [f"{k} = {_v(d['environment'][k])}" for k in ENV_FIELDS if k in d["environment"]]
+        out.append("")
+    for name in sorted(d["nets"]):
+        out.append(f"[nets.{_s(name)}]")
+        out += [f"{k} = {_v(d['nets'][name][k])}" for k in ("kind", "v_max") if k in d["nets"][name]]
+        out.append("")
+    for c in d["currents"]:
+        out += ["[[currents]]", f"name = {_s(c['name'])}", f"net = {_s(c['net'])}"]
+        inj = [{k: i[k] for k in ("pad", "x", "y", "layer", "amps") if k in i} for i in c["injections"]]
+        out.append("injections = [ " + ", ".join(_v(i) for i in inj) + " ]" if inj else "injections = []")
+        out += [f"fault_amps = {_v(c['fault_amps'])}", ""]
+    for ref in sorted(d["parts"]):
+        out.append(f"[parts.{_key(ref)}]")
+        out += [f"{k} = {_v(d['parts'][ref][k])}" for k in PART_FIELDS + ["soa"] if k in d["parts"][ref]]
+        out.append("")
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def save_toml(path, declared: Declared, project_name=""):
+    Path(path).write_text(toml_text(declared, project_name), encoding="utf-8")
+
+
+# ---- merge for the form ----
+def _pick(declared_val, inferred: Value) -> dict:
+    if declared_val is not None:
+        return {"value": declared_val, "source": "declared", "why": "declarado en cuprum.toml"}
+    return inferred.to_dict()
+
+
+def merged(project, board, netlist, inf=None, declared=None) -> dict:
+    inf = inf or infer(project, board, netlist)
+    declared = declared or load_toml(project.dir / TOML_NAME)
+    env = {k: _pick(getattr(declared.environment, k), inf.environment[k]) for k in ENV_FIELDS}
+    nets = []
+    for n, ni in inf.nets.items():
+        d = declared.nets.get(n, None)
+        nets.append({"name": n, "kind": _pick(d.kind if d else None, ni.kind),
+                     "v_max": _pick(d.v_max if d else None, ni.v_max)})
+    nets.sort(key=lambda x: (KIND_ORDER.index(x["kind"]["value"]) if x["kind"]["value"] in KIND_ORDER else 99, x["name"]))
+    currents = []
+    for c in declared.currents:
+        fa = c.fault_amps
+        currents.append({"name": c.name, "net": c.net, "injections": c.injections,
+                         "fault_amps": ({"value": fa, "source": "declared", "why": "declarado en cuprum.toml"} if fa
+                                        else inf.fault_amps(c.net).to_dict())})
+    parts = []
+    for ref, p in inf.parts.items():
+        d = declared.parts.get(ref)
+        if not (p.candidate or d):
+            continue
+        power = p.power_w
+        if not power.known:
+            power = part_power(inf, ref, declared.currents)
+        row = {"ref": ref, "value": p.value, "footprint": p.footprint, "package": p.package, "role": p.role,
+               "candidate": p.candidate, "why_candidate": p.why_candidate,
+               "power_w": _pick(d.power_w if d else None, power),
+               "heatsink": _pick(d.heatsink if d else None, p.heatsink),
+               "theta_jb": _pick(d.theta_jb if d else None, p.theta_jb),
+               "t_max_c": _pick(d.t_max_c if d else None, p.t_max_c),
+               "rated_volts": p.rated_volts.to_dict(), "rated_watts": p.rated_watts.to_dict(),
+               "soa": d.soa if d and d.soa else []}
+        parts.append(row)
+    parts.sort(key=lambda r: (not r["candidate"], r["ref"]))
+    return {"environment": env, "stackup": [{"layer": k, "copper_um": v.to_dict()} for k, v in inf.stackup.items()],
+            "nets": nets, "currents": currents, "parts": parts,
+            "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
+                            "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],
+            "fuses": inf.fuses, "declared": declared.to_dict(),
+            "enums": {"kinds": KINDS, "airflow": AIRFLOW, "fab": FABS}}
+
+
+def inferred_json(inf) -> dict:
+    """Everything infer() produced, with provenance (GET /api/infer)."""
+    return {
+        "environment": {k: v.to_dict() for k, v in inf.environment.items()},
+        "stackup": {k: v.to_dict() for k, v in inf.stackup.items()},
+        "nets": {n: {"kind": i.kind.to_dict(), "v_max": i.v_max.to_dict()} for n, i in inf.nets.items()},
+        "regulators": {r: {"type": g.type, "value": g.value, "vin_net": g.vin_net, "vout_net": g.vout_net,
+                           "sw_net": g.sw_net, "vout": g.vout.to_dict()} for r, g in inf.regulators.items()},
+        "fuses": inf.fuses,
+        "parts": {r: {"value": p.value, "role": p.role, "package": p.package, "candidate": p.candidate,
+                      "why_candidate": p.why_candidate, "power_w": p.power_w.to_dict(),
+                      "heatsink": p.heatsink.to_dict(), "theta_jb": p.theta_jb.to_dict(),
+                      "t_max_c": p.t_max_c.to_dict(), "rated_volts": p.rated_volts.to_dict(),
+                      "rated_watts": p.rated_watts.to_dict()} for r, p in inf.parts.items()},
+    }
+
+
+def validate(raw, ctx):
+    from .config_validate import validate as _validate
+    return _validate(raw, ctx)
+
+
+def Ctx(*args, **kw):
+    from .config_validate import Ctx as _Ctx
+    return _Ctx(*args, **kw)

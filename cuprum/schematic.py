@@ -1,0 +1,143 @@
+"""Schematic netlist through kicad-cli (kicadxml) and parsing of component values."""
+import re
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+PREFIX = {"R": 1.0, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "m": 1e-3, "u": 1e-6, "µ": 1e-6,
+          "n": 1e-9, "p": 1e-12, "f": 1e-15}
+_VALUE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([RkKMGmuµnpf])?(\d*)\s?(Ω|ohm|F|A|V|W|H)?(?![A-Za-z0-9])")
+_FRACTION_W = re.compile(r"(\d+)\s*/\s*(\d+)\s*W\b")
+
+
+def parse_value(text) -> Optional[float]:
+    """'4k7' -> 4700, '0R02' -> 0.02, '20m' -> 0.02, '100nF' -> 1e-7, '500mA' -> 0.5, '2A' -> 2."""
+    if text is None:
+        return None
+    m = _VALUE.match(str(text).replace(",", "."))
+    if not m:
+        return None
+    num, pre, frac, _unit = m.groups()
+    if frac and not pre:
+        return None
+    base = float(num + ("." + frac if frac else ""))
+    return float(f"{base * PREFIX.get(pre, 1.0):.12g}") if pre else base
+
+
+def _unit_of(token):
+    m = _VALUE.match(token.replace(",", "."))
+    return m.group(4) if m else None
+
+
+def parse_rating(text) -> dict:
+    """{'value', 'volts', 'amps', 'watts'} from texts such as '10uF/50V', '2.2k 3W', '2A', '1/4W'."""
+    out = {"value": None, "volts": None, "amps": None, "watts": None}
+    if text is None:
+        return out
+    s = str(text)
+    fr = _FRACTION_W.search(s)
+    if fr and int(fr.group(2)):
+        out["watts"] = int(fr.group(1)) / int(fr.group(2))
+        s = _FRACTION_W.sub(" ", s)
+    tokens = [t for t in re.split(r"[\s/]+", s) if t]
+    for i, t in enumerate(tokens):
+        v, unit = parse_value(t), _unit_of(t)
+        if v is None:
+            continue
+        if unit == "V":
+            out["volts"] = v
+        elif unit == "A":
+            out["amps"] = v
+        elif unit == "W":
+            out["watts"] = v
+        if i == 0 and (unit not in ("V", "A", "W") or out["value"] is None):
+            out["value"] = v
+    return out
+
+
+@dataclass
+class Component:
+    ref: str
+    value: str
+    footprint: str
+    lib: str
+    part: str
+    description: str
+    fields: Dict[str, str] = field(default_factory=dict)
+    datasheet: str = ""
+
+
+@dataclass
+class Node:
+    ref: str
+    pin: str
+    pinfunction: str  # normalised: the '_<pin>' suffix KiCad appends is removed
+    pintype: str
+
+
+@dataclass
+class Netlist:
+    components: Dict[str, Component] = field(default_factory=dict)
+    nets: Dict[str, List[Node]] = field(default_factory=dict)
+
+    def pins_of(self, ref) -> Dict[str, Tuple[str, str, str]]:
+        out = {}
+        for net, nodes in self.nets.items():
+            for n in nodes:
+                if n.ref == ref:
+                    out[n.pin] = (net, n.pinfunction, n.pintype)
+        return out
+
+
+_cache: dict = {}
+
+
+def _stamp(project):
+    files = sorted(project.dir.glob("*.kicad_sch"))
+    return tuple((str(f), f.stat().st_mtime) for f in files)
+
+
+def load_netlist(project) -> Netlist:
+    """Netlist of the project schematic; empty when there is no schematic or kicad-cli fails."""
+    if project.sch is None or not project.sch.exists():
+        return Netlist()
+    key = str(project.sch)
+    stamp = _stamp(project)
+    hit = _cache.get(key)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "netlist.xml"
+        try:
+            subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml",
+                            "-o", str(out), str(project.sch)], check=True, capture_output=True, timeout=120)
+            netlist = parse_netlist_xml(out)
+        except (subprocess.SubprocessError, OSError, ET.ParseError):
+            netlist = Netlist()
+    _cache[key] = (stamp, netlist)
+    return netlist
+
+
+def parse_netlist_xml(path) -> Netlist:
+    root = ET.parse(path).getroot()
+    nl = Netlist()
+    for c in root.iter("comp"):
+        ref = c.get("ref")
+        ls = c.find("libsource")
+        fields = {f.get("name"): (f.text or "") for f in c.iter("field")}
+        nl.components[ref] = Component(
+            ref=ref, value=c.findtext("value") or "", footprint=c.findtext("footprint") or "",
+            lib=ls.get("lib", "") if ls is not None else "", part=ls.get("part", "") if ls is not None else "",
+            description=c.findtext("description") or "", fields=fields, datasheet=fields.get("Datasheet", ""))
+    nets_el = root.find("nets")
+    for net in (nets_el if nets_el is not None else []):
+        nodes = []
+        for nd in net.findall("node"):
+            pin, pf = nd.get("pin", ""), nd.get("pinfunction", "")
+            pf = re.sub(r"_" + re.escape(pin) + r"$", "", pf)
+            nodes.append(Node(nd.get("ref"), pin, pf, nd.get("pintype", "")))
+        nl.nets[net.get("name")] = nodes
+    return nl

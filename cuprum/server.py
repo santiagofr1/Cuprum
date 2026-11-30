@@ -6,21 +6,33 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .board import load_board
+from shapely.geometry import Point
+
+from .board import board_facts, load_board
 from .board_json import board_to_json
+from .config import TOML_NAME, Ctx, inferred_json, load_toml, merged, save_toml, validate
+from .geometry import net_copper
+from .infer import infer
+from .schematic import _stamp, load_netlist
 
 WEB = (Path(__file__).parent / "web").resolve()
 mimetypes.add_type("text/javascript", ".js")
 
 
 class BoardStore:
-    """Holds the loaded board JSON. All pcbnew work happens under one lock."""
+    """Holds the loaded board JSON, facts and inference. All pcbnew work happens under one lock."""
 
     def __init__(self, project):
         self.project = project
         self.lock = threading.Lock()
         self.json_bytes = b""
         self.mtime = None
+        self.sch_stamp = None
+        self.board = None
+        self.facts = None
+        self.netlist = None
+        self.inferred = None
+        self._copper = {}
 
     def load(self):
         with self.lock:
@@ -29,14 +41,54 @@ class BoardStore:
     def _load(self):
         mtime = self.project.pcb.stat().st_mtime
         board = load_board(self.project.pcb)
+        self.board = board
+        self._copper = {}
         self.json_bytes = json.dumps(board_to_json(self.project, board), separators=(",", ":")).encode()
         self.gzip_bytes = gzip.compress(self.json_bytes, 5)
+        self.facts = board_facts(self.project, board)
         self.mtime = mtime
+        self._infer()
+
+    def _infer(self):
+        self.sch_stamp = _stamp(self.project)
+        self.netlist = load_netlist(self.project)
+        self.inferred = infer(self.project, self.facts, self.netlist)
 
     def reload_if_changed(self):
         with self.lock:
             if self.project.pcb.stat().st_mtime != self.mtime:
                 self._load()
+            elif _stamp(self.project) != self.sch_stamp:
+                self._infer()
+
+    # ---- configuration ----
+    def config_json(self):
+        self.reload_if_changed()
+        with self.lock:
+            return merged(self.project, self.facts, self.netlist, self.inferred)
+
+    def infer_json(self):
+        self.reload_if_changed()
+        with self.lock:
+            return inferred_json(self.inferred)
+
+    def _point_in_net(self, x, y, layer, net):
+        key = (net, layer)
+        if key not in self._copper:
+            self._copper[key] = net_copper(self.board, net, self.board.GetLayerID(layer))
+        return self._copper[key].buffer(1e-6).contains(Point(x, y))
+
+    def put_config(self, raw):
+        """Validate and save declared values. Returns (merged or None, errors)."""
+        self.reload_if_changed()
+        with self.lock:
+            pads = {p["id"]: p["net"] for p in self.facts["pads"]}
+            ctx = Ctx(self.facts["nets"], self.facts["layers"], pads.get, self._point_in_net)
+            declared, errors = validate(raw, ctx)
+            if errors:
+                return None, errors
+            save_toml(self.project.dir / TOML_NAME, declared, self.project.name)
+            return merged(self.project, self.facts, self.netlist, self.inferred), []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -63,6 +115,9 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status, msg):
         self._send(status, json.dumps({"error": msg}).encode(), "application/json")
 
+    def _json(self, status, obj):
+        self._send(status, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
+
     def _board(self):
         if "gzip" in self.headers.get("Accept-Encoding", ""):
             self._send(200, self.store.gzip_bytes, "application/json", {"Content-Encoding": "gzip"})
@@ -87,12 +142,35 @@ class Handler(BaseHTTPRequestHandler):
                 self._static(path[len("/static/"):])
             elif path == "/api/board":
                 self._board()
+            elif path == "/api/config":
+                self._json(200, self.store.config_json())
+            elif path == "/api/infer":
+                self._json(200, self.store.infer_json())
             else:
                 self._error(404, "no encontrado")
         except Exception as e:
             self._error(500, str(e))
 
     do_HEAD = do_GET
+
+    def do_PUT(self):
+        path = self.path.split("?", 1)[0]
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        try:
+            if path != "/api/config":
+                return self._error(404, "no encontrado")
+            try:
+                raw = json.loads(body or b"{}")
+            except ValueError:
+                return self._json(400, {"errors": [{"path": "", "message": "JSON inválido"}]})
+            result, errors = self.store.put_config(raw)
+            if errors:
+                self._json(400, {"errors": errors})
+            else:
+                self._json(200, result)
+        except Exception as e:
+            self._error(500, str(e))
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]

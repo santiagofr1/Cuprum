@@ -89,3 +89,35 @@ def parse_stackup(pcb_path):
         result["provenance"] = "inferred"
         result["board_thickness_mm"] = round(total, 4)
     return result
+
+
+def board_facts(project, board):
+    """Plain-python summary of the board used by the inference rules (no pcbnew objects)."""
+    mm = pcbnew.ToMM
+    layers = copper_layers(board)
+    names = {i: n for i, n in layers}
+    pads, footprints = [], {}
+    for fp in board.GetFootprints():
+        ref = fp.GetReference()
+        footprints[ref] = {"value": fp.GetValue(), "fpid": fp.GetFPIDAsString(),
+                           "side": "B" if fp.IsFlipped() else "F"}
+        for pad in fp.Pads():
+            d = pad.GetDrillSize()
+            s = pad.GetSize()
+            pads.append({"id": f"{ref}.{pad.GetNumber()}", "ref": ref, "num": str(pad.GetNumber()),
+                         "net": pad.GetNetname(), "drill": mm(max(d.x, d.y)),
+                         "size": mm(max(s.x, s.y)), "x": mm(pad.GetPosition().x),
+                         "y": mm(pad.GetPosition().y),
+                         "layers": [names[i] for i, _ in layers if pad.IsOnLayer(i)]})
+    tracks = {}
+    for t in board.GetTracks():
+        if t.GetClass() == "PCB_VIA":
+            continue
+        rec = tracks.setdefault(t.GetNetname(), {"len": 0.0, "wide": 0.0})
+        n = mm(t.GetLength())
+        rec["len"] += n
+        if mm(t.GetWidth()) >= 0.8:
+            rec["wide"] += n
+    nets = [n.GetNetname() for n in board.GetNetInfo().NetsByNetcode().values() if n.GetNetCode() != 0]
+    return {"nets": nets, "pads": pads, "footprints": footprints, "tracks": tracks,
+            "layers": [n for _, n in layers], "stackup": parse_stackup(project.pcb)}

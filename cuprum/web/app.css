@@ -197,3 +197,6 @@ input.scenario { width: 110px; margin-left: 6px; }
 button.soa-toggle { font-size: 11px; padding: 1px 6px; }
 tr.soa-detail td { background: #1d1d1d; border-radius: 4px; }
 #convection-model, #convection-last { margin: 4px 0; }
+.newtag { font-size: 10px; border: 1px solid #58a6ff; color: #58a6ff; border-radius: 8px; padding: 0 6px; margin-right: 6px; }
+details { margin: 6px 0; font-size: 12px; }
+details pre { background: #0d0d0d; border: 1px solid var(--line); padding: 8px; overflow: auto; font-size: 11px; max-height: 320px; white-space: pre-wrap; }

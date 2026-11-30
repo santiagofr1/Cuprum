@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._picker(path)
             elif path == "/api/board":
                 self._board()
-            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results/")) and self.store.state is None:
+            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results/", "/api/report")) and self.store.state is None:
                 self._error(409, "No project loaded")
             elif path == "/api/config":
                 self._json(200, self.store.config_json())
@@ -90,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._error(404, "no results yet")
                 else:
                     self._send(200, data, "application/json")
+            elif path == "/api/report":
+                self._report()
             elif path.startswith("/api/run/") and path.endswith("/events"):
                 self._events(path.split("/")[3])
             else:
@@ -98,6 +100,15 @@ class Handler(BaseHTTPRequestHandler):
             self._error(500, str(e))
 
     do_HEAD = do_GET
+
+    def _report(self):
+        st = self.store.state
+        if st.results is None:
+            return self._error(404, "no results yet: run the checks first")
+        text = self.store.report_html()
+        extra = {"Content-Disposition": f'attachment; filename="{st.project.name}-cuprum-report.html"'} \
+            if self._query().get("download") else None
+        self._send(200, text.encode(), "text/html; charset=utf-8", extra)
 
     def _picker(self, path):
         q = self._query()

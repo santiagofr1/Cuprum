@@ -80,21 +80,21 @@ def infer_parts(board, nl, inf) -> Dict[str, PartInfo]:
 def _limits(p, value, lib, inf):
     f = p.fields
     tmax = _field_val(f, "Cuprum_Tmax")
-    p.t_max_c = (Value(tmax, "field", "campo Cuprum_Tmax") if tmax is not None else
+    p.t_max_c = (Value(tmax, "field", "field Cuprum_Tmax") if tmax is not None else
                  Value(85, "default", "microcontroller module: 85 °C") if MCU.search(f"{value} {lib}") else
                  Value(125, "default", "generic silicon limit: 125 °C"))
     tj = _field_val(f, "Cuprum_ThetaJB")
-    p.theta_jb = (Value(tj, "field", "campo Cuprum_ThetaJB") if tj is not None else
+    p.theta_jb = (Value(tj, "field", "field Cuprum_ThetaJB") if tj is not None else
                   Value(0, "default", "no data: only the board temperature is reported"))
     hs = f.get("Cuprum_Heatsink")
     if hs not in (None, ""):
-        p.heatsink = Value(hs.strip().lower() in TRUE, "field", "campo Cuprum_Heatsink")
+        p.heatsink = Value(hs.strip().lower() in TRUE, "field", "field Cuprum_Heatsink")
     elif p.role == "transistor" and BIG_PKG.search(p.footprint):
         p.heatsink = Value(True, "inferred", f"package {BIG_PKG.search(p.footprint).group(0)}: a heatsink is assumed")
     else:
         p.heatsink = Value(False, "default", "no heatsink declared")
     pw = _field_val(f, "Cuprum_P")
-    p.power_w = Value(pw, "field", "campo Cuprum_P") if pw is not None else Value()
+    p.power_w = Value(pw, "field", "field Cuprum_P") if pw is not None else Value()
 
 
 def _field_volts(fields):
@@ -140,7 +140,7 @@ def _candidate(p, inf, kind_of):
     if p.power_w.source == "field":
         why = "has a Cuprum_P field"
     elif p.ref in inf.regulators:
-        why = "regulador"
+        why = "regulator"
     elif p.role == "resistor" and p.num is not None and 0 < p.num <= 0.1:
         why = f"{fmt(p.num)} Ω shunt"
     elif p.role == "diode" and on_power and not SIGNAL_DIODE.search(p.value):

@@ -1,6 +1,7 @@
 """Integrity checks that call kicad-cli: DRC with schematic parity, ERC and the fab rule set."""
 import collections
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +41,18 @@ def _items(report):
             yield kind, v
 
 
+def _courtyard_items(report):
+    """[(refs, x, y)] of the courtyard overlaps DRC reported, so the assembly check does not repeat them."""
+    out = []
+    for _kind, v in _items(report):
+        if v.get("type") in ("courtyards_overlap", "malformed_courtyard"):
+            item = (v.get("items") or [{}])[0]
+            pos = item.get("pos") or {}
+            refs = [m for it in v.get("items", []) for m in re.findall(r"Footprint (\S+)", it.get("description", ""))]
+            out.append((refs, pos.get("x", 1e9), pos.get("y", 1e9)))
+    return out
+
+
 def _finding(v, prov):
     item = (v.get("items") or [{}])[0]
     pos = item.get("pos") or {}
@@ -59,6 +72,7 @@ def _drc(ctx):
         report = _drc_json(ctx, folder, parity, Path(tmp) / "drc.json")
     prov = [ctx.prov("board design rules (.kicad_pro, .kicad_dru)", "declared")]
     findings, counts = [], collections.Counter()
+    ctx.cache["drc_courtyards"] = _courtyard_items(report)
     for kind, v in _items(report):
         if v.get("severity") not in SEV:
             continue

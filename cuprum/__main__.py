@@ -24,6 +24,7 @@ def run_headless(project):
     for row in results["checks"]:
         print(format_line(row), flush=True)
     print(f"Results: {project.dir / 'cuprum-results' / 'latest.json'}")
+    print(f"Report: {project.dir / 'cuprum-results' / 'report.html'}")
     return 1 if results["counts"]["fail"] else 0
 
 

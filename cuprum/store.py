@@ -51,7 +51,7 @@ class State:
         self.inferred = infer(self.project, self.facts, self.netlist)
 
     def run_input(self):
-        return RunInput(self.board, self.facts, self.netlist, self.inferred)
+        return RunInput(self.board, self.facts, self.netlist, self.inferred, self.json_bytes)
 
     def info(self):
         p = self.project
@@ -138,6 +138,18 @@ class BoardStore:
         self.reload_if_changed(wait=False)
         st = self.state
         return check_plan(st.project, st.run_input())
+
+    def report_html(self):
+        """The report of the last run: the file written by the run, or built now when the file is missing."""
+        from . import report
+        with self.lock:
+            st = self.state
+            path = st.project.dir / "cuprum-results" / report.REPORT_NAME
+            if not path.exists() or path.stat().st_mtime < (st.project.dir / "cuprum-results" / "latest.json").stat().st_mtime:
+                results = json.loads(st.results)
+                path = report.write(st.project, results, json.loads(st.json_bytes),
+                                    merged(st.project, st.facts, st.netlist, st.inferred))
+            return path.read_text(encoding="utf-8")
 
     # ---- configuration ----
     def config_json(self):

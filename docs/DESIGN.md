@@ -58,12 +58,15 @@ cuprum/
   runner.py               runs the checks in a worker thread, emits progress events
   checks/                 one module per check group, registered in checks/__init__.py; thermal.py (3 checks) with
                           thermal_data.py (part powers and the cached per-scenario solve), parts.py (resistors,
-                          capacitors), parts_semi.py (semiconductors, SOA)
+                          capacitors), parts_semi.py (semiconductors, SOA), switching.py, emc.py (return path,
+                          decoupling) with kicad_happy.py, assembly.py, circuit.py (SPICE, user simulations),
+                          history.py (runs last); netpath.py is the shortest-path-along-copper helper
+                          (raster graph of one net, all layers, vias as edges) used by the hot loop and decoupling
   solvers/                dc.py (current/voltage FEM on the grid), thermal.py (conductance network, pure numpy),
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
-  report.py               static HTML report (self-contained, same drawing code as the viewer)
+  report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
-                          form.js with one form_*.js per tab, results.js (no build step)
+                          form.js with one form_*.js per tab, results.js, report.js + report.css (inlined into the report; no build step)
 tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
                           ~/Git/cargaelectronica) and skips when they are missing
 docs/DESIGN.md            this file
@@ -100,7 +103,7 @@ docs/DESIGN.md            this file
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback}]` (the Run tab lists `missing`) |
-| GET | `/api/report` | static HTML report of the last run |
+| GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json`); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
 request handlers directly (handlers read cached data). Without a loaded project every project
@@ -334,16 +337,18 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 | Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |
 | Parts | Semiconductor voltage | largest \|Δ v_max\| among the pins of diodes, transistors and regulators vs a rating from a field (`Cuprum_Vmax`, `Vmax`, `Voltage`; never from the value); TVS: warning when the net exceeds its stand-off; no rating: info listing | error above, warning above 0.8 × |
 | Parts | SOA | declared [V, A] points (log-log line; flat below the first point, nothing allowed above the last): V = largest \|Δ v_max\| among the pins, I = largest \|sum of injections\| at a pad over the scenario's cases; MOSFETs above 1 W without a SOA get an info | inside |
-| Switching | Hot loop | area enclosed by the copper path regulator input cap → IN → GND → cap (from the copper, not pad centres) | < 50 mm² warn |
-| Switching | Switch node proximity | distance from switching nets to analog nets on any layer | ≥ 5 mm warn |
-| EMC | Return path | tracks of highspeed/switching nets crossing a gap in the reference plane of the adjacent layer | none |
-| EMC | Decoupling distance | each IC power pin to the nearest capacitor on the same net | ≤ 3 mm warn |
-| EMC | kicad-happy | runs its EMC analyser if installed, imports findings as warn | info |
-| Assembly | Fiducials, test points | ≥ 2 fiducials on each populated side; a test point or exposed pad on every power net | warn |
-| Assembly | Courtyards | overlap of courtyards | none |
-| Circuit | SPICE | if every part of a subcircuit has `Sim.*` fields: `kicad-cli sch export netlist --format spice` + ngspice `.op`, report currents | info |
-| Circuit | User simulations | runs `*.py`/`*.cir` in the project's `cuprum/sims/` folder, pass/fail by exit code | ok |
-| History | Changes | compare with the previous `cuprum-results/<timestamp>.json`: new or worse findings | info |
+| Switching | Hot loop | for every switching regulator from `infer`: the input capacitor is the capacitor between the regulator VIN net and a ground net with the shortest copper path to the VIN pin. Loop = cap VIN pad → regulator VIN pin → regulator ground pin or exposed pad → cap ground pad, each leg the shortest path along that net's copper (Dijkstra on a 0.1 mm raster of a window around the regulator, all layers, vias count their barrel length, 8 neighbours); area = `Polygon(path points).buffer(0).area` of the projected path (legs on different layers still enclose the magnetic area). Overlay: the path as an SVG polygon + polyline. No input capacitor: info "no input capacitor found for U16" | warn > 50 mm², fail > 150 mm² |
+| Switching | Switch node proximity | minimum distance from each switching net (any layer) to each analog net (any layer); finding at the closest points; info list of the closest otherwise; copper area of each switch node per layer | warn < 5 mm; warn above 100 mm² of switch node copper on a layer |
+| EMC | Return path | tracks (merged per net and layer) of highspeed and switching nets and of signal nets named like SDA/SCL/SCK/MOSI/MISO/CLK/USB; sampled every 0.5 mm; on the adjacent copper layer (next in the stack, previous for the last layer, the other layer on a 2-layer board) a sample with no ground-kind copper within 0.3 mm is a gap; one warning per stretch > 1 mm with length and position. Info without a ground pour. Never fails (heuristic) | warn |
+| EMC | Decoupling distance | for each IC (role ic, a regulator, or a library name that looks like an MCU/regulator/op-amp) power pin (netlist pin type `power_in` on a `power` net with v_max > 0; a regulator's VOUT net is skipped, its output caps belong to the hot loop): the nearest capacitor pad on the same net measured along copper (Dijkstra, 15 mm radius) | warn > 3 mm; warn "no decoupling capacitor within 15 mm" |
+| EMC | kicad-happy | when `~/.claude/plugins/cache/kicad-happy/kicad-happy/<newest>/skills` exists: `analyze_schematic.py`, `analyze_pcb.py --full`, `analyze_emc.py --stage layout` (like the old `verificar.sh`) on a temporary copy of the project, cwd = a work folder inside a temp dir (the analysers write `analysis/` next to it), timeout 120 s. Each finding becomes a warning (error/warning) or info, tag `kicad-happy (heuristic)`; at most 60 are listed. Skipped with the reason when not installed | warn if any warning, else info |
+| Assembly | Fiducials | footprints matching `^FID` or `Fiducial` per side that has SMD parts | warn < 2 on a populated side (matters only for machine assembly, said in the message) |
+| Assembly | Test points | every power and ground net needs a test point (`TP*`, `TestPoint*`), a through-hole pad or a connector pin | warn per net without |
+| Assembly | Courtyard overlap | F.CrtYd/B.CrtYd polygons of the same side, intersection > 0.01 mm²; pairs already in this run's DRC result (`courtyards_overlap`, matched by refs or by position within 1 mm) are skipped | error per pair |
+| Assembly | Polarity marks | diodes, LEDs, ICs, electrolytic and tantalum capacitors whose footprint has no graphic on a silkscreen layer | warn per part |
+| Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
+| Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
+| History | Changes | compares with the newest earlier `cuprum-results/<timestamp>.json`: per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (identity = check id + message with numbers replaced by `#` + position rounded to 1 mm). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
 
 ## Solvers
 
@@ -381,11 +386,26 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 
 ## Results
 
-`cuprum-results/<timestamp>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and the HTML report (later phase).
+`cuprum-results/<timestamp>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and `report.html`.
 Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`
-(`case` is the scenario for temperature maps).
+(`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
+and have no colour bar; the viewer mounts the string with `setOverlay`.
+`runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check and writes the report after saving the results.
 `--run` prints `[PASS|WARN|FAIL|INFO|SKIP] Group · Title — summary` per check and exits 1 on any FAIL.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`), copied over the project's own `.kicad_dru` in a temporary copy of the project.
 The results tab lists findings by severity; clicking one calls `viewer.zoomTo` and shows its
 marker. Maps (current density, potential, temperature) are overlay images with a colour bar,
 one selector per case and layer.
+
+## Report
+
+`cuprum/report.py` builds `cuprum-results/report.html` after every run (also `--run`) and serves it on `GET /api/report`: one file with
+inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
+its own function scope, then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
+requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.
+Header (project, run time, Cuprum git short hash, counts by status and inputs by provenance), summary table with status rings, then
+one section per group with every check's findings (click: zoom and mark on the board), the map selector with its colour bar,
+simulation output and the "Fixed since last run" block, and the "Inputs" appendix listing every value with its source and why.
+The board is the same `Viewer` class as in the app, so it zooms and pans. `@media print`: white background, the board hidden, and
+each map as a static picture drawn by `report_static.py` (PIL: outline, the layer's copper, pads, overlay) embedded as a PNG.
+The Run tab has "Open report" (new tab on `/api/report`) and "Save report" (`/api/report?download=1`).

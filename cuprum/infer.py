@@ -207,7 +207,7 @@ def infer(project, board, netlist: Netlist) -> Inferred:
     for n in names:
         if is_ground_name(n):
             kinds[n] = ("ground", f"net name ({last_component(n)})")
-            vmax[n] = Value(0, "inferred", "tierra: 0 V")
+            vmax[n] = Value(0, "inferred", "ground: 0 V")
         else:
             v = name_voltage(n)
             if v is not None:

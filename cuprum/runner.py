@@ -8,6 +8,7 @@ from datetime import datetime
 
 import numpy as np
 
+from .board_json import board_to_json
 from .checks import GROUPS, Finding, Result, all_checks
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .config import TOML_NAME, load_toml, merged
@@ -23,6 +24,7 @@ class RunInput:
     facts: dict
     netlist: object
     inferred: object
+    board_json: bytes = None        # cached board JSON of the viewer (the report embeds it)
 
 
 def _default(o):
@@ -81,6 +83,7 @@ def run_all(project, config: RunInput, on_event=None, cancel=None):
     out = []
     noted = False
     ctx.cases()
+    ctx.cache["rows"], ctx.cache["run_id"] = out, stamp      # the history check reads them
     for c in checks:
         current["id"] = c.id
         emit("progress", {"check": c.id, "state": "running", "message": c.title})
@@ -108,8 +111,19 @@ def run_all(project, config: RunInput, on_event=None, cancel=None):
     results = {"id": stamp, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
                "elapsed_s": round(time.time() - t0, 2), "counts": counts, "checks": out}
     save(project, results)
+    write_report(project, results, config, ctx.merged)
     emit("done", {"id": stamp, "counts": counts, "elapsed_s": results["elapsed_s"]})
     return results
+
+
+def write_report(project, results, inp, config):
+    """cuprum-results/report.html next to the JSON; a report that fails to build never fails the run."""
+    from . import report
+    try:
+        board = json.loads(inp.board_json) if inp.board_json else board_to_json(project, inp.board)
+        report.write(project, json.loads(json.dumps(results, default=_default)), board, config)
+    except Exception:
+        traceback.print_exc()
 
 
 def save(project, results):

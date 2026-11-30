@@ -147,7 +147,7 @@ def save_toml(path, declared: Declared, project_name=""):
 # ---- merge for the form ----
 def _pick(declared_val, inferred: Value) -> dict:
     if declared_val is not None:
-        return {"value": declared_val, "source": "declared", "why": "declarado en cuprum.toml"}
+        return {"value": declared_val, "source": "declared", "why": "declared in cuprum.toml"}
     return inferred.to_dict()
 
 
@@ -175,7 +175,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     for c in declared.currents:
         fa = c.fault_amps
         currents.append({"name": c.name, "net": c.net, "injections": c.injections, "scenario": c.scenario,
-                         "fault_amps": ({"value": fa, "source": "declared", "why": "declarado en cuprum.toml"} if fa
+                         "fault_amps": ({"value": fa, "source": "declared", "why": "declared in cuprum.toml"} if fa
                                         else inf.fault_amps(c.net).to_dict())})
     parts = []
     for ref, p in inf.parts.items():
@@ -196,7 +196,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
         parts.append(row)
     parts.sort(key=lambda r: (not r["candidate"], r["ref"]))
     over = declared.environment.copper_um or {}
-    stackup = [{"layer": k, "copper_um": ({"value": over[k], "source": "declared", "why": "declarado en cuprum.toml"}
+    stackup = [{"layer": k, "copper_um": ({"value": over[k], "source": "declared", "why": "declared in cuprum.toml"}
                                           if k in over else v.to_dict())} for k, v in inf.stackup.items()]
     return {"environment": env, "stackup": stackup,
             "nets": nets, "currents": currents, "parts": parts,

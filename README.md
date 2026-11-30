@@ -1,29 +1,104 @@
 # Cuprum
 
-Cuprum checks a KiCad project the way a bench test would, before the board is made. Many
-problems in a PCB (a trace too thin for its current, a hot spot, a gap too small for the
-voltage across it) only show up once the board is built. Cuprum opens the real copper of
-every layer in a browser, asks for the electrical data it cannot infer, and draws the
-results on the board.
+Cuprum checks a KiCad 10 project the way a bench test would, before the board is made. Many
+problems in a PCB (a trace too thin for its current, a hot spot, a switching loop that is too
+large, a decoupling capacitor too far from its chip) only show up once the board is built.
+Cuprum opens the real copper of every layer in a browser, asks for the electrical data it
+cannot infer, runs the checks and draws the results on the board.
+
+![Cuprum showing the temperature map of a board](docs/screenshot.png)
 
 ## Requirements
 
 - KiCad 10 (`kicad-cli` and the `pcbnew` Python module of the system Python)
-- Python 3.10+
+- Python 3.10 or newer
+- Optional: `ngspice` (operating point and your own simulations)
+- Optional: the kicad-happy plugin for Claude Code (adds an EMC screening pass; skipped when absent)
 
 ## Usage
 
 ```
 ./cuprum.sh                       # opens the browser on a project picker
 ./cuprum.sh <project folder>      # or a .kicad_pro / .kicad_pcb: opens that project directly
-./cuprum.sh <project> --run       # headless: run every check, exit code 1 on errors
+./cuprum.sh <project> --run       # headless: run every check, write the report, exit code 1 on errors
 ```
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
-`http://127.0.0.1:8765`. Options: `--port`, `--no-browser`, `--run` (needs a project).
-The picker searches for projects, lists the recent ones (`~/.config/cuprum/recent.json`) and
-browses folders; the "Open project" button in the header brings it back at any time.
+`http://127.0.0.1:8765` (`--port`, `--no-browser`). The picker searches for projects, lists
+the recent ones and browses folders. `--run` prints one line per check
+(`[PASS|WARN|FAIL|INFO|SKIP]`) and exits with 1 when any check fails, so it works in CI.
 
-## Status
+## Workflow
 
-Viewer, settings form, checks and results tabs, project picker. See `docs/DESIGN.md` for the full design.
+1. **Open** the project. Cuprum loads the board and the schematic and infers what it can.
+2. **Check the inferred data** in the Environment, Nets and Parts tabs. Every value has a ring
+   showing where it came from: declared (green), symbol field (blue), inferred (yellow),
+   default (grey) or missing (red). Hover for the reason.
+3. **Declare currents** in the Currents tab: create a case, press "Pick pads" and click the pads
+   where current enters and leaves the net.
+4. **Run** in the Run tab. Checks that lack data say what is missing and still report what they can.
+5. **Read** the maps (current density, potential, temperature, hot loop) and the findings; click
+   a finding to jump to it on the board.
+6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
+   every finding and an appendix of all the inputs; "Save report" downloads it. It is also
+   written to `cuprum-results/report.html` after every run.
+
+## What the checks do
+
+| Group | What it looks at |
+|---|---|
+| Integrity | KiCad DRC with schematic parity, ERC, and the DRC against your fab's rules (generic, JLCPCB, PCBWay) |
+| Current | current density of the real copper, vias, thermal reliefs, fusing, and the capacity of each power net |
+| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts, clearance by voltage (IPC-2221B) |
+| Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature, thermal vias |
+| Parts | resistor power, capacitor and semiconductor voltage, safe operating area |
+| Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |
+| EMC | gaps in the ground under fast tracks, distance from IC power pins to decoupling capacitors, kicad-happy screening |
+| Assembly | fiducials, test points, courtyard overlaps, polarity marks on the silkscreen |
+| Circuit | SPICE operating point of the schematic, your own simulations |
+| History | what is new, fixed or unchanged since the previous run |
+
+Limits: these are estimates from the geometry and the data you give. Thermal and EMC numbers
+guide the layout; measure the prototype before trusting them. The EMC and kicad-happy checks are
+heuristics. Nothing is checked that has no data, and a missing value is always said out loud.
+
+## cuprum.toml
+
+Stored next to the `.kicad_pro`. It holds only what you declared; everything else is inferred again on every run.
+
+```toml
+[environment]
+ambient_c = 30
+airflow = "natural"          # natural | forced
+copper_rise_c = 10
+fab = "generic"              # generic | jlcpcb | pcbway
+
+[nets."/V_Load"]
+kind = "power"               # power | ground | signal | analog | switching | highspeed
+v_max = 60
+
+[[currents]]
+name = "Full load"
+net = "/V_Load"
+injections = [ { pad = "J1.2", amps = 14.5 }, { pad = "Q1.2", amps = -7.25 }, { pad = "Q2.2", amps = -7.25 } ]
+
+[parts.R5]
+power_w = 1.05
+```
+
+## Symbol fields
+
+A symbol field in the schematic wins over inference and loses to `cuprum.toml`:
+`Cuprum_P` (power in W), `Cuprum_Vmax` (rated volts), `Cuprum_I` (current), `Cuprum_Tmax` (max temperature),
+`Cuprum_ThetaJB` (°C/W junction to board) and `Cuprum_Heatsink` (`true` when the part sheds its heat elsewhere).
+
+## Your own simulations
+
+Put `*.py` and `*.cir` files in `<project>/cuprum/sims/`. Cuprum runs each one (Python with its own
+interpreter, `.cir` with `ngspice -b`) in that folder. A simulation passes when it exits with 0 and
+prints no line starting with `FAIL`, `FALLA` or `ERROR`; the last 40 lines of output are shown in the results and the report.
+
+## Results
+
+`cuprum-results/` next to the project holds one JSON per run, `latest.json` and `report.html`.
+It is safe to add to `.gitignore`. See `docs/DESIGN.md` for the full design.

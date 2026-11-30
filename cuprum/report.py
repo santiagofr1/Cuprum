@@ -1,0 +1,57 @@
+"""Self-contained HTML report: the viewer drawing code, the board and the results inline, no external requests."""
+import json
+import re
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+from .report_static import static_maps
+
+WEB = Path(__file__).parent / "web"
+REPORT_NAME = "report.html"
+
+
+def git_commit():
+    """Short hash of the Cuprum checkout, or 'unknown' (not a git checkout)."""
+    try:
+        p = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=5)
+        return p.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def viewer_script():
+    """viewer.js + viewer_panel.js as plain script: imports removed, each file in its own function scope."""
+    panel = re.sub(r"^export ", "", (WEB / "viewer_panel.js").read_text(), flags=re.M)
+    viewer = re.sub(r"^import .*\n", "", (WEB / "viewer.js").read_text(), flags=re.M)
+    viewer = re.sub(r"^export ", "", viewer, flags=re.M)
+    viewer = viewer.replace('"http://www.w3.org/2000/svg"', '"http:" + "//www.w3.org/2000/svg"')  # SVG namespace, not a request
+    return (f"const {{ buildPanel }} = (() => {{\n{panel}\nreturn {{ buildPanel }};\n}})();\n"
+            f"const {{ Viewer }} = (() => {{\n{viewer}\nreturn {{ Viewer, layerColor }};\n}})();\n")
+
+
+def _json(obj):
+    return json.dumps(obj, separators=(",", ":"), default=str).replace("</", "<\\/").replace("://", ":\\/\\/")
+
+
+def build(project_name, results, board, config, commit=None):
+    """The report as one HTML string. `board` is the board JSON dict, `results` the results dict, `config` the merged config."""
+    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(),
+            "static": static_maps(board, results)}
+    css = (WEB / "app.css").read_text() + "\n" + (WEB / "report.css").read_text()
+    data = "".join(f'<script type="application/json" id="{i}-data">{_json(o)}</script>\n'
+                   for i, o in (("board", board), ("results", results), ("config", config), ("meta", meta)))
+    return (f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>Cuprum report · {project_name}</title>\n<style>\n{css}\n</style></head>\n"
+            f'<body class="report"><div id="report"></div>\n{data}'
+            f"<script>\n{viewer_script()}\n{(WEB / 'report.js').read_text()}\n</script></body></html>\n")
+
+
+def write(project, results, board, config):
+    """Write cuprum-results/report.html and return its path."""
+    path = project.dir / "cuprum-results" / REPORT_NAME
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(build(project.name, results, board, config), encoding="utf-8")
+    return path

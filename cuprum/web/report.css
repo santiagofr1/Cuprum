@@ -1,0 +1,40 @@
+/* Report page: overrides of app.css (the viewer and the status colours are shared) */
+body.report { display: block; overflow: auto; height: auto; }
+#r-head { padding: 18px 24px 8px; border-bottom: 1px solid var(--line); }
+#r-head h1 { margin: 0 0 4px; font-size: 22px; }
+#r-head .meta { color: var(--muted); font-size: 13px; }
+#r-grid { display: flex; align-items: flex-start; }
+#r-main { flex: 1; min-width: 0; padding: 8px 24px 60px; max-width: 980px; }
+#r-board { flex: none; width: 46vw; height: 100vh; position: sticky; top: 0; background: var(--bg); border-left: 1px solid var(--line); }
+#r-board #viewer { position: absolute; inset: 0; }
+#r-bar { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 2; background: rgba(26, 26, 26, .92); border-radius: 6px; padding: 6px 10px; font-size: 12px; display: none; }
+#r-main h2 { font-size: 18px; margin: 30px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+#r-main h3 { margin: 18px 0 6px; }
+table.sum-table, table.inputs { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sum-table td, .sum-table th, .inputs td, .inputs th { text-align: left; padding: 4px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+.sum-table th, .inputs th { color: var(--muted); font-weight: 500; }
+.sum-table td.dotc { width: 24px; }
+.check-block { margin: 14px 0 22px; }
+.check-block .title { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.check-block .summary { color: var(--muted); font-size: 12px; margin: 2px 0 6px 22px; }
+.map-box { margin: 8px 0 8px 22px; }
+.map-box select { max-width: 100%; }
+figure.static { display: none; margin: 6px 0; }
+figure.static img { width: 100%; max-width: 640px; display: block; }
+details { margin-left: 22px; }
+.why { color: var(--muted); }
+.counts-line { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0; font-size: 12px; }
+@media (max-width: 900px) { #r-grid { flex-direction: column; } #r-board { width: 100%; height: 55vh; position: relative; border-left: 0; } }
+@media print {
+  body.report { background: #fff; color: #111; }
+  :root { --bg: #fff; --panel: #fff; --panel-2: #f3f3f3; --line: #ccc; --text: #111; --muted: #555; }
+  #r-board, .map-select, .colorbar { display: none !important; }
+  #r-main { max-width: none; padding: 0 8px; }
+  figure.static { display: block; break-inside: avoid; }
+  .finding { cursor: default; break-inside: avoid; }
+  .check-block { break-inside: avoid-page; }
+  details { display: block; }
+  details pre { background: #f6f6f6; max-height: none; }
+}
+.sum-table .dot { display: inline-block; }
+.sum-table a { text-decoration: none; }

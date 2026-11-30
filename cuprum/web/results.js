@@ -17,6 +17,10 @@ const STRINGS = {
   maps: "Maps",
   noMap: "No map",
   opacity: "Opacity",
+  openReport: "Open report",
+  saveReport: "Save report",
+  newTag: "new",
+  fixed: (n) => `Fixed since last run (${n})`,
   counts: { pass: "pass", warn: "warn", fail: "fail", info: "info", skipped: "skipped" },
   error: "Could not run",
   loc: (f) => [f.layer, f.net].filter(Boolean).join(" · "),
@@ -87,13 +91,23 @@ export class Results {
       S.running ? STRINGS.running : STRINGS.run);
     this.msg = h("span", { class: "muted", id: "run-msg" }, S.message);
     const stamp = S.results ? STRINGS.latest(S.results.started.replace("T", " ")) : STRINGS.none;
-    return h("div", { class: "run-bar" }, this.btn, this.msg, h("div", { class: "muted small" }, S.running ? "" : stamp),
+    const report = S.results && !S.running ? h("span", { class: "btns" },
+      h("button", { type: "button", id: "report-open", onclick: () => window.open("/api/report", "_blank") }, STRINGS.openReport),
+      h("button", { type: "button", id: "report-save", onclick: () => this.saveReport() }, STRINGS.saveReport)) : null;
+    return h("div", { class: "run-bar" }, this.btn, this.msg, report, h("div", { class: "muted small" }, S.running ? "" : stamp),
       S.results && !S.running ? this._counts() : null);
   }
 
   _counts() {
     return h("div", { class: "counts", id: "counts" }, STATUS.map((s) =>
       h("span", { class: `badge st-${s}` }, `${S.results.counts[s] || 0} ${STRINGS.counts[s]}`)));
+  }
+
+  saveReport() {
+    const a = h("a", { href: "/api/report?download=1", download: "" });
+    document.body.append(a);
+    a.click();
+    a.remove();
   }
 
   async start() {
@@ -175,12 +189,13 @@ export class Results {
     const out = [h("h3", {}, STRINGS.findings)];
     let any = false;
     for (const c of S.results.checks) {
-      if (!c.findings.length) continue;
+      const extras = this._extras(c);
+      if (!c.findings.length && !extras.length) continue;
       any = true;
       const fs = [...c.findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
       const shown = S.open.has(c.id) ? fs : fs.slice(0, 12);
       out.push(h("div", { class: "fgroup" }, h("div", { class: "fgroup-title" }, `${c.group} · ${c.title}`,
-        h("span", { class: `badge st-${c.status}` }, c.status)), shown.map((f) => this._finding(f)),
+        h("span", { class: `badge st-${c.status}` }, c.status)), shown.map((f) => this._finding(f)), extras,
         fs.length > shown.length ? h("button", { type: "button", class: "link", onclick: () => { S.open.add(c.id); this.render(this.body); } },
           `Show all ${fs.length}`) : null));
     }
@@ -188,11 +203,26 @@ export class Results {
     return out;
   }
 
+  // collapsible extras of a check: user simulation output and the findings fixed since the last run
+  _extras(c) {
+    const out = [];
+    for (const s of (c.data && c.data.sims) || []) {
+      out.push(h("details", { class: "sim-out" }, h("summary", {}, `${s.name}: ${s.status} (exit ${s.exit})`), h("pre", {}, s.output)));
+    }
+    const fixed = (c.data && c.data.fixed) || [];
+    if (fixed.length) {
+      out.push(h("details", { class: "fixed-list" }, h("summary", {}, STRINGS.fixed(fixed.length)),
+        fixed.map((f) => h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
+          h("div", { class: "fbody" }, `${f.group} · ${f.title}: ${f.message}`)))));
+    }
+    return out;
+  }
+
   _finding(f) {
     const w = f.where || {};
     const tags = (f.provenance || []).map((p) => h("span", { class: `tag src-${p.source}` }, `${p.what} · ${p.source}`));
     const row = h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
-      h("div", { class: "fbody" }, h("div", {}, f.message), w.layer || w.net ? h("div", { class: "muted small" }, STRINGS.loc(w)) : null,
+      h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message), w.layer || w.net ? h("div", { class: "muted small" }, STRINGS.loc(w)) : null,
         h("div", { class: "tags" }, tags)));
     row.addEventListener("click", () => this.focusFinding(f));
     return row;
@@ -220,7 +250,8 @@ export class Results {
     const list = this._overlays();
     if (!list.length || S.running) return h("div", {});
     const sel = h("select", { id: "map-select", class: "wide" }, h("option", { value: "" }, STRINGS.noMap),
-      list.map((o) => h("option", { value: o.id, selected: o.id === S.overlay }, `${o.check}${o.id.startsWith("selfheat") ? " (copper self-heating)" : ""} · ${o.case} · ${o.layer}`)));
+      list.map((o) => h("option", { value: o.id, selected: o.id === S.overlay },
+        [o.check + (o.id.startsWith("selfheat") ? " (copper self-heating)" : ""), o.case, o.layer].filter(Boolean).join(" · "))));
     const bar = h("div", { id: "colorbar" });
     const slider = h("input", { type: "range", id: "map-opacity", min: 10, max: 100, value: Math.round(S.opacity * 100) });
     const apply = () => {
@@ -229,6 +260,13 @@ export class Results {
       this.viewer.clearOverlay("results");
       bar.replaceChildren();
       if (!o) return;
+      if (o.kind === "svg") {
+        this.viewer.setOverlay("results", o.svg);
+        this.viewer.gOverlay.style.opacity = 1;
+        const [x0, y0, x1, y1] = o.bbox;
+        this.viewer.zoomTo((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) * 2.5 + 4);
+        return;
+      }
       this.viewer.setOverlay("results", { image: `data:image/png;base64,${o.png_base64}`, bbox: o.bbox });
       this.viewer.gOverlay.style.opacity = S.opacity;
       const cb = o.colorbar;

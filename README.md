@@ -8,6 +8,20 @@ cannot infer, runs the checks and draws the results on the board.
 
 ![Cuprum showing the temperature map of a board](docs/screenshot.png)
 
+## Example: a 60 V / 14.5 A electronic load
+
+These captures come from a real two-layer board: an electronic load with two MOSFETs sharing
+14.5 A through 20 mΩ shunts, a 12 V to 5 V buck and analog control.
+
+| | |
+|---|---|
+| ![Nets tab with inferred and declared voltages](docs/screenshots/nets.png) | ![A current case: 14.5 A in at J1, 7.25 A out at each MOSFET drain](docs/screenshots/currents.png) |
+| **Nets.** Kind and maximum voltage of every net, inferred from names and regulators, then confirmed. | **Currents.** Click the pads where current enters and leaves; the solver finds the path. |
+| ![Current density map over the load net](docs/screenshots/density.png) | ![Coupled temperature map](docs/screenshots/thermal.png) |
+| **Current density.** Copper loaded beyond its IPC-2221 width turns red; here a 1.3 mm strip carries 5.7 A. | **Temperature.** Part heat plus copper I²R, both layers, natural convection and radiation. |
+| ![Voltage drop map](docs/screenshots/potential.png) | ![Self-contained HTML report](docs/screenshots/report.png) |
+| **Voltage drop.** Potential across the copper of each current case. | **Report.** One HTML file with the zoomable board, every finding and every input with its source. |
+
 ## Requirements
 
 - KiCad 10 (`kicad-cli` and the `pcbnew` Python module of the system Python)

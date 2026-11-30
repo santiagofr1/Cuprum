@@ -11,7 +11,7 @@ from ..values import fmt as _fmt
 
 STATUSES = ("pass", "warn", "fail", "info", "skipped")
 SEVERITIES = ("error", "warning", "info")
-GROUPS = ["Integrity", "Current", "Voltage"]
+GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts"]
 
 
 @dataclass
@@ -53,7 +53,7 @@ def register(*checks):
 
 def all_checks() -> List[Check]:
     """Every registered check in group order (registration order inside a group)."""
-    from . import current, integrity, voltage  # noqa: F401  (importing registers their checks)
+    from . import current, integrity, parts, parts_semi, thermal, voltage  # noqa: F401  (importing registers their checks)
     order = {g: i for i, g in enumerate(GROUPS)}
     return sorted(_REGISTRY, key=lambda c: order.get(c.group, 99))
 

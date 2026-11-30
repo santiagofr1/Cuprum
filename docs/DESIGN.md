@@ -56,8 +56,11 @@ cuprum/
                           config_validate.py: validation of declared values before saving
   server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
   runner.py               runs the checks in a worker thread, emits progress events
-  checks/                 one module per check group, registered in checks/__init__.py
-  solvers/                dc.py (current/voltage FEM on the grid), thermal.py (coupled)
+  checks/                 one module per check group, registered in checks/__init__.py; thermal.py (3 checks) with
+                          thermal_data.py (part powers and the cached per-scenario solve), parts.py (resistors,
+                          capacitors), parts_semi.py (semiconductors, SOA)
+  solvers/                dc.py (current/voltage FEM on the grid), thermal.py (conductance network, pure numpy),
+                          thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
   report.py               static HTML report (self-contained, same drawing code as the viewer)
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
                           form.js with one form_*.js per tab, results.js (no build step)
@@ -189,6 +192,7 @@ name = "Full load"
 net = "/V_Load"
 injections = [ { pad = "J1.2", amps = 14.5 }, { pad = "Q1.2", amps = -7.25 }, { pad = "Q2.2", amps = -7.25 } ]
 fault_amps = 0            # short-circuit current for the fusing check (0 = skip)
+scenario = "main"         # cases of one scenario happen at the same time (written only when not "main")
 
 [parts.R5]
 power_w = 1.05
@@ -199,6 +203,11 @@ t_max_c = 125
 [parts.Q1]
 soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
 ```
+
+**Scenarios.** All cases of one scenario happen at the same time: their copper losses add up in one thermal
+solve and the currents of a part are the sum of its injections over the scenario's cases (`part_power`,
+`through_current`). Thermal runs once per scenario; a project without declared cases has one empty scenario
+`main`. Cases of different scenarios never add up. Parts checks evaluate every scenario and report the worst.
 
 A pad is written `REF.NUMBER`. A free point (when current enters through a wire soldered to a
 plane) is `{ x = 30.0, y = 10.0, layer = "B.Cu", amps = … }`.
@@ -248,12 +257,16 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V
   transistors / inductors on power nets, resistors on power nets that are ≤ 100 Ω or have no chip
   package, resistors rated ≥ 1 W, and any part with a `Cuprum_P` field. Power is `missing` unless a
   field gives it. `part_power(inf, ref, currents)` computes it once cases are declared: resistor I²R
-  when a pad of the resistor is an injection, diode Vf·I (0.45 V for SS/SB/MBR/BAT/1N58/Schottky,
+  when a pad of the resistor is an injection (current = largest |sum of injections| at one of its pads, over
+  the cases of one scenario), diode Vf·I (0.45 V for SS/SB/MBR/BAT/1N58/Schottky,
   else 0.8 V), linear regulator (Vin − Vout)·Iout with Iout the declared outgoing current on the
-  output net. Tmax 125 °C (MCU modules ESP32/WROOM/STM32: 85 °C); TO-220/247/264 transistors are
+  output net. The form shows the highest power over the scenarios. Tmax 125 °C (MCU modules ESP32/WROOM/STM32: 85 °C); TO-220/247/264 transistors are
   inferred to have a heatsink.
-- **Ratings for later checks**: rated volts/watts from the value (`10uF/50V`, `2.2k 3W`) or
-  `Cuprum_Vmax`; chip package (0402…2512) from the footprint name, with its default resistor watts.
+- **Ratings for later checks**: rated volts from `Cuprum_Vmax`, a `Voltage`/`Vmax`/`V_rated` field, any field
+  holding just `50V`, or the value (`10uF/50V`); rated watts from a `Power`/`Wattage` field, the value
+  (`2.2k 3W`), the chip package (0201 1/20, 0402 1/16, 0603 1/10, 0805 1/8, 1206 1/4, 1210 1/2, 2010 3/4,
+  2512 1 W) or a wattage in a THT footprint name (`…_2W_…`); otherwise unknown. `PartInfo.lib` holds the
+  symbol library and name (`Device C`) for the capacitor type rules.
 
 ## Form (web/form.js and form_*.js)
 
@@ -266,7 +279,8 @@ listed in the footer and shown next to the field. No emojis; state is colour and
 live in a `STRINGS` object per file.
 
 1. **Environment**: ambient, airflow (natural/forced), air speed (enabled only when forced), copper
-   rise, fab (generic/jlcpcb/pcbway), and a read-only stackup table (copper µm per layer with its
+   rise, fab (generic/jlcpcb/pcbway), the convection model in use and the h values of the last run,
+   and a read-only stackup table (copper µm per layer with its
    provenance).
 2. **Nets**: table name / kind (select) / V max, a filter box and the checkbox "power and
    analog only" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
@@ -276,9 +290,12 @@ live in a `STRINGS` object per file.
    another net shows a message and is ignored. "Free point" stores the clicked board point
    (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the
    injections are drawn on the board (green in, orange out) and the running sum is shown (red when
-   ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode.
-4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax of the heat candidates (plus any
-   part with declared values); clicking a row zooms to the footprint and outlines it.
+   ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode. The case header has the scenario
+   (text field with a datalist of the existing scenarios) and a one-line hint; the list shows the scenario as a chip.
+4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax / T °C of the heat candidates (plus any
+   part with declared values); clicking a row zooms to the footprint and outlines it. T °C is the board
+   temperature under the part in the latest results (dimmed; hottest scenario in the tooltip). Transistors have
+   an SOA button that opens a points editor (V, A rows, add/remove) stored as `soa` in the toml.
 5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, one
    row per check (CSS spinner while running), counts by status, findings grouped by check and sorted
    error, warning, info (click: `viewer.zoomTo(x, y, 6)` + mark + select its net; each shows its provenance
@@ -310,13 +327,13 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1 (B2 outer uncoated, B1 inner; above 500 V the per-volt term is added to the 301-500 V value). Without voltages: the tightest gap per layer and the voltage it holds | meets table |
-| Thermal | Coupled heat map | 2D FD per layer with vertical coupling through FR4 and vias; sources = part power + copper I²R from the solver; convection natural (h from plate correlation) or forced; radiation ε = 0.9 linearised | every part ≤ t_max, copper rise ≤ copper_rise_c |
-| Thermal | Junction | board temperature under the part + P·θjb | ≤ t_max |
-| Thermal | Thermal vias | hot parts (> 0.5 W) with an exposed pad: vias under the pad | ≥ 1 per 0.25 W (warn) |
-| Parts | Resistor power | P from the cases vs package rating (0402 1/16, 0603 1/10, 0805 1/8, 1206 1/4, 2010 3/4, 2512 1 W, or field) derated to 50 % at the board temperature | ok |
-| Parts | Capacitor voltage | net v_max across the cap vs rated voltage from value/field; ceramics < 2× margin warn (DC bias) | ok |
-| Parts | Diode / MOSFET voltage | v_max across vs rated from field (`Cuprum_Vmax`) | ok |
-| Parts | SOA | declared SOA points vs (v_max, current) of the part | inside |
+| Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Overlays: total temperature and copper self-heating (K) per layer |
+| Thermal | Junction | board temperature under the part + P·θjb; without θjb the board temperature alone, said so | error above t_max, warning within 10 K |
+| Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
+| Parts | Resistor power | P (declared or I²R of the scenario) vs rating (field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
+| Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |
+| Parts | Semiconductor voltage | largest \|Δ v_max\| among the pins of diodes, transistors and regulators vs a rating from a field (`Cuprum_Vmax`, `Vmax`, `Voltage`; never from the value); TVS: warning when the net exceeds its stand-off; no rating: info listing | error above, warning above 0.8 × |
+| Parts | SOA | declared [V, A] points (log-log line; flat below the first point, nothing allowed above the last): V = largest \|Δ v_max\| among the pins, I = largest \|sum of injections\| at a pad over the scenario's cases; MOSFETs above 1 W without a SOA get an info | inside |
 | Switching | Hot loop | area enclosed by the copper path regulator input cap → IN → GND → cap (from the copper, not pad centres) | < 50 mm² warn |
 | Switching | Switch node proximity | distance from switching nets to analog nets on any layer | ≥ 5 mm warn |
 | EMC | Return path | tracks of highspeed/switching nets crossing a gap in the reference plane of the adjacent layer | none |
@@ -337,16 +354,36 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
   (`connected_components`), report pads that are not connected. Output: potential per cell,
   current density per cell (A/mm, from the potential gradient × sheet conductance), current per
   via.
-- **thermal.py**: grid 0.5 mm; one node per cell per layer; in-plane conductance
-  `k_FR4·t_layer + k_Cu·t_cu·fill`; vertical between layers through the dielectric
-  (`k_FR4·A/d`) plus vias (`k_Cu·π·d·25µm/L`); convection + radiation on the outer faces;
-  heat from parts spread over their pads, copper I²R from the dc solver. Two passes: copper
-  resistance is updated with the first temperature map (+0.393 %/°C).
+- **thermal.py** (pure numpy, no pcbnew; `thermal_board.py` builds the model from the board). Grid over the whole
+  board, step 0.5 mm, coarsened (steps of 0.05 mm) until at most 400 k cells per layer; one node per cell per copper layer
+  inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4·t_share`, `t_share` = board thickness /
+  number of copper layers, `fill` = copper fraction of the cell (all nets rasterized at 2× resolution and averaged),
+  harmonic mean between neighbours; k_Cu 385, k_FR4 0.3 W/m·K both in-plane and through-plane (in-plane FR4 is
+  nearer 0.8, but copper dominates and 0.3 matches the old tool). Between adjacent layers `k_FR4·A/d` (d from the
+  stackup) plus, in the cell of every via and plated hole, `k_Cu·π·drill·25 µm/d` for each pair of layers it spans.
+  Outer faces: natural convection `h_top = 1.32·(ΔT/L)^0.25`, bottom face half of it, `L` = area / perimeter of the
+  outline, ΔT the mean rise of the face (start 10 K, 3 iterations); forced `h = 3.9·√(v/L_flow)` on both faces with
+  `L_flow` = board length along x (assumption: the air flows along x; forced with v = 0 is natural);
+  radiation `h_r = 4·0.9·σ·T_m³` with `T_m` the mean of ambient and face temperature. A single-copper-layer board puts
+  both faces on that layer. Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
+  spread over the cells of their pads on the layers they touch, plus the lateral copper loss per cell of every case of
+  the scenario from the DC solver (via barrel loss is reported but not injected: milliwatts). Two passes: the DC cases
+  are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
+  from the thermal one), the loss change is reported, and the network is solved again. Direct solve
+  (`spsolve`), Jacobi-preconditioned CG above 400 k nodes. Output per scenario: temperature per cell and layer, board
+  temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance (convected +
+  radiated heat vs heat in; above 1 % a warning is added). Potencia (2 layers, 61 k nodes) takes about 13 s cold
+  (including the DC solves) and 8 s when the DC results are cached. Test-only knobs of `run_scenario`:
+  `copper_loss`, `radiation`, `h_fixed`, `vertical_scale` (1e9 lumps the layers like the old 2D tool).
+  The temperature map overlay is shared by all layers of a scenario (ambient to hottest point, dark blue → red →
+  yellow, in °C); the check result data holds `scenarios: {name: {parts, h, balance_error, loss_pass1_w, …}}`, which
+  the form reads back.
 
 ## Results
 
 `cuprum-results/<timestamp>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and the HTML report (later phase).
-Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`.
+Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`
+(`case` is the scenario for temperature maps).
 `--run` prints `[PASS|WARN|FAIL|INFO|SKIP] Group · Title — summary` per check and exits 1 on any FAIL.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`), copied over the project's own `.kicad_dru` in a temporary copy of the project.
 The results tab lists findings by severity; clicking one calls `viewer.zoomTo` and shows its

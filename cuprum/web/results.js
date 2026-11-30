@@ -220,7 +220,7 @@ export class Results {
     const list = this._overlays();
     if (!list.length || S.running) return h("div", {});
     const sel = h("select", { id: "map-select", class: "wide" }, h("option", { value: "" }, STRINGS.noMap),
-      list.map((o) => h("option", { value: o.id, selected: o.id === S.overlay }, `${o.check} · ${o.case} · ${o.layer}`)));
+      list.map((o) => h("option", { value: o.id, selected: o.id === S.overlay }, `${o.check}${o.id.startsWith("selfheat") ? " (copper self-heating)" : ""} · ${o.case} · ${o.layer}`)));
     const bar = h("div", { id: "colorbar" });
     const slider = h("input", { type: "range", id: "map-opacity", min: 10, max: 100, value: Math.round(S.opacity * 100) });
     const apply = () => {

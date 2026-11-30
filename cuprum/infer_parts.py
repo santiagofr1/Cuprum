@@ -6,7 +6,13 @@ from typing import Dict, List
 from .schematic import parse_rating, parse_value
 from .values import Value, fmt
 
-CHIP_WATTS = {"0402": 1 / 16, "0603": 1 / 10, "0805": 1 / 8, "1206": 1 / 4, "2010": 3 / 4, "2512": 1.0}
+CHIP_WATTS = {"0201": 1 / 20, "0402": 1 / 16, "0603": 1 / 10, "0805": 1 / 8, "1206": 1 / 4, "1210": 1 / 2,
+              "2010": 3 / 4, "2512": 1.0}
+FOOTPRINT_WATTS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*W(?![A-Za-z])")   # THT resistors: 'R_..._2W_...'
+PLAIN_VOLTS = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*V\s*$", re.I)           # a field holding just '50V'
+RATING_FIELDS = ("Voltage", "Vmax", "V_rated", "Rated voltage")
+POWER_FIELDS = ("Power", "Wattage", "Power rating")
+SKIP_FIELDS = ("Datasheet", "Description", "Footprint", "Reference", "Value")
 MCU = re.compile(r"ESP32|WROOM|STM32", re.I)
 SCHOTTKY = re.compile(r"SS\d|SB\d|MBR|BAT|1N58|Schottky", re.I)
 BIG_PKG = re.compile(r"TO-?(220|247|264|3P)", re.I)
@@ -22,6 +28,7 @@ class PartInfo:
     package: str = ""
     role: str = ""
     num: float = None
+    lib: str = ""                                    # 'Device C': library and symbol name
     pins: List[tuple] = field(default_factory=list)  # (pin, net)
     candidate: bool = False
     why_candidate: str = ""
@@ -57,8 +64,8 @@ def infer_parts(board, nl, inf) -> Dict[str, PartInfo]:
         value = comp.value if comp else fp_b.get("value", "")
         fpname = (comp.footprint if comp and comp.footprint else fp_b.get("fpid", ""))
         lib = f"{comp.lib} {comp.part}" if comp else ""
-        p = PartInfo(ref, value, fpname, role=_role(ref, value, lib), fields=dict(comp.fields) if comp else {})
-        m = re.search(r"(0402|0603|0805|1206|2010|2512)", fpname)
+        p = PartInfo(ref, value, fpname, role=_role(ref, value, lib), fields=dict(comp.fields) if comp else {}, lib=lib)
+        m = re.search(r"(0201|0402|0603|0805|1206|1210|2010|2512)", fpname)
         p.package = m.group(1) if m else ""
         p.num = parse_value(value) if p.role in ("resistor", "capacitor", "inductor") else None
         p.pins = [(pin, net) for pin, (net, _f, _t) in nl.pins_of(ref).items()] if comp else \
@@ -90,17 +97,41 @@ def _limits(p, value, lib, inf):
     p.power_w = Value(pw, "field", "campo Cuprum_P") if pw is not None else Value()
 
 
+def _field_volts(fields):
+    """(volts, field name) from Cuprum_Vmax, a Voltage/Vmax field or any field holding just '50V'."""
+    vm = _field_val(fields, "Cuprum_Vmax")
+    if vm is not None:
+        return vm, "Cuprum_Vmax"
+    for name in RATING_FIELDS:
+        v = parse_rating(fields.get(name)).get("volts") or _field_val(fields, name)
+        if v:
+            return v, name
+    for name, text in fields.items():
+        m = PLAIN_VOLTS.match(text or "")
+        if m and not name.startswith("Sim") and name not in SKIP_FIELDS:
+            return float(m.group(1).replace(",", ".")), name
+    return None, None
+
+
 def _ratings(p, value):
     r = parse_rating(value)
-    vm = _field_val(p.fields, "Cuprum_Vmax")
+    vm, name = _field_volts(p.fields)
     if vm is not None:
-        p.rated_volts = Value(vm, "field", "campo Cuprum_Vmax")
+        p.rated_volts = Value(vm, "field", f"field {name}")
     elif r["volts"] and p.role != "connector":
         p.rated_volts = Value(r["volts"], "inferred", f"part value: {value}")
-    if r["watts"] and p.role == "resistor":
+    if p.role != "resistor":
+        return
+    fw = next((parse_rating(p.fields[n]).get("watts") or _field_val(p.fields, n) for n in POWER_FIELDS if p.fields.get(n)), None)
+    fp_w = FOOTPRINT_WATTS.search(p.footprint.split(":")[-1])
+    if fw:
+        p.rated_watts = Value(fw, "field", "power field")
+    elif r["watts"]:
         p.rated_watts = Value(r["watts"], "inferred", f"part value: {value}")
-    elif p.role == "resistor" and p.package in CHIP_WATTS:
-        p.rated_watts = Value(CHIP_WATTS[p.package], "default", f"encapsulado {p.package}")
+    elif p.package in CHIP_WATTS:
+        p.rated_watts = Value(CHIP_WATTS[p.package], "default", f"package {p.package}")
+    elif fp_w:
+        p.rated_watts = Value(float(fp_w.group(1)), "inferred", f"footprint name: {p.footprint.split(':')[-1]}")
 
 
 def _candidate(p, inf, kind_of):
@@ -129,23 +160,36 @@ def _vf(p):
     return 0.45 if SCHOTTKY.search(f"{p.value} {p.fields.get('Description', '')}") else 0.8
 
 
+def pad_currents(ref, currents):
+    """{pad id: net amps injected} of one part, adding the cases that happen together (one scenario)."""
+    tot = {}
+    for case in currents:
+        for inj in case.injections:
+            pad = str(inj.get("pad", ""))
+            if pad.startswith(ref + "."):
+                tot[pad] = tot.get(pad, 0.0) + inj["amps"]
+    return tot
+
+
+def through_current(ref, currents) -> float:
+    """Current through a part: the largest |injection| at any of its pads (0 when no case touches it)."""
+    return max((abs(v) for v in pad_currents(ref, currents).values()), default=0.0)
+
+
 def part_power(inf, ref, currents) -> Value:
-    """Dissipated power of a part given the declared current cases (missing when it cannot be known)."""
+    """Dissipated power of a part given the cases that happen together (a scenario); missing when unknown."""
     p = inf.parts.get(ref)
     if p is None:
         return Value()
     if p.power_w.source == "field":
         return p.power_w
-    best = None  # (amps, case name)
-    for case in currents:
-        for inj in case.injections:
-            if str(inj.get("pad", "")).startswith(ref + ".") and (best is None or abs(inj["amps"]) > best[0]):
-                best = (abs(inj["amps"]), case.name)
-    if p.role == "resistor" and p.num and best:
-        return Value(best[0] ** 2 * p.num, "inferred", f"I²R: {fmt(best[0])} A in '{best[1]}' through {p.value}")
-    if p.role == "diode" and best:
+    amps = through_current(ref, currents)
+    names = ", ".join(f"'{c.name}'" for c in currents if pad_currents(ref, [c]))
+    if p.role == "resistor" and p.num and amps:
+        return Value(amps ** 2 * p.num, "inferred", f"I²R: {fmt(amps)} A in {names} through {p.value}")
+    if p.role == "diode" and amps:
         vf = _vf(p)
-        return Value(vf * best[0], "inferred", f"Vf·I: {fmt(vf)} V × {fmt(best[0])} A in '{best[1]}'")
+        return Value(vf * amps, "inferred", f"Vf·I: {fmt(vf)} V × {fmt(amps)} A in {names}")
     reg = inf.regulators.get(ref)
     if reg and reg.type == "linear" and reg.vout.known:
         iout = sum(abs(i["amps"]) for c in currents if c.net == reg.vout_net for i in c.injections if i["amps"] < 0)

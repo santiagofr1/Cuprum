@@ -1,0 +1,124 @@
+"""Parts checks, semiconductor side: voltage across diodes, MOSFETs, BJTs, TVS and regulators, and the DC SOA."""
+import math
+import re
+
+from ..infer_parts import through_current
+from . import Check, Finding, Result, fmt, register
+from .parts import _net_source, _sev_status, listed, part_where, volts_across
+from .thermal_data import part_rows
+
+TVS = re.compile(r"TVS|SMAJ|SMBJ|SMCJ|SMDJ|SMF\d|P6KE|P4KE|1\.5KE|PESD|TPD\d|ESD", re.I)
+FET = re.compile(r"FET|MOS", re.I)
+WARN_FRACTION = 0.8
+SOA_INFO_W = 1.0
+
+
+def semis(ctx):
+    """Refs of diodes (not LEDs), transistors and regulators."""
+    return [ref for ref, p in ctx.inferred.parts.items()
+            if (p.role in ("diode", "transistor") or ref in ctx.inferred.regulators) and p.role != "led"]
+
+
+def is_tvs(p):
+    return p.role == "diode" and bool(TVS.search(f"{p.value} {p.lib} {p.fields.get('Description', '')}"))
+
+
+def _voltage(ctx):
+    findings, rows, unknown = [], [], []
+    for ref in semis(ctx):
+        p = ctx.inferred.parts[ref]
+        across = volts_across(ctx, ref)
+        rated = p.rated_volts.value if p.rated_volts.source == "field" else None
+        if rated is None:
+            unknown.append((ref, across[0] if across else None))
+            continue
+        if across is None:
+            continue
+        v, tvs = across[0], is_tvs(p)
+        rows.append({"ref": ref, "v": v, "rated": rated, "tvs": tvs})
+        prov = [ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1])), ctx.prov(f"v_max of {across[2]}", _net_source(ctx, across[2])),
+                ctx.prov(f"Vmax of {ref}", p.rated_volts.source)]
+        if tvs:
+            if v > rated:
+                findings.append(Finding("warning", f"{ref} ({p.value}, TVS): the protected net can reach {fmt(v, 4)} V, above its {fmt(rated)} V "
+                                        f"stand-off: it will conduct in normal operation", part_where(ctx, ref), prov, {"v": v, "rated": rated}))
+        elif v > rated or v > WARN_FRACTION * rated:
+            findings.append(Finding("error" if v > rated else "warning",
+                                    f"{ref} ({p.value}): {fmt(v, 4)} V across ({across[1]} to {across[2]}) against {fmt(rated)} V rated "
+                                    f"({fmt(v / rated * 100, 3)} %)", part_where(ctx, ref), prov, {"v": v, "rated": rated}))
+    if unknown:
+        unknown.sort(key=lambda u: -(u[1] or 0))
+        findings.append(Finding("info", f"{len(unknown)} diodes, transistors and regulators have no rated voltage; add a Cuprum_Vmax "
+                                "field (or a Vmax/Voltage field): " + listed([f"{r} ({fmt(v, 3)} V)" if v is not None else r for r, v in unknown]),
+                                {"refs": [r for r, _ in unknown]}, [ctx.prov("semiconductor ratings", "missing")]))
+    if not rows and not unknown:
+        return Result("info", "no diodes, transistors or regulators")
+    return Result(_sev_status(findings) if rows else "info",
+                  f"{len(rows)} parts checked, {len(unknown)} without a rated voltage", findings, [],
+                  {"rows": rows, "unknown": [r for r, _ in unknown]})
+
+
+def soa_current(points, v):
+    """Allowed current at v volts on the DC SOA line given as [V, A] points (log-log interpolation).
+
+    Below the first point the line is flat at its current; above the last point nothing is allowed."""
+    pts = sorted((float(a), float(b)) for a, b in points if a > 0 and b > 0)
+    if not pts:
+        return None
+    if v <= pts[0][0]:
+        return pts[0][1]
+    if v > pts[-1][0]:
+        return 0.0
+    for (v0, i0), (v1, i1) in zip(pts, pts[1:]):
+        if v0 <= v <= v1:
+            t = (math.log(v) - math.log(v0)) / (math.log(v1) - math.log(v0)) if v1 > v0 else 0.0
+            return math.exp(math.log(i0) + t * (math.log(i1) - math.log(i0)))
+    return pts[-1][1]
+
+
+def _soa(ctx):
+    findings, rows = [], []
+    declared = {r: d for r, d in ctx.declared.parts.items() if d.soa}
+    for name in ctx.scenarios():
+        tag = f"[{name}] " if len(ctx.scenarios()) > 1 else ""
+        cfg = ctx.scenario_cfg(name)
+        for ref, d in sorted(declared.items()):
+            across = volts_across(ctx, ref)
+            amps = through_current(ref, cfg)
+            if across is None or not amps:
+                findings.append(Finding("info", f"{tag}{ref}: SOA not checked, "
+                                        + ("its voltage is unknown (fill in the nets it touches)" if across is None else "no current case goes through it"),
+                                        part_where(ctx, ref)))
+                continue
+            v = across[0]
+            allowed = soa_current(d.soa, v)
+            rows.append({"scenario": name, "ref": ref, "v": v, "amps": amps, "allowed": allowed})
+            out = allowed is None or amps > allowed
+            findings.append(Finding("error" if out else "info",
+                                    f"{tag}{ref}: {fmt(amps, 3)} A at {fmt(v, 4)} V is " +
+                                    (f"outside the DC SOA line (allowed {fmt(allowed, 3)} A at that voltage)" if out else
+                                     f"inside the DC SOA line (allowed {fmt(allowed, 3)} A, margin {fmt((1 - amps / allowed) * 100, 3)} %)"),
+                                    part_where(ctx, ref),
+                                    [ctx.prov(f"SOA of {ref}", "declared"), ctx.prov(f"currents of scenario '{name}'", "declared"),
+                                     ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1]))], {"amps": amps, "v": v}))
+    missing = {}
+    for name in ctx.scenarios():
+        for row in part_rows(ctx, name)[0]:
+            p = ctx.inferred.parts[row["ref"]]
+            if (p.role == "transistor" and FET.search(f"{p.lib} {p.value}") and row["power"].value > SOA_INFO_W
+                    and row["ref"] not in declared):
+                missing[row["ref"]] = max(missing.get(row["ref"], 0.0), row["power"].value)
+    for ref, w in sorted(missing.items()):
+        findings.append(Finding("info", f"{ref}: dissipates {fmt(w, 3)} W; declare the DC SOA from the datasheet "
+                                "(Parts tab, points of V and A)", part_where(ctx, ref), [ctx.prov(f"SOA of {ref}", "missing")]))
+    if not declared and not missing:
+        return Result("info", "no part has a declared SOA")
+    return Result(_sev_status(findings) if rows else "info",
+                  f"{len(rows)} operating points checked, {len(missing)} MOSFETs above {SOA_INFO_W} W without SOA data",
+                  findings, [], {"rows": rows})
+
+
+register(
+    Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage),
+    Check("parts.soa", "Parts", "SOA", [], _soa),
+)

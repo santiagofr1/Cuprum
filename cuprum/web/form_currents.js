@@ -15,6 +15,8 @@ const STRINGS = {
   remove: "Remove",
   delCase: "Delete case",
   fault: "Fault current (A)",
+  scenario: "Scenario",
+  scenarioHint: "Cases of one scenario happen at the same time: their copper losses add up and thermal runs once per scenario.",
   in: "in",
   out: "out",
   amps: "A",
@@ -160,9 +162,18 @@ export function renderCurrents(form, body) {
     const faultRow = h("label", { class: "row" }, h("span", { class: "lbl" }, STRINGS.fault),
       field(form, { type: "number", path: ["currents", i, "fault_amps"], state: faultState, min: 0,
         errorPath: P.cur(i, ".fault_amps") }));
+    const names = [...new Set([...(form.config.scenarios || []), ...cases().map((x) => x.scenario || "main"), "main"])];
+    const scen = h("input", { type: "text", id: "scenario", class: "scenario", list: "scenario-list", value: c.scenario || "main" });
+    scen.addEventListener("input", () => {
+      const t = scen.value.trim();
+      if (!t || t === "main") delete c.scenario; else c.scenario = t;
+      form.touch();
+    });
     return h("div", { class: "case-detail" },
       h("div", { class: "case-head" }, h("strong", {}, c.name), h("span", { class: "muted" }, `  ${c.net}`),
         h("span", { class: "spacer" }),
+        h("label", { class: "inline", "data-path": P.cur(i, ".scenario") }, STRINGS.scenario, scen,
+          h("datalist", { id: "scenario-list" }, names.map((n) => h("option", { value: n })))),
         h("button", { type: "button", class: "x", onclick: () => {
           cases().splice(i, 1);
           st.selected = null;
@@ -171,6 +182,7 @@ export function renderCurrents(form, body) {
           form.viewer.clearMarks();
           draw();
         } }, STRINGS.delCase)),
+      h("div", { class: "muted small" }, STRINGS.scenarioHint),
       h("div", { class: "btns" },
         h("button", { type: "button", id: "pick-pads", class: st.mode === "pad" ? "on" : "", onclick: () => setMode("pad") },
           st.mode === "pad" ? STRINGS.pickDone : STRINGS.pickPads),
@@ -195,7 +207,8 @@ export function renderCurrents(form, body) {
     body.replaceChildren();
     listBox = h("div", { class: "case-list" }, cases().map((c, i) => {
       const item = h("div", { class: "case-item", "data-case": c.name, onclick: () => select(i) },
-        h("span", { class: "dot" }), h("span", { class: "name" }, c.name), h("span", { class: "muted" }, c.net));
+        h("span", { class: "dot" }), h("span", { class: "name" }, c.name), h("span", { class: "muted" }, c.net),
+        c.scenario && c.scenario !== "main" ? [h("span", { class: "muted scen" }, c.scenario)] : []);
       return item;
     }));
     cases().forEach((_c, i) => listItem(i));

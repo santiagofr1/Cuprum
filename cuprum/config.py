@@ -40,6 +40,7 @@ class CurrentCase:
     net: str = ""
     injections: List[dict] = field(default_factory=list)  # {pad, amps} | {x, y, layer, amps}
     fault_amps: float = 0
+    scenario: str = "main"   # cases of one scenario happen at the same time
 
 
 @dataclass
@@ -63,7 +64,7 @@ class Declared:
             return {k: v for k, v in vars(o).items() if v is not None and v != {}}
         return {"environment": clean(self.environment),
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
-                "currents": [vars(c).copy() for c in self.currents],
+                "currents": [{k: v for k, v in vars(c).items() if k != "scenario" or v != "main"} for c in self.currents],
                 "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
 
 
@@ -72,7 +73,8 @@ def declared_from_dict(d: dict) -> Declared:
     env = Environment(**{k: v for k, v in d.get("environment", {}).items() if k in ENV_ALL})
     nets = {n: NetSettings(**{k: v for k, v in s.items() if k in ("kind", "v_max")}) for n, s in d.get("nets", {}).items()}
     cur = [CurrentCase(name=c.get("name", ""), net=c.get("net", ""), injections=[dict(i) for i in c.get("injections", [])],
-                       fault_amps=c.get("fault_amps", 0)) for c in d.get("currents", [])]
+                       fault_amps=c.get("fault_amps", 0), scenario=c.get("scenario") or "main")
+           for c in d.get("currents", [])]
     parts = {r: PartSettings(**{k: v for k, v in s.items() if k in PART_FIELDS + ["soa"]}) for r, s in d.get("parts", {}).items()}
     return Declared(env, nets, cur, parts)
 
@@ -127,7 +129,10 @@ def toml_text(declared: Declared, project_name="") -> str:
         out += ["[[currents]]", f"name = {_s(c['name'])}", f"net = {_s(c['net'])}"]
         inj = [{k: i[k] for k in ("pad", "x", "y", "layer", "amps") if k in i} for i in c["injections"]]
         out.append("injections = [ " + ", ".join(_v(i) for i in inj) + " ]" if inj else "injections = []")
-        out += [f"fault_amps = {_v(c['fault_amps'])}", ""]
+        out.append(f"fault_amps = {_v(c['fault_amps'])}")
+        if c.get("scenario", "main") != "main":
+            out.append(f"scenario = {_s(c['scenario'])}")
+        out.append("")
     for ref in sorted(d["parts"]):
         out.append(f"[parts.{_key(ref)}]")
         out += [f"{k} = {_v(d['parts'][ref][k])}" for k in PART_FIELDS + ["soa"] if k in d["parts"][ref]]
@@ -146,6 +151,16 @@ def _pick(declared_val, inferred: Value) -> dict:
     return inferred.to_dict()
 
 
+def _worst_power(inf, ref, currents) -> Value:
+    """Highest power of a part over the scenarios (each scenario uses its own cases together)."""
+    best = Value()
+    for name in dict.fromkeys(c.scenario for c in currents):
+        v = part_power(inf, ref, [c for c in currents if c.scenario == name])
+        if v.known and (not best.known or v.value > best.value):
+            best = v
+    return best
+
+
 def merged(project, board, netlist, inf=None, declared=None) -> dict:
     inf = inf or infer(project, board, netlist)
     declared = declared or load_toml(project.dir / TOML_NAME)
@@ -159,7 +174,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     currents = []
     for c in declared.currents:
         fa = c.fault_amps
-        currents.append({"name": c.name, "net": c.net, "injections": c.injections,
+        currents.append({"name": c.name, "net": c.net, "injections": c.injections, "scenario": c.scenario,
                          "fault_amps": ({"value": fa, "source": "declared", "why": "declarado en cuprum.toml"} if fa
                                         else inf.fault_amps(c.net).to_dict())})
     parts = []
@@ -169,7 +184,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
             continue
         power = p.power_w
         if not power.known:
-            power = part_power(inf, ref, declared.currents)
+            power = _worst_power(inf, ref, declared.currents)
         row = {"ref": ref, "value": p.value, "footprint": p.footprint, "package": p.package, "role": p.role,
                "candidate": p.candidate, "why_candidate": p.why_candidate,
                "power_w": _pick(d.power_w if d else None, power),
@@ -185,6 +200,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
                                           if k in over else v.to_dict())} for k, v in inf.stackup.items()]
     return {"environment": env, "stackup": stackup,
             "nets": nets, "currents": currents, "parts": parts,
+            "scenarios": list(dict.fromkeys(c.scenario for c in declared.currents)) or ["main"],
             "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
                             "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],
             "fuses": inf.fuses, "declared": declared.to_dict(),

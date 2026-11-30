@@ -115,6 +115,9 @@ def _case(i, c, ctx, errs, seen):
         seen.add(name)
     if net not in ctx.net_names:
         err(f"{p}.net", f"Net '{net}' does not exist on the board")
+    sc = c.get("scenario", "main")
+    if not isinstance(sc, str) or not sc.strip():
+        err(f"{p}.scenario", "The scenario needs a name")
     fa = c.get("fault_amps", 0)
     if not _num(fa) or fa < 0:
         err(f"{p}.fault_amps", "Must be a finite number ≥ 0")

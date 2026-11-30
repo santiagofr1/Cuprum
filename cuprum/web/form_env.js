@@ -1,5 +1,6 @@
 // Environment tab: ambient temperature, airflow, copper rise, fab, and the read-only stackup.
 import { field, h, P } from "./form_common.js";
+import { lastThermal } from "./form_thermal.js";
 
 const STRINGS = {
   ambient: "Ambient temperature (°C)",
@@ -13,6 +14,10 @@ const STRINGS = {
   stackup: "Copper per layer",
   layer: "Layer",
   copper: "Copper (µm)",
+  model: "Convection model",
+  modelNatural: "natural: top h = 1.32 (ΔT/L)^0.25, bottom half of it, plus radiation (ε 0.9)",
+  modelForced: "forced: h = 3.9 √(v / L) on both faces (L = board length along x), plus radiation",
+  hLast: (m, top, bottom) => `Last run (${m}): top ${top} W/m²K, bottom ${bottom} W/m²K, radiation included`,
 };
 
 export function renderEnv(form, body) {
@@ -26,12 +31,21 @@ export function renderEnv(form, body) {
   air.querySelector("select").addEventListener("change", (e) => {
     speed.querySelector("input").disabled = e.target.value !== "forced";
   });
+  const model = h("div", { class: "muted small", id: "convection-model" });
+  const setModel = () => {
+    const f = air.querySelector("select").value === "forced" && Number(speed.querySelector("input").value) > 0;
+    model.textContent = `${STRINGS.model}: ${f ? STRINGS.modelForced : STRINGS.modelNatural}`;
+  };
+  air.querySelector("select").addEventListener("change", setModel);
+  speed.querySelector("input").addEventListener("input", setModel);
+  const last = h("div", { class: "muted small", id: "convection-last" });
   body.append(
     row(STRINGS.ambient, f("ambient_c", "number")),
     row(STRINGS.airflow, air),
     row(STRINGS.speed, speed),
     row(STRINGS.rise, f("copper_rise_c", "number", { min: 0 })),
     row(STRINGS.fab, f("fab", "select", { options: Object.entries(STRINGS.fabs) })),
+    model, last,
     h("h3", {}, STRINGS.stackup),
     h("table", { class: "grid" },
       h("thead", {}, h("tr", {}, h("th", {}, STRINGS.layer), h("th", {}, STRINGS.copper))),
@@ -39,4 +53,11 @@ export function renderEnv(form, body) {
         h("td", {}, field(form, { type: "number", path: ["environment", "copper_um", s.layer], state: s.copper_um,
           min: 1, errorPath: `environment.copper_um.${s.layer}` })))))),
   );
+  setModel();
+  lastThermal().then((sc) => {
+    const first = sc && Object.values(sc)[0];
+    if (first && first.h) {
+      last.textContent = STRINGS.hLast(first.h.model, first.h.top.toFixed(1), first.h.bottom.toFixed(1));
+    }
+  });
 }

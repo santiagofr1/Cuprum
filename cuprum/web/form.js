@@ -41,6 +41,7 @@ export function normalize(d) {
   for (const c of d.currents || []) {
     const o = { name: c.name, net: c.net, injections: c.injections.map((i) => ({ ...i })) };
     if (c.fault_amps) o.fault_amps = c.fault_amps;
+    if (c.scenario && c.scenario !== "main") o.scenario = c.scenario;
     out.currents.push(o);
   }
   return out;

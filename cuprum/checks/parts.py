@@ -1,0 +1,152 @@
+"""Parts checks, passive side: resistor power (derated at the board temperature) and capacitor voltage."""
+import re
+
+from . import Check, Finding, Result, fmt, register
+from .thermal_data import derate_factor, outcome, part_rows, temp_under
+
+MAX_LISTED = 25
+CERAMIC_FP = re.compile(r"(^|:)C_(0201|0402|0603|0805|1206|1210|1808|1812|2010|2220)")
+ELECTROLYTIC = re.compile(r"CP_Elec|CP_Radial|CP_Axial|CP_Polarized|Elec|(^|[ :_])CP([ :_]|$)", re.I)
+TANTALUM = re.compile(r"Tant", re.I)
+FILM_FP = re.compile(r"C_Rect|C_Axial|MKT|MKS|MKP|FKP|FKS", re.I)
+
+
+def net_volts(ctx, net):
+    """Worst-case volts of a net: 0 for ground nets, else its v_max (None when unknown)."""
+    if not net:
+        return None
+    v = ctx.v_max(net)
+    if v is None and ctx.kind(net) == "ground":
+        return 0.0
+    return v
+
+
+def part_nets(ctx, ref):
+    return sorted({p["net"] for p in ctx.facts["pads"] if p["ref"] == ref and p["net"]})
+
+
+def volts_across(ctx, ref):
+    """(largest |difference| of v_max between two nets of the part, net a, net b) or None when fewer than two are known."""
+    known = [(net_volts(ctx, n), n) for n in part_nets(ctx, ref)]
+    known = [k for k in known if k[0] is not None]
+    if len(known) < 2:
+        return None
+    hi, lo = max(known), min(known)
+    return hi[0] - lo[0], hi[1], lo[1]
+
+
+def part_where(ctx, ref):
+    pads = [p for p in ctx.facts["pads"] if p["ref"] == ref]
+    if not pads:
+        return {"refs": [ref]}
+    return {"x": round(sum(p["x"] for p in pads) / len(pads), 3), "y": round(sum(p["y"] for p in pads) / len(pads), 3),
+            "layer": pads[0]["layers"][0] if pads[0]["layers"] else None, "refs": [ref]}
+
+
+def listed(items):
+    return ", ".join(items[:MAX_LISTED]) + (f" and {len(items) - MAX_LISTED} more" if len(items) > MAX_LISTED else "")
+
+
+def _sev_status(findings):
+    sev = {f.severity for f in findings}
+    return "fail" if "error" in sev else "warn" if "warning" in sev else "pass"
+
+
+# ---- resistors ----
+def _resistors(ctx):
+    findings, rows, unknown = [], [], {}
+    for name in ctx.scenarios():
+        res = outcome(ctx, name).result
+        tag = f"[{name}] " if len(ctx.scenarios()) > 1 else ""
+        for row in part_rows(ctx, name)[0]:
+            if row["role"] != "resistor":
+                continue
+            ref, P = row["ref"], row["power"].value
+            part = ctx.inferred.parts[ref]
+            t = temp_under(ctx, res, ref)
+            if not part.rated_watts.known:
+                unknown[ref] = max(P, unknown.get(ref, 0))
+                continue
+            t_used = t if t is not None else ctx.env("ambient_c")
+            rated = part.rated_watts.value
+            allowed = rated * derate_factor(t_used)
+            sev = "error" if P > allowed else "warning" if P > 0.5 * allowed else "info"
+            why = (f"{tag}{ref} ({part.value}): {fmt(P, 3)} W against {fmt(rated)} W rating derated to {fmt(allowed, 3)} W "
+                   f"at {fmt(t_used, 3)} °C" + ("" if t is not None else " (ambient: no thermal result)")
+                   + f" ({fmt(P / allowed * 100, 3) if allowed > 0 else 'inf'} %)")
+            rows.append({"scenario": name, "ref": ref, "power_w": P, "rated_w": rated, "allowed_w": allowed, "t_board": t})
+            findings.append(Finding(sev, why, part_where(ctx, ref),
+                                    [ctx.prov(f"power of {ref}", row["power"].source), ctx.prov(f"rating of {ref}", part.rated_watts.source),
+                                     ctx.env_prov("ambient_c", "ambient")], {"ratio": P / allowed if allowed > 0 else None}))
+    if unknown:
+        refs = sorted(unknown, key=lambda r: -unknown[r])
+        findings.append(Finding("info", "No power rating known for " + listed([f"{r} ({fmt(unknown[r], 3)} W)" for r in refs]) +
+                                ": write it in the value (for example '0R02 3W') or add a 'Power' field",
+                                part_where(ctx, refs[0]) | {"refs": refs}, [ctx.prov("resistor rating", "missing")]))
+    if not rows and not unknown:
+        return Result("info", "no resistor has a known power")
+    over = [r for r in rows if r["power_w"] > r["allowed_w"]]
+    return Result(_sev_status(findings) if rows else "info",
+                  f"{len(rows)} resistors checked, {len(over)} over their derated rating"
+                  + (f", {len(unknown)} without a rating" if unknown else "")
+                  + "; derating: 100 % up to 70 °C, linear to 0 at 155 °C (thick film)", findings, [],
+                  {"rows": rows, "unknown": sorted(unknown)})
+
+
+# ---- capacitors ----
+def cap_kind(p):
+    fp = p.footprint
+    if TANTALUM.search(f"{fp} {p.value}"):
+        return "tantalum"
+    if ELECTROLYTIC.search(f"{fp} {p.lib} {p.value}"):
+        return "electrolytic"
+    if CERAMIC_FP.search(fp) or (re.fullmatch(r"Device C", p.lib.strip()) and not FILM_FP.search(fp)):
+        return "ceramic"
+    return "other"
+
+
+def _capacitors(ctx):
+    findings, rows, unknown = [], [], []
+    for ref, p in ctx.inferred.parts.items():
+        if p.role != "capacitor":
+            continue
+        across = volts_across(ctx, ref)
+        if not p.rated_volts.known:
+            unknown.append((ref, across[0] if across else None))
+            continue
+        if across is None:
+            continue
+        v, kind, rated = across[0], cap_kind(p), p.rated_volts.value
+        limit, warn_at = {"ceramic": (1.0, 0.5), "electrolytic": (0.8, None), "tantalum": (0.5, None)}.get(kind, (1.0, None))
+        sev = "error" if v > limit * rated else "warning" if warn_at and v > warn_at * rated else None
+        rows.append({"ref": ref, "kind": kind, "v": v, "rated": rated})
+        if sev:
+            extra = (" (a ceramic loses capacitance under DC bias: check the datasheet curve)" if sev == "warning" else
+                     f" (derating limit for {kind} caps: {fmt(limit * 100)} % of the rating)" if kind != "other" else "")
+            findings.append(Finding(sev, f"{ref} ({p.value}, {kind}): {fmt(v, 4)} V across ({across[1]} to {across[2]}) against "
+                                    f"{fmt(rated)} V rated{extra}", part_where(ctx, ref),
+                                    [ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1])),
+                                     ctx.prov(f"v_max of {across[2]}", _net_source(ctx, across[2])),
+                                     ctx.prov(f"rated voltage of {ref}", p.rated_volts.source)], {"v": v, "rated": rated}))
+    if unknown:
+        unknown.sort(key=lambda u: -(u[1] or 0))
+        findings.append(Finding("info", f"{len(unknown)} capacitors need a rated voltage (write it in the value, for example "
+                                "'10uF/50V', or add a Cuprum_Vmax field): " +
+                                listed([f"{r} ({fmt(v, 3)} V)" if v is not None else r for r, v in unknown]),
+                                {"refs": [r for r, _ in unknown]}, [ctx.prov("capacitor ratings", "missing")]))
+    if not rows and not unknown:
+        return Result("info", "no capacitors")
+    return Result(_sev_status(findings) if rows else "info",
+                  f"{len(rows)} capacitors checked, {sum(1 for f in findings if f.severity == 'error')} over their limit, "
+                  f"{len(unknown)} without a rated voltage", findings, [], {"rows": rows, "unknown": [r for r, _ in unknown]})
+
+
+def _net_source(ctx, net):
+    n = ctx.net(net)
+    return n["v_max"]["source"] if n else "missing"
+
+
+register(
+    Check("parts.resistors", "Parts", "Resistor power", ["heat"], _resistors),
+    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors),
+)

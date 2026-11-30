@@ -1,5 +1,6 @@
 // Parts tab: parts that can heat the board, with power, heatsink, theta_jb and Tmax.
 import { field, h, P } from "./form_common.js";
+import { boardTemp, lastThermal } from "./form_thermal.js";
 
 const STRINGS = {
   ref: "Ref",
@@ -9,12 +10,49 @@ const STRINGS = {
   theta: "θjb",
   tmax: "Tmax",
   none: "No candidate parts",
+  board: "T °C",
+  boardTip: (t, s) => `Board temperature under the part in the last run (scenario ${s}); ${t.toFixed(1)} °C`,
+  soa: "SOA",
+  soaTitle: "DC safe operating area from the datasheet: points of V and A (log-log line between them)",
+  soaV: "V",
+  soaA: "A",
+  soaAdd: "Add point",
+  soaRemove: "Remove",
+  soaHint: "Points of the DC SOA line: the part must stay below it at its operating voltage and current.",
 };
+
+function soaEditor(form, p) {
+  const path = ["parts", p.ref, "soa"];
+  const read = () => form.getDeclared(path) ?? p.soa ?? [];
+  const box = h("div", { class: "soa-editor" }, h("div", { class: "muted small" }, STRINGS.soaHint));
+  const list = h("div", { class: "soa-rows" });
+  const rows = read().map((pt) => [...pt]);
+  const commit = () => {
+    const pts = rows.filter((r) => r[0] !== "" && r[1] !== "" && Number.isFinite(r[0]) && Number.isFinite(r[1]));
+    if (pts.length) form.setDeclared(path, pts.map((r) => [r[0], r[1]]));
+    else form.unsetDeclared(path);
+  };
+  const draw = () => {
+    list.replaceChildren(...rows.map((r, i) => {
+      const num = (k, ph) => {
+        const el = h("input", { type: "number", class: "num", min: 0, step: "any", placeholder: ph, value: r[k] === "" ? "" : String(r[k]) });
+        el.addEventListener("input", () => { r[k] = el.value.trim() === "" ? "" : Number(el.value); commit(); });
+        return el;
+      };
+      return h("div", { class: "soa-row", "data-path": P.part(p.ref, "soa") + (i ? `[${i}]` : "") },
+        num(0, STRINGS.soaV), h("span", { class: "muted" }, "V"), num(1, STRINGS.soaA), h("span", { class: "muted" }, "A"),
+        h("button", { type: "button", class: "x", title: STRINGS.soaRemove, onclick: () => { rows.splice(i, 1); commit(); draw(); } }, "×"));
+    }));
+  };
+  draw();
+  box.append(list, h("button", { type: "button", class: "soa-add", onclick: () => { rows.push(["", ""]); draw(); } }, STRINGS.soaAdd));
+  return box;
+}
 
 export function renderParts(form, body) {
   const tbody = h("tbody");
   form.resetConfirm();
-  if (!form.config.parts.length) tbody.append(h("tr", {}, h("td", { colspan: 6, class: "muted" }, STRINGS.none)));
+  if (!form.config.parts.length) tbody.append(h("tr", {}, h("td", { colspan: 8, class: "muted" }, STRINGS.none)));
   let selected = null;
   for (const p of form.config.parts) {
     const f = (key, type, extra = {}) =>
@@ -26,6 +64,24 @@ export function renderParts(form, body) {
       h("td", { class: "c" }, f("heatsink", "bool")),
       h("td", {}, f("theta_jb", "number", { min: 0 })),
       h("td", {}, f("t_max_c", "number")));
+    const temp = h("td", { class: "dim temp", "data-ref": p.ref });
+    tr.append(temp);
+    if (p.role === "transistor") {
+      const detail = h("tr", { class: "soa-detail", hidden: true }, h("td", { colspan: 8 }, soaEditor(form, p)));
+      const btn = h("button", { type: "button", class: "soa-toggle", title: STRINGS.soaTitle, onclick: (e) => {
+        e.stopPropagation();
+        detail.hidden = !detail.hidden;
+      } }, STRINGS.soa);
+      tr.append(h("td", { class: "c" }, btn));
+      tr.addEventListener("click", () => {
+        selected = p.ref;
+        for (const r of tbody.children) r.classList.toggle("sel", r === tr);
+        form.viewer.selectFootprint(p.ref);
+      });
+      tbody.append(tr, detail);
+      continue;
+    }
+    tr.append(h("td"));
     tr.addEventListener("click", () => {
       selected = p.ref;
       for (const r of tbody.children) r.classList.toggle("sel", r === tr);
@@ -34,7 +90,14 @@ export function renderParts(form, body) {
     tbody.append(tr);
   }
   body.append(h("table", { class: "grid parts" },
-    h("thead", {}, h("tr", {}, [STRINGS.ref, STRINGS.value, STRINGS.power, STRINGS.heatsink, STRINGS.theta, STRINGS.tmax]
+    h("thead", {}, h("tr", {}, [STRINGS.ref, STRINGS.value, STRINGS.power, STRINGS.heatsink, STRINGS.theta, STRINGS.tmax, STRINGS.board, ""]
       .map((t) => h("th", {}, t)))),
     tbody));
+  lastThermal().then((sc) => {
+    if (!sc) return;
+    for (const td of tbody.querySelectorAll("td.temp")) {
+      const b = boardTemp(sc, td.dataset.ref);
+      if (b) { td.textContent = b.t.toFixed(1); td.title = STRINGS.boardTip(b.t, b.scenario); }
+    }
+  });
 }

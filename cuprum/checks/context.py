@@ -11,6 +11,7 @@ MISSING_TEXT = {
     "v_max": ("Maximum net voltages are missing: fill them in the Nets tab.", 1),
     "schematic": ("The project has no schematic (or kicad-cli could not read it).", None),
     "kicad_cli": ("kicad-cli was not found in PATH.", None),
+    "heat": ("No heat sources: declare a part power in the Parts tab or add a current case.", 3),
 }
 
 
@@ -29,6 +30,10 @@ def has_need(need, declared, nets, netlist):
     if need == "v_max":
         vals = {n["v_max"]["value"] for n in nets if n["v_max"]["value"] is not None}
         return len(vals) >= 2
+    if need == "heat":
+        return (any(case_problem(c) is None for c in declared.currents) or
+                any((p.power_w or 0) > 0 for p in declared.parts.values()) or
+                any(c.fields.get("Cuprum_P") for c in netlist.components.values()))
     if need == "schematic":
         return bool(netlist.components)
     if need == "kicad_cli":
@@ -48,6 +53,7 @@ class Case:
     injections: List[dc.Injection]
     fault: dict             # {value, source, why}
     declared_fault: bool = False
+    scenario: str = "main"  # cases of one scenario happen at the same time
 
     @property
     def amps(self):
@@ -166,12 +172,26 @@ class Context:
                         inj.append(dc.Injection(f"({it['x']:g}; {it['y']:g}) {it['layer']}", it["amps"],
                                                 point=(it["x"], it["y"], it["layer"])))
                 out.append(Case(i, c.name, c.net, inj, fault_of.get(c.name, {"value": 0, "source": "default", "why": ""}),
-                                bool(c.fault_amps)))
+                                bool(c.fault_amps), c.scenario))
             self.cache["cases"] = out
         return self.cache["cases"]
 
-    def dc(self, case):
-        """DCResult of a case (cached). Raises ValueError with an English message when it cannot be solved."""
+    def scenarios(self):
+        """{scenario name: [Case]} in declaration order; a single empty 'main' when no case can be solved."""
+        out = {}
+        for c in self.cases():
+            out.setdefault(c.scenario, []).append(c)
+        return out or {"main": []}
+
+    def scenario_cfg(self, name):
+        """The declared CurrentCase objects of the solvable cases of a scenario (what part_power reads)."""
+        return [self.declared.currents[c.index] for c in self.scenarios().get(name, [])]
+
+    def dc(self, case, temperature=None):
+        """DCResult of a case (cached). Raises ValueError with an English message when it cannot be solved.
+        With `temperature` ({layer: array on the result grid}) the copper resistance follows it and nothing is cached."""
+        if temperature is not None:
+            return dc.solve(self.board, case.net, case.injections, self.stack, temperature=temperature, progress=self.progress)
         key = ("dc", case.index)
         if key not in self.cache:
             self.progress(f"Solving '{case.name}' ({case.net})")

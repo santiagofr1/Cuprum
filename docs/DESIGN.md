@@ -20,7 +20,7 @@ draws the results on the board.
    next to every result.
 2. **Ask the question backwards when data is missing.** Without a current, a net still gets
    "its narrowest neck carries X A at +ΔT"; without a voltage, a clearance still gets
-   "this gap holds X V by IPC-2221B B2".
+   "this gap holds X V by IPC-2221B" (B1, B2 or B4).
 3. **The real copper is the model.** Every check works on the filled zones, tracks, pads and
    vias of every copper layer (inner layers included), with the thickness from the stackup.
 4. **One geometry for drawing and computing.** The viewer draws the same polygons the solvers
@@ -45,7 +45,7 @@ cuprum/
   picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
   board.py                load with pcbnew, fill zones, stackup from the .kicad_pcb s-expression,
                           board_facts(): plain-python pads/nets/tracks summary for the inference
-  geometry.py             shapely geometry per (net, layer); outline; pads; vias; Grid rasterizer
+  geometry.py             shapely geometry per (net, layer); outline; pads; vias; solder mask openings; Grid rasterizer
   board_json.py           geometry -> JSON for the viewer (SVG path strings, mm, y down)
   values.py               Value(value, source, why): the provenance carrier
   schematic.py            netlist via kicad-cli (kicadxml): components, values, fields, pins, nets;
@@ -340,7 +340,7 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 | Voltage | DC drop | solver: drop between injections, loss in W | drop ≤ 2 % of v_max (warn) |
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
-| Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1 (B2 outer uncoated, B1 inner; above 500 V the per-volt term is added to the 301-500 V value). Without voltages: the tightest gap per layer and the voltage it holds | meets table |
+| Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) | meets table |
 | Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Overlays: total temperature and copper self-heating (K) per layer |
 | Thermal | Junction | board temperature under the part + P·θjb; without θjb the board temperature alone, said so | error above t_max, warning within 10 K |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |

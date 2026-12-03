@@ -30,9 +30,10 @@ def poly_set(ps):
     return unary_union(out) if out else Polygon()
 
 
-def pad_geom(pad, layer):
+def pad_geom(pad, layer, grow=0):
+    """Shape of a pad on a layer, grown by `grow` (KiCad units, may be negative)."""
     ps = pcbnew.SHAPE_POLY_SET()
-    pad.TransformShapeToPolygon(ps, layer, 0, pcbnew.FromMM(0.005), pcbnew.ERROR_INSIDE)
+    pad.TransformShapeToPolygon(ps, layer, grow, pcbnew.FromMM(0.005), pcbnew.ERROR_INSIDE)
     return poly_set(ps)
 
 
@@ -136,6 +137,42 @@ def copper_all_by_net(board, layer_id):
             if pad.IsOnLayer(layer_id) and pad.GetNetname():
                 add(pad.GetNetname(), pad_geom(pad, layer_id))
     return {n: unary_union(g) for n, g in parts.items() if n}
+
+
+def _graphic_geom(item, mask):
+    """A drawing or a text on a mask layer (dimensions and pictures are ignored)."""
+    ps = pcbnew.SHAPE_POLY_SET()
+    err = pcbnew.FromMM(0.005)
+    if item.GetClass() == "PCB_SHAPE":
+        item.TransformShapeToPolygon(ps, mask, 0, err, pcbnew.ERROR_INSIDE)
+    elif hasattr(item, "TransformTextToPolySet"):
+        item.TransformTextToPolySet(ps, 0, err, pcbnew.ERROR_INSIDE)
+    return poly_set(ps)
+
+
+def mask_openings(board, layer_id):
+    """Where the solder mask over an outer copper layer is open: pads on the mask layer (with their mask expansion),
+    vias not tented on that side, tracks with a mask opening, and drawings, texts and zones on the mask layer."""
+    mask = pcbnew.F_Mask if layer_id == pcbnew.F_Cu else pcbnew.B_Mask
+    parts, items, zones = [], list(board.GetDrawings()), list(board.Zones())
+    for fp in board.GetFootprints():
+        parts += [pad_geom(p, mask, p.GetSolderMaskExpansion(layer_id)) for p in fp.Pads() if p.IsOnLayer(mask)]
+        items += list(fp.GraphicalItems()) + [x for x in fp.GetFields() if x.IsVisible()]
+        zones += list(fp.Zones())
+    for t in board.GetTracks():
+        cls = t.GetClass()
+        if cls == "PCB_VIA":
+            if layer_id in via_layer_ids(board, t) and not t.IsTented(mask):       # IsTented resolves the board default
+                parts.append(Point(_xy(t.GetPosition())).buffer(MM(t.GetWidth(layer_id)) / 2 + MM(t.GetSolderMaskExpansion()), 16))
+        elif t.GetLayer() == layer_id and t.HasSolderMask():
+            line = LineString(_arc_points(t) if cls == "PCB_ARC" else [_xy(t.GetStart()), _xy(t.GetEnd())])
+            parts.append(line.buffer(MM(t.GetWidth()) / 2 + MM(t.GetSolderMaskExpansion()), 8))
+    parts += [_graphic_geom(i, mask) for i in items if i.IsOnLayer(mask)]
+    for z in zones:
+        if not z.GetIsRuleArea() and z.IsOnLayer(mask):
+            filled = poly_set(z.GetFilledPolysList(mask))
+            parts.append(poly_set(z.Outline()) if filled.is_empty else filled)     # zones of footprints are not filled
+    return unary_union(parts)
 
 
 def outline(board):

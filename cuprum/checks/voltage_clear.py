@@ -1,8 +1,11 @@
-"""Clearance by voltage: copper distance between nets against IPC-2221B Table 6-1 (B1 internal, B2 external uncoated)."""
+"""Clearance by voltage: copper distance between nets against IPC-2221B Table 6-1. Inner layers use B1; outer layers use
+B2 (external, uncoated) towards copper that a solder mask opening exposes and B4 (permanent polymer coating) between
+coppers that are both under the mask."""
+from shapely.geometry import MultiPolygon, Point
 from shapely.ops import nearest_points
 from shapely.strtree import STRtree
 
-from ..geometry import copper_all_by_net
+from ..geometry import copper_all_by_net, mask_openings
 
 from . import Check, Finding, Result, fmt, register
 
@@ -13,22 +16,30 @@ HIGH_V = 30.0
 BINS = [15, 30, 50, 100, 150, 170, 250, 300, 500]
 B1 = [0.05, 0.05, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.25]      # internal conductors
 B2 = [0.1, 0.1, 0.6, 0.6, 0.6, 1.25, 1.25, 1.25, 2.5]      # external, uncoated, sea level to 3050 m
-B1_PER_V, B2_PER_V = 0.0025, 0.005                         # mm per volt above 500 V, added to the 301-500 V value
+B4 = [0.05, 0.05, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.8]     # external, permanent polymer coating (solder mask)
+TABLES = {"B1": (B1, 0.0025), "B2": (B2, 0.005), "B4": (B4, 0.00305)}   # mm per volt above 500 V, added to the 301-500 V value
+WHY = {"B1": "B1 internal", "B2": "B2 external uncoated: copper exposed by a mask opening",
+       "B4": "B4 external coated: both coppers under solder mask"}
 PROV = "IPC-2221B Table 6-1"
+COATING = "B4 assumes the solder mask is a permanent coating"
 
 
-def required_mm(delta_v, outer):
-    """Minimum spacing (mm) between conductors with delta_v volts across them."""
-    table, per_v = (B2, B2_PER_V) if outer else (B1, B1_PER_V)
+def _table(outer, coated):
+    return "B1" if not outer else "B4" if coated else "B2"
+
+
+def required_mm(delta_v, outer, coated=False):
+    """Minimum spacing (mm) between conductors with delta_v volts across them; `coated`: under the solder mask."""
+    table, per_v = TABLES[_table(outer, coated)]
     for edge, mm in zip(BINS, table):
         if delta_v <= edge:
             return mm
     return table[-1] + per_v * (delta_v - 500)
 
 
-def held_voltage(spacing_mm, outer):
+def held_voltage(spacing_mm, outer, coated=False):
     """Highest voltage a gap of spacing_mm holds by the same table."""
-    table, per_v = (B2, B2_PER_V) if outer else (B1, B1_PER_V)
+    table, per_v = TABLES[_table(outer, coated)]
     best = 0.0
     for edge, mm in zip(BINS, table):
         if spacing_mm >= mm:
@@ -43,6 +54,46 @@ def _layer_geoms(ctx):
         ctx.cache["layer_geoms"] = {n: {k: g for k, g in copper_all_by_net(ctx.board, i).items() if not g.is_empty}
                                     for i, n in zip(ctx.stack.ids, ctx.stack.names)}
     return ctx.cache["layer_geoms"]
+
+
+def _exposed(ctx, layer, net):
+    """Copper of a net on an outer layer that no solder mask covers."""
+    key = ("exposed", layer, net)
+    if key not in ctx.cache:
+        if ("openings", layer) not in ctx.cache:
+            ctx.cache[("openings", layer)] = mask_openings(ctx.board, ctx.stack.ids[ctx.stack.names.index(layer)])
+        g = _layer_geoms(ctx)[layer][net].intersection(ctx.cache[("openings", layer)])
+        # copper that only touches the edge of an opening leaves lines and slivers: not exposed
+        ctx.cache[key] = MultiPolygon([p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1e-6])
+    return ctx.cache[key]
+
+
+def _exposed_gap(ctx, layer, a, b):
+    """(distance, exposed net, its exposed copper, the other copper) of the closest exposed copper of a pair, or None."""
+    geoms = _layer_geoms(ctx)[layer]
+    found = [(e.distance(geoms[other]), net, e, geoms[other]) for net, other in ((a, b), (b, a))
+             if not (e := _exposed(ctx, layer, net)).is_empty]
+    return min(found, key=lambda x: x[0], default=None)
+
+
+def _judge(ctx, layer, a, b, dv):
+    """The binding requirement of a pair: among the violated ones (else all), the lowest distance / requirement.
+    Returns (row, geometry pair of that distance, exposed net or None)."""
+    geoms, outer = _layer_geoms(ctx)[layer], ctx.is_outer(layer)
+    d = geoms[a].distance(geoms[b])
+    options = [(d, required_mm(dv, outer, True), _table(outer, True), (geoms[a], geoms[b]), None)]
+    exp = _exposed_gap(ctx, layer, a, b) if outer else None
+    if exp:
+        options.append((exp[0], required_mm(dv, True), "B2", (exp[2], exp[3]), exp[1]))
+    bad = [o for o in options if o[0] < o[1] - 1e-3]
+    dist, need, table, pair, net = min(bad or options, key=lambda o: o[0] / o[1])
+    row = {"layer": layer, "a": a, "b": b, "delta_v": dv, "distance_mm": dist, "required_mm": need, "table": table,
+           "why": WHY[table], "gap_mm": d, "exposed_mm": exp[0] if exp else None}
+    return row, pair, net
+
+
+def _prov(ctx, outer):
+    return [ctx.prov(PROV, "default")] + ([ctx.prov(f"{COATING}; mask openings read from the board", "default")] if outer else [])
 
 
 def _clearance(ctx):
@@ -68,19 +119,19 @@ def _clearance(ctx):
                     dv = abs(va - vb)
                     if dv <= MIN_DELTA_V:
                         continue
-                    need = required_mm(dv, outer)
-                    d = geoms[a].distance(geoms[b])
+                    row, pair, exposed = _judge(ctx, layer, a, b, dv)
+                    d, need = row["distance_mm"], row["required_mm"]
                     checked += 1
-                    rows.append({"layer": layer, "a": a, "b": b, "delta_v": dv, "distance_mm": d, "required_mm": need})
+                    rows.append(row)
                     if d < need - 1e-3:
-                        pa, pb = nearest_points(geoms[a], geoms[b])
+                        pa, pb = nearest_points(*pair)
+                        at = pa if exposed else Point((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)          # B2: on the exposed copper
                         findings.append(Finding("error",
                             f"{a} and {b} are {fmt(d, 3)} mm apart in {layer} and with {fmt(dv)} V between them {fmt(need, 3)} mm "
-                            f"are needed ({PROV}, {'B2 external' if outer else 'B1 internal'})",
-                            {"x": round((pa.x + pb.x) / 2, 3), "y": round((pa.y + pb.y) / 2, 3), "layer": layer, "net": a,
-                             "refs": [a, b]},
-                            [ctx.v_prov(a), ctx.v_prov(b), ctx.prov(PROV, "default")],
-                            {"distance_mm": d, "required_mm": need, "delta_v": dv}))
+                            f"are needed ({PROV}, {row['why']}" + (f", on {exposed})" if exposed else ")"),
+                            {"x": round(at.x, 3), "y": round(at.y, 3), "layer": layer, "net": exposed or a, "refs": [a, b]},
+                            [ctx.v_prov(a), ctx.v_prov(b)] + _prov(ctx, outer),
+                            {k: row[k] for k in ("distance_mm", "required_mm", "delta_v", "table", "why")} | {"exposed_net": exposed}))
                 else:
                     other, known = (a, b) if va is None else (b, a)
                     if vmax.get(known, 0) > HIGH_V and other not in unknown_seen and not other.startswith("unconnected-") \
@@ -98,6 +149,7 @@ def _clearance(ctx):
         return Result("fail", f"{len(fails)} net pairs below {PROV}", findings, [], {"rows": rows})
     unknown = [f for f in findings if f.severity == "info"]
     summary = (f"{checked} net pairs with more than {MIN_DELTA_V:g} V between them are close enough to matter, all meet {PROV}"
+               + (f" ({COATING})" if any(r["table"] == "B4" for r in rows) else "")
                + (f"; tightest at {fmt(worst * 100, 3)} % of the requirement" if worst else
                   "; no such pair is within the required distance anywhere"))
     if unknown:
@@ -123,13 +175,15 @@ def _clearance_without(ctx):
             d, a, b = best
             pa, pb = nearest_points(geoms[a], geoms[b])
             outer = ctx.is_outer(layer)
-            hv = held_voltage(d, outer)
-            rows.append({"layer": layer, "a": a, "b": b, "distance_mm": d, "holds_v": hv})
+            exp = _exposed_gap(ctx, layer, a, b) if outer else None
+            table = _table(outer, not (exp and exp[0] <= d + 1e-3))     # is exposed copper part of this gap?
+            hv = held_voltage(d, outer, table == "B4")
+            rows.append({"layer": layer, "a": a, "b": b, "distance_mm": d, "holds_v": hv, "table": table, "why": WHY[table]})
             findings.append(Finding("info",
                 f"the smallest gap between nets in {layer} is {fmt(d, 3)} mm ({a} / {b}): it holds about {fmt(hv)} V by "
-                f"{PROV} ({'B2 external' if outer else 'B1 internal'})",
+                f"{PROV} ({WHY[table]})",
                 {"x": round((pa.x + pb.x) / 2, 3), "y": round((pa.y + pb.y) / 2, 3), "layer": layer, "net": a, "refs": [a, b]},
-                [ctx.prov(PROV, "default")], {"distance_mm": d, "holds_v": hv}))
+                _prov(ctx, outer), {"distance_mm": d, "holds_v": hv, "table": table}))
     return Result("info", "no net voltages: reporting how much the tightest gap of each layer holds",
                   findings, [], {"rows": rows})
 

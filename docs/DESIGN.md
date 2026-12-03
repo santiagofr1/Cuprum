@@ -291,7 +291,8 @@ live in a `STRINGS` object per file.
 2. **Nets**: table name / kind (select) / V max, a filter box and the checkbox "power and
    analog only" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
 3. **Currents**: list of cases, each with a ring that is green when its sum is 0 and red when not.
-   "New case" asks a name and a net (searchable select). "Pick pads" toggles pick mode: clicking
+   "New case" asks a name and a net (searchable list: click or Enter chooses,
+   double click also creates the case). "Pick pads" toggles pick mode: clicking
    a pad of that net adds an injection row (pad id, amps, in/out toggle for the sign); a pad of
    another net shows a message and is ignored. "Free point" stores the clicked board point
    (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the

@@ -8,6 +8,8 @@ const STRINGS = {
   searchNet: "Search net…",
   create: "Create",
   cancel: "Cancel",
+  chosen: (net) => `Net: ${net}`,
+  noChosen: "No net chosen",
   none: "No cases yet. Create one with \"New case\".",
   pickPads: "Pick pads",
   pickDone: "Done picking",
@@ -95,20 +97,34 @@ export function renderCurrents(form, body) {
   form.onEscape = () => { if (st.mode) { stop(); st.msg = ""; draw(); } };
 
   function newCasePanel() {
-    const name = h("input", { type: "text", placeholder: STRINGS.name, class: "wide" });
+    let chosen = null; // the net picked by the user; the highlight in the list is only the Enter target
+    const name = h("input", { type: "text", id: "case-name", placeholder: STRINGS.name, class: "wide" });
     const search = h("input", { type: "search", placeholder: STRINGS.searchNet, class: "wide" });
     const names = form.config.nets.map((n) => n.name).filter((n) => !n.startsWith("unconnected-"));
-    const select_ = h("select", { size: 6, class: "wide" });
+    const list = h("select", { size: 6, class: "wide" });
+    const chosenLine = h("div", { id: "case-net-chosen", class: "muted small" });
+    const err = h("div", { class: "msg err" });
+    const showChosen = () => { chosenLine.textContent = chosen ? STRINGS.chosen(chosen) : STRINGS.noChosen; };
+    const choose = (net) => {
+      chosen = net;
+      search.value = net; // set from code: the list stays as filtered
+      list.value = net;
+      err.textContent = "";
+      showChosen();
+    };
     const fill = () => {
       const t = search.value.trim().toLowerCase();
-      select_.replaceChildren(...names.filter((n) => n.toLowerCase().includes(t)).map((n) => h("option", { value: n }, n)));
-      if (select_.options.length) select_.selectedIndex = 0;
+      list.replaceChildren(...names.filter((n) => n.toLowerCase().includes(t)).map((n) => h("option", { value: n }, n)));
+      list.selectedIndex = t && list.options.length ? 0 : -1;
     };
-    search.addEventListener("input", fill);
-    fill();
-    const err = h("div", { class: "msg err" });
+    const freeName = (net) => {
+      const base = net.replace(/^\//, "");
+      let nm = base;
+      for (let k = 2; cases().some((c) => c.name === nm); k++) nm = `${base} ${k}`;
+      return nm;
+    };
     const create = () => {
-      const nm = name.value.trim(), net = select_.value;
+      const nm = name.value.trim(), net = chosen || (list.options.length === 1 ? list.options[0].value : null);
       if (!nm || !net) { err.textContent = STRINGS.needName; return; }
       if (cases().some((c) => c.name === nm)) { err.textContent = STRINGS.dupName; return; }
       cases().push({ name: nm, net, injections: [] });
@@ -116,7 +132,31 @@ export function renderCurrents(form, body) {
       form.touch();
       select(cases().length - 1);
     };
-    return h("div", { class: "panel-box" }, name, search, select_, err,
+    const enter = (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const o = list.options[Math.max(list.selectedIndex, 0)];
+      if (o) choose(o.value);
+    };
+    search.addEventListener("input", () => { chosen = null; fill(); showChosen(); });
+    search.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return enter(e);
+      e.preventDefault();
+      const k = list.selectedIndex + (e.key === "ArrowDown" ? 1 : -1);
+      if (list.options.length) list.selectedIndex = Math.min(Math.max(k, 0), list.options.length - 1);
+    });
+    list.addEventListener("keydown", enter);
+    list.addEventListener("click", (e) => { if (e.target.tagName === "OPTION") choose(e.target.value); });
+    list.addEventListener("dblclick", (e) => {
+      if (e.target.tagName !== "OPTION") return;
+      choose(e.target.value);
+      if (!name.value.trim()) name.value = freeName(chosen);
+      create();
+    });
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
+    fill();
+    showChosen();
+    return h("div", { class: "panel-box" }, name, search, list, chosenLine, err,
       h("div", { class: "btns" },
         h("button", { type: "button", class: "primary", id: "case-create", onclick: create }, STRINGS.create),
         h("button", { type: "button", onclick: () => { st.creating = false; draw(); } }, STRINGS.cancel)));

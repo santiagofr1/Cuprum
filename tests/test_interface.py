@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from phase5_common import BOARDS, TOML5, need_boards
+from phase5_common import BOARDS, SHOTS, TOML5, need_boards
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -253,3 +253,58 @@ def test_click_away_and_escape_deselect(page):
     box = svg.bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] - 5)
     assert js(page, sel) is not None and "no pad" in page.inner_text("#pick-msg")
+
+
+# ---------------------------------------------------------------- new case: choosing the net (#2)
+@need_boards
+def test_new_case_net_chooser(page):
+    tab(page, "Currents")
+    page.click("#case-new")
+    search, options = page.locator("#tab-body input[type=search]"), page.locator("#tab-body select.wide option")
+    selected = lambda: page.locator("#tab-body select.wide").evaluate("s => s.selectedIndex")
+    chosen = lambda: page.inner_text("#case-net-chosen")
+    assert selected() == -1 and chosen() == "No net chosen"
+    mouse_click(page, search)
+    search.press_sequentially("sp")
+    total = options.count()
+    assert total >= 2 and selected() == 0 and chosen() == "No net chosen"
+    mouse_click(page, page.locator("#case-name"))
+    page.keyboard.type("Chosen")
+    page.click("#case-create")                                      # several matches and none chosen
+    assert "choose a net" in page.inner_text("#tab-body .msg.err")
+    second = options.nth(1).inner_text()
+    mouse_click(page, options.nth(1))
+    assert search.input_value() == second and chosen() == f"Net: {second}" and options.count() == total and selected() == 1
+    mouse_click(page, search)
+    page.keyboard.press("End")
+    page.keyboard.press("Backspace")                                # typing again forgets the choice
+    assert chosen() == "No net chosen"
+    page.keyboard.press("Control+a")
+    page.keyboard.type("sp")
+    page.keyboard.press("ArrowDown")
+    assert selected() == 1 and chosen() == "No net chosen"
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    assert search.input_value() == second and chosen() == f"Net: {second}"
+    page.screenshot(path=str(SHOTS / "c_new_case_chosen.png"))
+    mouse_click(page, page.locator("#case-name"))
+    page.keyboard.press("Enter")                                    # Enter in the name creates the case
+    assert page.locator(".case-item.sel .name").inner_text() == "Chosen"
+    assert page.locator(".case-item.sel .muted").first.inner_text() == second
+    # a double click creates the case at once, naming it after the net
+    for expected in ("V_Load 2", "V_Load 3"):                       # "V_Load" already exists
+        page.click("#case-new")
+        mouse_click(page, search)
+        search.press_sequentially("v_load")
+        box = options.first.bounding_box()
+        page.mouse.dblclick(box["x"] + 20, box["y"] + box["height"] / 2)
+        assert page.locator(".case-item.sel .name").inner_text() == expected
+    # a single match needs no click
+    page.click("#case-new")
+    mouse_click(page, page.locator("#case-name"))
+    page.keyboard.type("Only one")
+    mouse_click(page, search)
+    search.press_sequentially("v_load")
+    page.click("#case-create")
+    assert page.locator(".case-item.sel .muted").first.inner_text() == "/V_Load"

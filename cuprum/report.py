@@ -10,6 +10,8 @@ from .report_static import static_maps
 
 WEB = Path(__file__).parent / "web"
 REPORT_NAME = "report.html"
+SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # what the page is built from
+           *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js"))]
 
 
 def git_commit():
@@ -34,6 +36,13 @@ def viewer_script():
 
 def _json(obj):
     return json.dumps(obj, separators=(",", ":"), default=str).replace("</", "<\\/").replace("://", ":\\/\\/")
+
+
+def stale(path, results_path):
+    """True when the report at `path` is missing or older than its results or the code it is built from."""
+    if not path.exists():
+        return True
+    return path.stat().st_mtime < max(p.stat().st_mtime for p in [results_path, *SOURCES])
 
 
 def build(project_name, results, board, config, commit=None):

@@ -1,10 +1,16 @@
 // Report page (inlined into report.html by report.py, after the Viewer class). Data comes from the JSON blocks of the page.
 const STRINGS = {
   title: "Cuprum report",
-  summary: "Summary",
+  expandAll: "Expand all",
+  collapseAll: "Collapse all",
+  filterTip: "Show or hide these checks",
+  ran: (n) => `Checks that ran (${n})`,
+  notRun: (n) => `Not run (${n})`,
+  nFindings: (n) => `${n} finding${n === 1 ? "" : "s"}`,
+  showAll: (n) => `Show all ${n}`,
+  nValues: (n) => `${n} value${n === 1 ? "" : "s"}`,
   inputs: "Inputs",
   inputsNote: "Every value the checks used, with where it came from and why.",
-  findings: "Findings",
   noFindings: "No findings.",
   newTag: "new",
   fixed: (n) => `Fixed since last run (${n})`,
@@ -12,11 +18,14 @@ const STRINGS = {
   status: { notrun: "not run" },
   group: { Integrity: "Integrity", Current: "Current", Voltage: "Voltage", Thermal: "Thermal", Parts: "Parts", Switching: "Switching",
     EMC: "EMC", Assembly: "Assembly", Circuit: "Circuit", History: "History" },
-  cols: { check: "Check", result: "Result", name: "Name", value: "Value", source: "Source", why: "Why" },
+  cols: { name: "Name", value: "Value", source: "Source", why: "Why" },
   sources: "Inputs by source",
 };
 const SEV_ORDER = { error: 0, warning: 1, info: 2 };
 const SEV_MARK = { error: "fail", warning: "warn", info: "info" };
+const STATUSES = ["fail", "warn", "pass", "info", "skipped", "notrun"];
+const FILTERS = STATUSES.slice(0, 4);             // the others are the "Not run" section
+const FINDINGS_SHOWN = 20;
 const read = (id) => JSON.parse(document.getElementById(`${id}-data`).textContent);
 const board = read("board"), results = read("results"), config = read("config"), meta = read("meta");
 
@@ -33,12 +42,17 @@ function h(tag, attrs = {}, ...kids) {
 }
 const tag = (src) => h("span", { class: `tag src-${src}` }, src);
 const num = (v) => (typeof v === "number" ? +v.toPrecision(4) : v);
+const badge = (s, text) => h("span", { class: `badge st-${s}` }, text || STRINGS.status[s] || s);
+const countText = (n, s) => `${n} ${STRINGS.status[s] || s}`;
+const button = (id, text, onclick) => h("button", { id, type: "button", onclick }, text);
 
 // ---- layout ----
 const root = document.getElementById("report");
 const viewerBox = h("div", { id: "viewer" });
 const main = h("div", { id: "r-main" });
-root.append(h("header", { id: "r-head" }), h("div", { id: "r-grid" }, main, h("div", { id: "r-board" }, viewerBox)));
+root.append(h("header", { id: "r-head" }),
+  h("div", { id: "r-toolbar" }, button("r-expand", STRINGS.expandAll, () => openAll(true)), button("r-collapse", STRINGS.collapseAll, () => openAll(false))),
+  h("div", { id: "r-grid" }, main, h("div", { id: "r-board" }, viewerBox)));
 const viewer = new Viewer(viewerBox);
 viewer.setBoard(board);
 document.title = `${STRINGS.title} · ${meta.project}`;
@@ -64,11 +78,14 @@ const inputs = inputRows();
 
 // ---- header ----
 const counts = results.counts;
+const hidden = new Set();                         // statuses filtered out
 const bySource = {};
 for (const r of inputs) bySource[r.source] = (bySource[r.source] || 0) + 1;
 document.getElementById("r-head").append(h("h1", {}, meta.project),
   h("div", { class: "meta" }, `Run ${results.started.replace("T", " ")} · report ${meta.generated} · Cuprum ${meta.commit} · ${results.elapsed_s} s`),
-  h("div", { class: "counts-line" }, ["pass", "warn", "fail", "info", "skipped", "notrun"].map((s) => h("span", { class: `badge st-${s}` }, `${counts[s] || 0} ${STRINGS.status[s] || s}`))),
+  h("div", { class: "counts-line" }, STATUSES.map((s) => !FILTERS.includes(s) ? badge(s, countText(counts[s] || 0, s)) :
+    h("button", { type: "button", class: `badge st-${s}`, "data-filter": s, "aria-pressed": "true", title: STRINGS.filterTip,
+      onclick: () => setFilter(s, hidden.has(s)) }, countText(counts[s] || 0, s)))),
   h("div", { class: "counts-line" }, h("span", { class: "muted" }, STRINGS.sources), Object.entries(bySource).map(([s, n]) => h("span", {}, tag(s), ` ${n}`))));
 
 // ---- maps ----
@@ -91,16 +108,28 @@ function showOverlay(o, colorbar) {
   }
 }
 
+let shown = null;                                 // the map box whose map is on the board
+const mapBoxes = new WeakMap();                   // check block -> its map box
+
+function setMap(box, id) {
+  if (shown && shown !== box) { shown.sel.value = ""; shown.cbar.replaceChildren(); }
+  shown = id ? box : null;
+  box.sel.value = id;
+  showOverlay(box.overlays.find((o) => o.id === id), box.cbar);
+}
+
 function mapBox(row) {
   if (!row.overlays.length) return null;
   const label = (o) => [o.title, o.case, o.layer].filter((x, i, l) => x && l.indexOf(x) === i).join(" · ");
   const cbar = h("div", { class: "colorbar" });
   const sel = h("select", { class: "wide map-select" }, h("option", { value: "" }, STRINGS.noMap),
     row.overlays.map((o) => h("option", { value: o.id }, label(o))));
-  sel.addEventListener("change", () => showOverlay(row.overlays.find((o) => o.id === sel.value), cbar));
+  const box = { sel, cbar, overlays: row.overlays };
+  sel.addEventListener("change", () => setMap(box, sel.value));
   const stat = row.overlays.map((o) => h("figure", { class: "static" }, h("img", { class: "static", src: meta.static[o.id], alt: o.title }),
     h("figcaption", { class: "small" }, label(o))));
-  return h("div", { class: "map-box" }, sel, cbar, stat);
+  box.el = h("div", { class: "map-box" }, sel, cbar, stat);
+  return box;
 }
 
 // ---- findings ----
@@ -127,34 +156,111 @@ function findingEl(f) {
   return el;
 }
 
-function checkBlock(row) {
-  const fs = [...row.findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
-  const extra = [];
-  for (const s of (row.data && row.data.sims) || []) {
-    extra.push(h("details", {}, h("summary", {}, `${s.name}: ${s.status} (exit ${s.exit})`), h("pre", {}, s.output)));
-  }
+function findingList(findings) {
+  const fs = [...findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
+  if (!fs.length) return null;
+  const list = h("div", { class: "findings" }, fs.map(findingEl));
+  const rest = [...list.children].slice(FINDINGS_SHOWN);
+  if (!rest.length) return list;
+  for (const n of rest) n.classList.add("more");
+  list.append(h("button", { type: "button", class: "show-all", onclick: (e) => {
+    for (const n of rest) n.classList.remove("more");
+    e.target.remove();
+  } }, STRINGS.showAll(fs.length)));
+  return list;
+}
+
+function extras(row) {
+  const out = ((row.data && row.data.sims) || []).map((s) => h("details", { class: "extra" },
+    h("summary", {}, `${s.name}: ${s.status} (exit ${s.exit})`), h("pre", {}, s.output)));
   const fixed = (row.data && row.data.fixed) || [];
-  if (fixed.length) extra.push(h("details", {}, h("summary", {}, STRINGS.fixed(fixed.length)),
+  if (fixed.length) out.push(h("details", { class: "extra" }, h("summary", {}, STRINGS.fixed(fixed.length)),
     fixed.map((f) => h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
       h("div", { class: "fbody" }, `${f.group} · ${f.title}: ${f.message}`)))));
-  return h("div", { class: "check-block", id: `check-${row.id}` },
-    h("div", { class: "title" }, h("span", { class: `dot st-${row.status}` }), `${row.title}`, h("span", { class: `badge st-${row.status}` }, STRINGS.status[row.status] || row.status)),
-    h("div", { class: "summary" }, row.summary), mapBox(row), extra, fs.map(findingEl));
+  return out;
+}
+
+function checkBlock(row) {
+  const box = mapBox(row), more = extras(row), list = findingList(row.findings);
+  const head = h("summary", {}, h("span", { class: `dot st-${row.status}` }),
+    h("div", { class: "chead" }, h("div", { class: "title" }, h("span", {}, row.title), badge(row.status),
+      h("span", { class: "nfind muted small" }, STRINGS.nFindings(row.findings.length))),
+    h("div", { class: "summary muted small" }, row.summary)));
+  const block = h("details", { class: "check-block", id: `check-${row.id}`, "data-status": row.status }, head,
+    h("div", { class: "cbody" }, box && box.el, more, list,
+      box || more.length || list ? null : h("div", { class: "muted small" }, STRINGS.noFindings)));
+  if (box) mapBoxes.set(block, box);
+  head.addEventListener("click", () => {          // mouse or keyboard; runs before the block toggles
+    if (block.open) return;
+    history.replaceState(null, "", `#${block.id}`);
+    if (box) setMap(box, row.overlays[0].id);
+  });
+  block.addEventListener("toggle", () => { if (!block.open && box && shown === box) setMap(box, ""); });
+  return block;
+}
+
+function groupBlock(group, rows) {
+  const n = (s) => rows.filter((r) => r.status === s).length;
+  return h("details", { class: "group-block", open: true },
+    h("summary", {}, h("span", { class: "gname" }, STRINGS.group[group]), FILTERS.filter(n).map((s) => badge(s, countText(n(s), s)))),
+    rows.map(checkBlock));
+}
+
+function notRunRow(row) {
+  return h("div", { class: "nr-row", id: `check-${row.id}` },
+    h("div", { class: "title" }, h("span", { class: `dot st-${row.status}` }), h("span", {}, `${STRINGS.group[row.group] || row.group} · ${row.title}`), badge(row.status)),
+    h("div", { class: "reason muted small" }, row.summary), findingList(row.findings));
 }
 
 // ---- sections ----
-main.append(h("h2", {}, STRINGS.summary), h("table", { class: "sum-table" },
-  h("tr", {}, h("th"), h("th", {}, STRINGS.cols.check), h("th", {}, STRINGS.cols.result)),
-  results.checks.map((r) => h("tr", {}, h("td", { class: "dotc" }, h("span", { class: `dot st-${r.status}` })),
-    h("td", {}, h("a", { href: `#check-${r.id}`, style: "color: inherit" }, `${r.group} · ${r.title}`)), h("td", { class: "muted" }, r.summary)))));
-for (const group of Object.keys(STRINGS.group)) {
-  const rows = results.checks.filter((r) => r.group === group);
-  if (rows.length) main.append(h("h2", {}, STRINGS.group[group]), ...rows.map(checkBlock));
+const ordered = Object.keys(STRINGS.group).flatMap((g) => results.checks.filter((r) => r.group === g));
+const ran = ordered.filter((r) => FILTERS.includes(r.status)), left = ordered.filter((r) => !FILTERS.includes(r.status));
+main.append(h("h2", {}, STRINGS.ran(ran.length)),
+  ...[...new Set(ran.map((r) => r.group))].map((g) => groupBlock(g, ran.filter((r) => r.group === g))));
+if (left.length) main.append(h("details", { id: "r-notrun", class: "section" }, h("summary", {}, STRINGS.notRun(left.length)), left.map(notRunRow)));
+main.append(h("details", { id: "r-inputs", class: "section" }, h("summary", {}, STRINGS.inputs, h("span", { class: "muted small" }, STRINGS.nValues(inputs.length))),
+  h("p", { class: "muted" }, STRINGS.inputsNote),
+  [...new Set(inputs.map((r) => r.group))].map((group) => {
+    const rows = inputs.filter((r) => r.group === group);
+    return h("details", { class: "input-group" }, h("summary", {}, group, h("span", { class: "muted small" }, STRINGS.nValues(rows.length))),
+      h("table", { class: "inputs" }, h("tr", {}, ["name", "value", "source", "why"].map((c) => h("th", {}, STRINGS.cols[c]))),
+        rows.map((r) => h("tr", {}, h("td", {}, r.name), h("td", {}, r.value === null || r.value === undefined ? "-" : String(num(r.value))),
+          h("td", {}, tag(r.source)), h("td", { class: "why" }, r.why)))));
+  })));
+
+// ---- expand, filter, deep links, print ----
+function openAll(open) {
+  for (const d of main.querySelectorAll("details")) d.open = open;
 }
-main.append(h("h2", {}, STRINGS.inputs), h("p", { class: "muted" }, STRINGS.inputsNote));
-for (const group of [...new Set(inputs.map((r) => r.group))]) {
-  main.append(h("h3", {}, group), h("table", { class: "inputs" },
-    h("tr", {}, ["name", "value", "source", "why"].map((c) => h("th", {}, STRINGS.cols[c]))),
-    inputs.filter((r) => r.group === group).map((r) => h("tr", {}, h("td", {}, r.name),
-      h("td", {}, r.value === null || r.value === undefined ? "-" : String(num(r.value))), h("td", {}, tag(r.source)), h("td", { class: "why" }, r.why)))));
+
+function setFilter(status, on) {
+  if (on) hidden.delete(status); else hidden.add(status);
+  const b = document.querySelector(`[data-filter="${status}"]`);
+  b.setAttribute("aria-pressed", String(on));
+  for (const c of main.querySelectorAll(".check-block")) c.classList.toggle("filtered", hidden.has(c.dataset.status));
+  for (const g of main.querySelectorAll(".group-block")) g.classList.toggle("filtered", !g.querySelector(".check-block:not(.filtered)"));
+  if (!on && shown && shown.el.closest(".filtered")) setMap(shown, "");
 }
+
+function openHash() {
+  const id = location.hash.slice(1);
+  const target = id.startsWith("check-") && document.getElementById(id);
+  if (!target) return;
+  if (hidden.has(target.dataset.status)) setFilter(target.dataset.status, true);
+  for (let d = target.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  target.scrollIntoView({ block: "start" });
+}
+
+let beforePrint = null;                           // open state of every block while printing
+window.addEventListener("beforeprint", () => {
+  if (beforePrint) return;
+  beforePrint = [...main.querySelectorAll("details")].map((d) => [d, d.open]);
+  openAll(true);
+});
+window.addEventListener("afterprint", () => {
+  for (const [d, open] of beforePrint || []) d.open = open;
+  beforePrint = null;
+});
+window.addEventListener("hashchange", openHash);
+if (location.hash) history.scrollRestoration = "manual";
+openHash();

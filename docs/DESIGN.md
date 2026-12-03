@@ -106,7 +106,7 @@ docs/DESIGN.md            this file
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
-| GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json`); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
+| GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
 request handlers directly (handlers read cached data). Without a loaded project every project
@@ -438,9 +438,22 @@ one selector per case and layer.
 inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
 its own function scope, then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
 requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.
-Header (project, run time, Cuprum git short hash, counts by status and inputs by provenance), summary table with status rings, then
-one section per group with every check's findings (click: zoom and mark on the board), the map selector with its colour bar,
-simulation output and the "Fixed since last run" block, and the "Inputs" appendix listing every value with its source and why.
-The board is the same `Viewer` class as in the app, so it zooms and pans. `@media print`: white background, the board hidden, and
-each map as a static picture drawn by `report_static.py` (PIL: outline, the layer's copper, pads, overlay) embedded as a PNG.
+Everything below the header is collapsible (`<details>`):
+
+- Header: project, run time, Cuprum git short hash, counts by status and inputs by provenance. The fail, warn, pass and info
+  counts are filter toggles (all on at first; a group with nothing left is hidden). A toolbar has "Expand all" and "Collapse all".
+- "Checks that ran": one block per group (open; its line counts the checks by status), one block per check (closed; status
+  ring, title, status, number of findings and summary). Opened: the map selector with its colour bar, simulation output, the
+  "Fixed since last run" block and the findings (errors first; past 20, a "Show all" button; click: zoom and mark on the board).
+  Opening a check by click or keyboard shows its first map and puts `#check-<id>` in the address; closing it clears the map.
+  Only one map is shown at a time.
+- "Not run" (closed, left out when empty): the `notrun` and `skipped` checks, each with its reason.
+- "Inputs" (closed): one block per input group, listing every value with its source and why.
+
+A `#check-<id>` address (on load or when it changes) opens that check, turns its filter back on and scrolls to it. The board
+is the same `Viewer` class as in the app, so it zooms and pans. Printing opens every block (`beforeprint`/`afterprint`, plus
+CSS for the closed ones), shows every finding whatever the filters, uses a white background, hides the board and shows each
+map as a static picture drawn by `report_static.py` (PIL: outline, the layer's copper, pads, overlay) embedded as a PNG.
+`GET /api/report` also rebuilds the cached file when it is older than `report.py`, `report_static.py` or any of the web
+files inlined in it, so an old run gets the current layout.
 The Run tab has "Open report" (new tab on `/api/report`) and "Save report" (`/api/report?download=1`).

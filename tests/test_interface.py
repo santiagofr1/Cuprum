@@ -137,6 +137,7 @@ def test_layer_panel(page, app):
     (app[1] / "cuprum-results" / "report.html").write_text(report.build("Potencia", stored_results(), board_to_json(st.project, st.board),
                                                                       merged(st.project, st.facts, st.netlist, st.inferred), commit="test"))
     rep.goto((app[1] / "cuprum-results" / "report.html").as_uri())
+    rep.locator(".check-block > summary").click()
     rep.select_option(".map-select", index=1)
     mouse_click(rep, layer_box(rep, "B.Cu"))
     assert rep.locator("[data-overlay='results']").evaluate("n => n.style.display") == "none"

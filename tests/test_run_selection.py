@@ -413,6 +413,11 @@ def test_run_tab_selection(page, app):
     page.screenshot(path=str(SHOTS / "cuprum_run_selection.png"))
     page.goto(base + "/api/report")
     page.wait_for_selector("#report .check-block")
-    assert page.locator("#check-thermal\\.map .badge.st-notrun").inner_text() == "not run"
+    page.locator("#r-notrun > summary").click()
+    assert page.locator("#r-notrun #check-thermal\\.map .badge.st-notrun").inner_text() == "not run"
     assert f"{len(off)} not run" in page.inner_text("#r-head")
+    page.set_viewport_size({"width": 1500, "height": 950})
+    page.locator("#r-notrun").evaluate("n => n.scrollIntoView({ block: 'end' })")
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(SHOTS / "cuprum_report_notrun.png"))
     assert not page.errors, page.errors

@@ -147,13 +147,13 @@ class BoardStore:
         return check_plan(st.project, st.run_input())
 
     def report_html(self):
-        """The report of the last run: the file written by the run, or built now when the file is missing."""
+        """The report of the last run: the file written by the run, or built now when it is missing or stale."""
         from . import report
         with self.lock:
             st = self.state
             folder = results_dir(st.project)
             path = folder / report.REPORT_NAME
-            if not path.exists() or path.stat().st_mtime < (folder / "latest.json").stat().st_mtime:
+            if report.stale(path, folder / "latest.json"):
                 results = json.loads(st.results)
                 path = report.write(st.project, results, json.loads(st.json_bytes),
                                     merged(st.project, st.facts, st.netlist, st.inferred))

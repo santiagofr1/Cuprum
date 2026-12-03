@@ -105,16 +105,25 @@ def test_report_page(page, app, browser_ctx):
     rep.reload()
     rep.wait_for_selector("#report .check-block", timeout=60000)
     assert rep.url == f"{base}/api/report"
-    assert rep.locator(".check-block").count() >= 20 and rep.locator("#r-board svg").count() == 1
-    assert rep.locator("table.inputs").count() >= 4 and "provenance" not in rep.inner_text("#r-head") or True
+    assert rep.locator(".check-block, .nr-row").count() >= 20 and rep.locator("#r-board svg").count() == 1
+    assert rep.locator("table.inputs").count() >= 4 and rep.locator(".check-block[open]").count() == 0
+    rep.wait_for_timeout(300)
+    rep.screenshot(path=str(SHOTS / "cuprum_report_opened.png"))
     assert rep.locator("#r-head .tag").count() >= 2                    # inputs by source
     # click-to-zoom and the map selector of the report
+    rep.locator("#check-emc\\.returnpath > summary").click()
     rep.locator("#check-emc\\.returnpath .finding").first.click()
     assert rep.locator("#r-board circle.mark").count() == 1
+    rep.locator("#check-emc\\.returnpath > summary").click()
+    rep.locator("#check-switching\\.hotloop > summary").click()
+    assert rep.locator("#r-board [data-overlay='results'] polyline").count() == 1
+    rep.select_option("#check-switching\\.hotloop .map-select", index=0)
+    assert rep.locator("#r-board [data-overlay='results']").count() == 0
     rep.select_option("#check-switching\\.hotloop .map-select", index=1)
     assert rep.locator("#r-board [data-overlay='results'] polyline").count() == 1
-    rep.locator("#check-switching\\.hotloop").scroll_into_view_if_needed()
-    rep.screenshot(path=str(SHOTS / "cuprum_f6_report.png"))
+    rep.locator("#check-switching\\.hotloop").evaluate("n => n.scrollIntoView({ block: 'center' })")
+    rep.wait_for_timeout(300)
+    rep.screenshot(path=str(SHOTS / "cuprum_report_map.png"))
     rep.screenshot(path=str(SHOTS / "cuprum_f6_report_full.png"), full_page=True)
     rep.emulate_media(media="print")
     assert not rep.locator("#r-board").is_visible() and rep.locator("figure.static").first.is_visible()

@@ -60,7 +60,8 @@ changing the file.
 5. **Read** the maps (current density, potential, temperature, hot loop) and the findings; click
    a finding to jump to it on the board.
 6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
-   every finding and an appendix of all the inputs; "Save report" downloads it. It is also
+   the checks that ran as collapsible blocks with their findings, the ones that did not run with
+   the reason, and an appendix of all the inputs; "Save report" downloads it. It is also
    written to `cuprum-results/report.html` after every run (see Results for folders with several projects).
 
 ## What the checks do

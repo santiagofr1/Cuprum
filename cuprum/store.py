@@ -9,16 +9,17 @@ from shapely.geometry import Point
 
 from .board import board_facts, load_board
 from .board_json import board_to_json
-from .config import Ctx, inferred_json, merged, results_dir, save_toml, toml_path, validate
+from .checks import selection
+from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, validate
 from .geometry import net_copper
 from .infer import infer
 from .project import find_project
-from .runner import RunInput, RunState, check_plan, latest
+from .runner import NOTHING_SELECTED, RunInput, RunState, check_plan, latest
 from .schematic import _stamp, load_netlist
 
 
 class Busy(Exception):
-    """A run is in progress: the project cannot be switched."""
+    """A run is in progress: the project cannot be switched, nor its check selection changed."""
 
 
 @dataclass
@@ -71,6 +72,7 @@ class BoardStore:
         self._initial = project
         self.state = None
         self.lock = threading.RLock()
+        self.toml_lock = threading.Lock()   # writes of the toml and the start of a run; never held while a run works
         self.run = None
 
     # State fields under their old names
@@ -82,9 +84,9 @@ class BoardStore:
     json_bytes = property(lambda s: s.state.json_bytes)
     gzip_bytes = property(lambda s: s.state.gzip_bytes)
 
-    def _check_idle(self):
+    def _check_idle(self, what="opening another project"):
         if self.run and not self.run.finished:
-            raise Busy("A run is in progress; wait for it to finish before opening another project")
+            raise Busy(f"A run is in progress; wait for it to finish before {what}")
 
     def load(self):
         if self._initial is not None:
@@ -126,12 +128,17 @@ class BoardStore:
 
     # ---- runs ----
     def start_run(self):
-        """Start a run in a worker thread; None when one is already active."""
-        if self.run and not self.run.finished:
-            return None
-        self.run = RunState(self)
-        self.run.start()
-        return self.run
+        """Start a run of the stored selection in a worker thread; None when one is already active. Raises ValueError
+        when nothing is selected."""
+        with self.toml_lock:
+            if self.run and not self.run.finished:
+                return None
+            selected = selection(load_declared(self.state.project).checks)
+            if not selected:
+                raise ValueError(NOTHING_SELECTED)
+            self.run = RunState(self, selected)
+            self.run.start()
+            return self.run
 
     def plan_json(self):
         """The check plan from cached state: never waits for a run and never touches pcbnew."""
@@ -178,5 +185,21 @@ class BoardStore:
             declared, errors = validate(raw, ctx)
             if errors:
                 return None, errors
-            save_toml(toml_path(st.project), declared, st.project.name)
+            with self.toml_lock:
+                declared.checks = load_declared(st.project).checks      # the form does not send [run]
+                save_toml(toml_path(st.project), declared, st.project.name)
             return self._config(st), []
+
+    def put_selection(self, ids):
+        """Save which checks to run (validated ids; None = all), keeping every other declared value. Returns the stored
+        list, None when it selects everything. Needs no board, so it never waits; raises Busy during a run."""
+        with self.toml_lock:
+            self._check_idle("changing the selection")
+            project = self.state.project
+            every = selection(None)
+            checks = None if ids is None or set(every) <= set(ids) else selection(ids)
+            declared = load_declared(project)
+            if checks != declared.checks:
+                declared.checks = checks
+                save_toml(toml_path(project), declared, project.name)
+            return checks

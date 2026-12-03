@@ -6,6 +6,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import picker
+from .checks import all_checks
+from .config_validate import validate_selection
 from .project import ProjectError
 from .store import Busy, BoardStore, State  # noqa: F401  (BoardStore is re-exported)
 
@@ -175,6 +177,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.store.state is None:
                 return self._error(409, "No project loaded")
+            if path == "/api/run-selection":
+                return self._put_selection(body)
             if path != "/api/config":
                 return self._error(404, "not found")
             try:
@@ -189,6 +193,19 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self._error(500, str(e))
 
+    def _put_selection(self, body):
+        try:
+            raw = json.loads(body or b"{}")
+        except ValueError:
+            return self._error(400, "Invalid JSON")
+        ids, error = validate_selection(raw, {c.id for c in all_checks()})
+        if error:
+            return self._error(400, error)
+        try:
+            self._json(200, {"checks": self.store.put_selection(ids)})
+        except Busy as e:
+            self._error(409, str(e))
+
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
@@ -202,7 +219,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.store.reload_if_changed()
                 self._board()
             elif path == "/api/run":
-                run = self.store.start_run()
+                try:
+                    run = self.store.start_run()
+                except ValueError as e:
+                    return self._error(400, str(e))
                 if run is None:
                     self._error(409, "a run is already active")
                 else:

@@ -37,7 +37,7 @@ cuprum.sh                 launcher: creates .venv (python3 -m venv --system-site
 requirements.txt          numpy scipy shapely pillow
 cuprum/
   __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
-                          --no-browser, --run (needs a project)
+                          --no-browser, --run (needs a project) with --only / --skip
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
   store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
                           netlist, inferred, cached board JSON, last results) replaced as a whole when a
@@ -101,10 +101,11 @@ docs/DESIGN.md            this file
 | GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}` |
 | GET | `/api/infer` | inference results only |
-| POST | `/api/run` | start a run, returns `{id}`; 409 while one is active |
+| PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks}` as stored (null when everything is selected); 400 for unknown ids or a non-list, 409 while a run is active; never waits for the board lock |
+| POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; 400 when nothing is selected; 409 while one is active |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
-| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback}]` (the Run tab lists `missing`) |
+| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json`); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
@@ -214,7 +215,15 @@ t_max_c = 125
 
 [parts.Q1]
 soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
+
+[run]                     # optional: the checks to run; absent = all
+checks = ["integrity.drc", "current.density"]
 ```
+
+**Check selection.** `[run] checks` is not part of the form: it is written by `PUT /api/run-selection` (the boxes of the
+Run tab), Save keeps it as it is, and the command line only reads it. The section is not written when everything is
+selected. History is never listed (it always runs); ids that no check has are ignored. A stored list does not include
+checks added to Cuprum later.
 
 **Scenarios.** All cases of one scenario happen at the same time: their copper losses add up in one thermal
 solve and the currents of a part are the sum of its injections over the scenario's cases (`part_power`,
@@ -311,8 +320,12 @@ live in a `STRINGS` object per file.
    part with declared values); clicking a row zooms to the footprint and outlines it. T °C is the board
    temperature under the part in the latest results (dimmed; hottest scenario in the tooltip). Transistors have
    an SOA button that opens a points editor (V, A rows, add/remove) stored as `soa` in the toml.
-5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, one
-   row per check (CSS spinner while running), counts by status, findings grouped by check and sorted
+5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, the
+   buttons All / None with "N of M checks, about X s" (the sum of the last times of the selected checks, "(some
+   unknown)" when some never ran), one row per check of the plan with its box (all ticked by default; one box per
+   group, indeterminate when partial; History's is fixed) and its last time "~3.2 s" (CSS spinner while running,
+   boxes disabled). Every change is saved at once; when that fails the box goes back and the error is shown. Run is
+   disabled with nothing selected. counts by status, findings grouped by check and sorted
    error, warning, info (click: `viewer.zoomTo(x, y, 6)` + mark + select its net; each shows its provenance
    tags), a maps selector (check · case · layer) with colour bar and opacity slider, and the latest stored
    result loaded on startup. The copper table of the Environment tab is editable (`copper_um`).
@@ -326,7 +339,14 @@ Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(r
 Check modules register their checks with `register(Check(id, group, title, needs, run, run_without=None))`
 (`checks/__init__.py`; `checks/context.py` has the `Context`; the user interface and all result text are English); `run(ctx)` returns
 `Result(status, summary, findings, overlays, data)`. `status` is `pass | warn | fail | info |
-skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs), `provenance`.
+skipped | notrun`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs), `provenance`.
+
+**Selection.** `runner.run_all(..., selected=ids)` (None = the stored selection) does not execute the other checks: each
+gets a row with status `notrun` ("Not selected", no findings or overlays). History always runs; a run with nothing else
+selected is refused. A check gives the same result whether or not the others run: whatever checks share is computed on
+first use and cached on the context (copper geometry, DC solutions, thermal solves, and the DRC report, which
+Courtyard overlap runs itself when the DRC check is left out). The info findings about unsolvable current cases go to
+the first Current check that runs. (`kicad-cli` itself may list DRC and ERC findings differently from run to run.)
 
 | Group | Check | Method | Pass rule |
 |---|---|---|---|
@@ -356,11 +376,11 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 | EMC | kicad-happy | when `~/.claude/plugins/cache/kicad-happy/kicad-happy/<newest>/skills` exists: `analyze_schematic.py`, `analyze_pcb.py --full`, `analyze_emc.py --stage layout` (like the old `verificar.sh`) on a temporary copy of the project, cwd = a work folder inside a temp dir (the analysers write `analysis/` next to it), timeout 120 s. Each finding becomes a warning (error/warning) or info, tag `kicad-happy (heuristic)`; at most 60 are listed. Skipped with the reason when not installed | warn if any warning, else info |
 | Assembly | Fiducials | footprints matching `^FID` or `Fiducial` per side that has SMD parts | warn < 2 on a populated side (matters only for machine assembly, said in the message) |
 | Assembly | Test points | every power and ground net needs a test point (`TP*`, `TestPoint*`), a through-hole pad or a connector pin | warn per net without |
-| Assembly | Courtyard overlap | F.CrtYd/B.CrtYd polygons of the same side, intersection > 0.01 mm²; pairs already in this run's DRC result (`courtyards_overlap`, matched by refs or by position within 1 mm) are skipped | error per pair |
+| Assembly | Courtyard overlap | F.CrtYd/B.CrtYd polygons of the same side, intersection > 0.01 mm²; pairs already in the DRC report (`courtyards_overlap`, matched by refs or by position within 1 mm; computed here when the DRC check is not selected) are skipped | error per pair |
 | Assembly | Polarity marks | diodes, LEDs, ICs, electrolytic and tantalum capacitors whose footprint has no graphic on a silkscreen layer | warn per part |
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
-| History | Changes | compares with the newest earlier `cuprum-results/<timestamp>.json`: per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (identity = check id + message with numbers replaced by `#` + position rounded to 1 mm). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+| History | Changes | compares each check that ran with the newest earlier `cuprum-results/<timestamp>.json` in which that same check ran (status not `notrun`), walking back over the files; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (identity = check id + message with numbers replaced by `#` + position rounded to 1 mm). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
 
 ## Solvers
 
@@ -403,7 +423,10 @@ Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {
 (`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
 and have no colour bar; the viewer mounts the string with `setOverlay`.
 `runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check and writes the report after saving the results.
-`--run` prints `[PASS|WARN|FAIL|INFO|SKIP] Group · Title — summary` per check and exits 1 on any FAIL.
+`--run` prints `[PASS|WARN|FAIL|INFO|SKIP|NRUN] Group · Title — summary` per check and exits 1 on any FAIL of a check that ran.
+It runs the stored selection; `--only a,b` replaces it and `--skip a,b` removes from it (or from `--only`), where each token
+is a group name (any case) or a check id. An unknown token (the error lists the valid ones), nothing left to run, or
+either option without `--run` exits 1. The command line never writes the toml.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`) followed by the rules `cuprum/fab_rules.py` builds for the board, written over the project's own `.kicad_dru` in a temporary copy of the project.
 The results tab lists findings by severity; clicking one calls `viewer.zoomTo` and shows its
 marker. Maps (current density, potential, temperature) are overlay images with a colour bar,

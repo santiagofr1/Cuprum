@@ -101,6 +101,19 @@ def validate(raw, ctx: Ctx):
     return declared_from_dict(raw), []
 
 
+def validate_selection(raw, known):
+    """Body of PUT /api/run-selection, {"checks": [ids] | null}. Returns (ids or None, error message or None)."""
+    if not isinstance(raw, dict) or "checks" not in raw:
+        return None, 'The body must be {"checks": [ids] or null}'
+    ids = raw["checks"]
+    if ids is None:
+        return None, None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        return None, "checks must be a list of check ids or null"
+    unknown = [i for i in ids if i not in known]
+    return (None, "Unknown check ids: " + ", ".join(unknown)) if unknown else (ids, None)
+
+
 def _case(i, c, ctx, errs, seen):
     p = f"currents[{i}]"
     err = lambda path, msg: errs.append({"path": path, "message": msg})

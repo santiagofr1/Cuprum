@@ -9,7 +9,7 @@ from typing import Callable, List, Optional
 
 from ..values import fmt as _fmt
 
-STATUSES = ("pass", "warn", "fail", "info", "skipped")
+STATUSES = ("pass", "warn", "fail", "info", "skipped", "notrun")
 SEVERITIES = ("error", "warning", "info")
 GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "History"]
 
@@ -41,6 +41,11 @@ class Check:
     run: Callable
     run_without: Optional[Callable] = None
 
+    @property
+    def selectable(self):
+        """Can the user leave it out of a run? History always runs."""
+        return self.group != "History"
+
 
 _REGISTRY: List[Check] = []
 
@@ -57,6 +62,12 @@ def all_checks() -> List[Check]:
                    switching, thermal, voltage)  # importing registers their checks
     order = {g: i for i, g in enumerate(GROUPS)}
     return sorted(_REGISTRY, key=lambda c: order.get(c.group, 99))
+
+
+def selection(stored, checks=None) -> List[str]:
+    """Ids of the selectable checks that `stored` picks (None = all of them); unknown ids are ignored."""
+    ids = [c.id for c in (all_checks() if checks is None else checks) if c.selectable]
+    return ids if stored is None else [i for i in ids if i in stored]
 
 
 def worst_status(findings, ok="pass"):

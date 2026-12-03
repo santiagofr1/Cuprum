@@ -9,6 +9,7 @@ const STRINGS = {
   newTag: "new",
   fixed: (n) => `Fixed since last run (${n})`,
   noMap: "No map",
+  status: { notrun: "not run" },
   group: { Integrity: "Integrity", Current: "Current", Voltage: "Voltage", Thermal: "Thermal", Parts: "Parts", Switching: "Switching",
     EMC: "EMC", Assembly: "Assembly", Circuit: "Circuit", History: "History" },
   cols: { check: "Check", result: "Result", name: "Name", value: "Value", source: "Source", why: "Why" },
@@ -67,7 +68,7 @@ const bySource = {};
 for (const r of inputs) bySource[r.source] = (bySource[r.source] || 0) + 1;
 document.getElementById("r-head").append(h("h1", {}, meta.project),
   h("div", { class: "meta" }, `Run ${results.started.replace("T", " ")} · report ${meta.generated} · Cuprum ${meta.commit} · ${results.elapsed_s} s`),
-  h("div", { class: "counts-line" }, ["pass", "warn", "fail", "info", "skipped"].map((s) => h("span", { class: `badge st-${s}` }, `${counts[s] || 0} ${s}`))),
+  h("div", { class: "counts-line" }, ["pass", "warn", "fail", "info", "skipped", "notrun"].map((s) => h("span", { class: `badge st-${s}` }, `${counts[s] || 0} ${STRINGS.status[s] || s}`))),
   h("div", { class: "counts-line" }, h("span", { class: "muted" }, STRINGS.sources), Object.entries(bySource).map(([s, n]) => h("span", {}, tag(s), ` ${n}`))));
 
 // ---- maps ----
@@ -137,7 +138,7 @@ function checkBlock(row) {
     fixed.map((f) => h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
       h("div", { class: "fbody" }, `${f.group} · ${f.title}: ${f.message}`)))));
   return h("div", { class: "check-block", id: `check-${row.id}` },
-    h("div", { class: "title" }, h("span", { class: `dot st-${row.status}` }), `${row.title}`, h("span", { class: `badge st-${row.status}` }, row.status)),
+    h("div", { class: "title" }, h("span", { class: `dot st-${row.status}` }), `${row.title}`, h("span", { class: `badge st-${row.status}` }, STRINGS.status[row.status] || row.status)),
     h("div", { class: "summary" }, row.summary), mapBox(row), extra, fs.map(findingEl));
 }
 

@@ -1,4 +1,4 @@
-"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run]."""
+"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST]]."""
 import argparse
 import sys
 import webbrowser
@@ -6,13 +6,43 @@ import webbrowser
 from .project import ProjectError, find_project
 
 
-def run_headless(project):
-    """Load, run every check, print one line per check and write the results. Exit 1 on any FAIL."""
+def select_checks(project, only=None, skip=None):
+    """Ids to run: --only (or the selection stored in the toml) minus --skip. Both are lists of comma separated group
+    names (any case) or check ids. Raises ValueError on an unknown token or when nothing is left."""
+    from .checks import all_checks, selection
+    from .config import load_declared
+    checks = [c for c in all_checks() if c.selectable]
+
+    def ids(values):
+        out = set()
+        for token in (t.strip() for v in values or [] for t in v.split(",")):
+            if not token:
+                continue
+            match = [c.id for c in checks if token == c.id or token.lower() == c.group.lower()]
+            if not match:
+                raise ValueError(f"unknown check or group '{token}'.\nGroups: {', '.join(dict.fromkeys(c.group for c in checks))}\n"
+                                 f"Checks: {', '.join(c.id for c in checks)}")
+            out.update(match)
+        return out
+    chosen = ids(only) if only is not None else set(selection(load_declared(project).checks))
+    chosen -= ids(skip)
+    if not chosen:
+        raise ValueError("no checks selected")
+    return [c.id for c in checks if c.id in chosen]
+
+
+def run_headless(project, only=None, skip=None):
+    """Load, run the selected checks, print one line per check and write the results. Exit 1 on any FAIL."""
     from .board import board_facts, load_board
     from .config import results_dir
     from .infer import infer
     from .runner import RunInput, format_line, run_all
     from .schematic import load_netlist
+    try:
+        selected = select_checks(project, only, skip)
+    except ValueError as e:
+        print(f"Cuprum: {e}", file=sys.stderr)
+        return 1
     try:
         board = load_board(project.pcb)
     except Exception as e:
@@ -21,7 +51,7 @@ def run_headless(project):
     facts = board_facts(project, board)
     netlist = load_netlist(project)
     results = run_all(project, RunInput(board, facts, netlist, infer(project, facts, netlist)),
-                      lambda kind, data: None)
+                      lambda kind, data: None, selected=selected)
     for row in results["checks"]:
         print(format_line(row), flush=True)
     print(f"Results: {results_dir(project) / 'latest.json'}")
@@ -34,8 +64,14 @@ def main(argv=None):
     ap.add_argument("project", nargs="?", help="project folder, or a .kicad_pro / .kicad_pcb (omit to pick one in the browser)")
     ap.add_argument("--port", type=int, default=8765, help="port (if busy, the next 20 are tried)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
-    ap.add_argument("--run", action="store_true", help="headless: run every check and write the results")
+    ap.add_argument("--run", action="store_true", help="headless: run the selected checks and write the results")
+    ap.add_argument("--only", action="append", metavar="LIST", help="with --run: only these groups or check ids (comma separated)")
+    ap.add_argument("--skip", action="append", metavar="LIST", help="with --run: leave out these groups or check ids")
     args = ap.parse_args(argv)
+
+    if not args.run and (args.only is not None or args.skip is not None):
+        print("Cuprum: --only and --skip need --run", file=sys.stderr)
+        return 1
 
     if args.run and not args.project:
         print("Cuprum: --run needs a project (folder, .kicad_pro or .kicad_pcb)", file=sys.stderr)
@@ -48,7 +84,7 @@ def main(argv=None):
             print(f"Cuprum: {e}", file=sys.stderr)
             return 1
     if args.run:
-        return run_headless(project)
+        return run_headless(project, args.only, args.skip)
 
     from . import picker
     from .server import BoardStore, make_server

@@ -9,11 +9,14 @@ from datetime import datetime
 import numpy as np
 
 from .board_json import board_to_json
-from .checks import GROUPS, Finding, Result, all_checks
+from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
+from .checks.history import last_ran
 from .config import load_declared, merged, results_dir
 
-STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP"}
+STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP", "notrun": "NRUN"}
+NOT_SELECTED = "Not selected"
+NOTHING_SELECTED = "No checks selected"
 
 
 @dataclass
@@ -46,15 +49,20 @@ def make_context(project, inp, progress=None, cancel=None):
 
 
 def check_plan(project, inp):
-    """[{id, group, title, needs, missing: [{need, message, tab}]}] for the Run tab."""
+    """[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]
+    for the Run tab."""
     declared = load_declared(project)
     nets = merged(project, inp.facts, inp.netlist, inp.inferred, declared)["nets"]
+    checks = all_checks()
+    chosen = selection(declared.checks, checks)
+    times = last_ran(project, [c.id for c in checks if c.selectable])
     out = []
-    for c in all_checks():
+    for c in checks:
         miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]}
                 for n in c.needs if not has_need(n, declared, nets, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
-                    "has_fallback": c.run_without is not None})
+                    "has_fallback": c.run_without is not None, "selectable": c.selectable,
+                    "selected": not c.selectable or c.id in chosen, "last_elapsed_s": times[c.id][2] if c.id in times else None})
     return out
 
 
@@ -69,14 +77,19 @@ def _run_one(check, ctx):
     return check.run(ctx)
 
 
-def run_all(project, config: RunInput, on_event=None, cancel=None):
-    """Run every check; on_event(kind, data) gets 'progress', 'check' and 'done'. Returns the results dict."""
+def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None):
+    """Run the checks of `selected` (ids; None = the selection stored in the project's toml, all by default), the others
+    get a 'notrun' row. on_event(kind, data) gets 'progress', 'check' and 'done'. Returns the results dict.
+    Raises ValueError when nothing is selected."""
     emit = on_event or (lambda kind, data: None)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     t0 = time.time()
     current = {"id": None}
     ctx = make_context(project, config, lambda msg: emit("progress", {"check": current["id"], "message": msg}), cancel)
     checks = all_checks()
+    chosen = selection(ctx.declared.checks if selected is None else selected, checks)
+    if not chosen and any(c.selectable for c in checks):
+        raise ValueError(NOTHING_SELECTED)
     emit("progress", {"phase": "start", "id": stamp,
                       "checks": [{"id": c.id, "group": c.group, "title": c.title} for c in checks]})
     out = []
@@ -84,24 +97,27 @@ def run_all(project, config: RunInput, on_event=None, cancel=None):
     ctx.cases()
     ctx.cache["rows"], ctx.cache["run_id"] = out, stamp      # the history check reads them
     for c in checks:
-        current["id"] = c.id
-        emit("progress", {"check": c.id, "state": "running", "message": c.title})
         t = time.time()
-        try:
-            res = _run_one(c, ctx)
-            if c.group == "Current" and not noted:
-                noted = True
-                for name, why in ctx.skipped:
-                    res.findings.append(Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", "declared")]))
-        except Cancelled:
-            emit("done", {"id": stamp, "cancelled": True})
-            return None
-        except Exception as e:  # a failing check must not stop the run
-            res = Result("fail", f"internal error: {e}",
-                         [Finding("error", f"internal error: {e}", {}, [], {"traceback": traceback.format_exc()})],
-                         [], {"traceback": traceback.format_exc()})
+        if c.selectable and c.id not in chosen:
+            res = Result("notrun", NOT_SELECTED)
+        else:
+            current["id"] = c.id
+            emit("progress", {"check": c.id, "state": "running", "message": c.title})
+            try:
+                res = _run_one(c, ctx)
+                if c.group == "Current" and not noted:
+                    noted = True
+                    for name, why in ctx.skipped:
+                        res.findings.append(Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", "declared")]))
+            except Cancelled:
+                emit("done", {"id": stamp, "cancelled": True})
+                return None
+            except Exception as e:  # a failing check must not stop the run
+                res = Result("fail", f"internal error: {e}",
+                             [Finding("error", f"internal error: {e}", {}, [], {"traceback": traceback.format_exc()})],
+                             [], {"traceback": traceback.format_exc()})
         row = {"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "status": res.status,
-               "summary": res.summary, "elapsed_s": round(time.time() - t, 2),
+               "summary": res.summary, "elapsed_s": 0.0 if res.status == "notrun" else round(time.time() - t, 2),
                "findings": [asdict(f) for f in res.findings], "overlays": res.overlays, "data": res.data}
         out.append(row)
         emit("check", {k: row[k] for k in ("id", "group", "title", "status", "summary", "elapsed_s")} |
@@ -145,7 +161,8 @@ def format_line(row):
 class RunState:
     """One run in a worker thread; events are kept so late SSE subscribers can replay them."""
 
-    def __init__(self, store):
+    def __init__(self, store, selected=None):
+        self.selected = selected
         self.id = datetime.now().strftime("%Y%m%d-%H%M%S")
         self.store = store
         self.events = []
@@ -175,7 +192,7 @@ class RunState:
                     if kind == "done":  # results are on disk by now; cache them before announcing
                         st.results = latest(st.project)
                     self.emit(kind, data)
-                run_all(st.project, st.run_input(), emit, self.cancel)
+                run_all(st.project, st.run_input(), emit, self.cancel, self.selected)
         except Exception as e:
             self.emit("done", {"id": self.id, "error": str(e)})
         finally:

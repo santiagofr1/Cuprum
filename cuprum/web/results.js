@@ -21,17 +21,26 @@ const STRINGS = {
   saveReport: "Save report",
   newTag: "new",
   fixed: (n) => `Fixed since last run (${n})`,
-  counts: { pass: "pass", warn: "warn", fail: "fail", info: "info", skipped: "skipped" },
+  counts: { pass: "pass", warn: "warn", fail: "fail", info: "info", skipped: "skipped", notrun: "not run" },
   error: "Could not run",
+  selectAll: "All",
+  selectNone: "None",
+  picked: (n, m) => `${n} of ${m} checks`,
+  about: (t, partial) => `, about ${t} s${partial ? " (some unknown)" : ""}`,
+  timeUnknown: ", time unknown",
+  estimate: (t) => `~${t} s`,
+  took: (t) => `${t} s`,
+  always: "Always runs",
+  saveError: "Could not save the selection",
   loc: (f) => [f.layer, f.net].filter(Boolean).join(" · "),
 };
-const STATUS = ["fail", "warn", "pass", "info", "skipped"];
+const STATUS = ["fail", "warn", "pass", "info", "skipped", "notrun"];
 const SEV_ORDER = { error: 0, warning: 1, info: 2 };
 const SEV_MARK = { error: "fail", warning: "warn", info: "info" };
 
 // state survives tab switches
 const S = { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", overlay: "", opacity: 0.8,
-  open: new Set() };
+  open: new Set(), pending: [], saving: Promise.resolve() };    // pending: selection changes not yet confirmed by the server
 
 export class Results {
   constructor({ viewer, form, goTab }) {
@@ -44,7 +53,7 @@ export class Results {
   // forget the previous project's results
   reset() {
     Object.assign(S, { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", overlay: "",
-      open: new Set() });
+      open: new Set(), pending: [] });
     this.viewer.clearOverlay("results");
   }
 
@@ -87,15 +96,78 @@ export class Results {
 
   // ---- run ----
   _runBar() {
-    this.btn = h("button", { type: "button", id: "run-btn", class: "primary", disabled: S.running, onclick: () => this.start() },
+    const nothing = this._selectable().length > 0 && !this._selected().size;
+    this.btn = h("button", { type: "button", id: "run-btn", class: "primary", disabled: S.running || nothing, onclick: () => this.start() },
       S.running ? STRINGS.running : STRINGS.run);
     this.msg = h("span", { class: "muted", id: "run-msg" }, S.message);
     const stamp = S.results ? STRINGS.latest(S.results.started.replace("T", " ")) : STRINGS.none;
     const report = S.results && !S.running ? h("span", { class: "btns" },
       h("button", { type: "button", id: "report-open", onclick: () => window.open("/api/report", "_blank") }, STRINGS.openReport),
       h("button", { type: "button", id: "report-save", onclick: () => this.saveReport() }, STRINGS.saveReport)) : null;
-    return h("div", { class: "run-bar" }, this.btn, this.msg, report, h("div", { class: "muted small" }, S.running ? "" : stamp),
-      S.results && !S.running ? this._counts() : null);
+    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, this.msg, report, this._selectBar(),
+      h("div", { class: "muted small" }, S.running ? "" : stamp), S.results && !S.running ? this._counts() : null);
+  }
+
+  // ---- selection ----
+  _selectable() {
+    return (S.plan || []).filter((c) => c.selectable);
+  }
+
+  // ids ticked now: the saved selection plus the changes still on their way to the server
+  _selected(changes = S.pending) {
+    const on = new Set(this._selectable().filter((c) => c.selected).map((c) => c.id));
+    for (const p of changes) for (const id of p.ids) { if (p.on) on.add(id); else on.delete(id); }
+    return on;
+  }
+
+  _selectBar() {
+    const all = this._selectable();
+    if (!all.length) return null;
+    const on = this._selected();
+    const picked = all.filter((c) => on.has(c.id));
+    const known = picked.filter((c) => typeof c.last_elapsed_s === "number");
+    const total = known.reduce((sum, c) => sum + c.last_elapsed_s, 0);
+    const time = !picked.length ? "" : !known.length ? STRINGS.timeUnknown :
+      STRINGS.about(total < 10 ? total.toFixed(1) : Math.round(total), known.length < picked.length);
+    const button = (id, label, value) => h("button", { type: "button", id, disabled: S.running,
+      onclick: () => this.choose(all.map((c) => c.id), value) }, label);
+    return h("div", { class: "sel-bar" }, button("run-all-boxes", STRINGS.selectAll, true), button("run-no-boxes", STRINGS.selectNone, false),
+      h("span", { class: "muted small", id: "run-estimate" }, STRINGS.picked(picked.length, all.length) + time));
+  }
+
+  _box(key, ids, on, label) {
+    const n = ids.filter((id) => on.has(id)).length;
+    const box = h("input", { type: "checkbox", "data-box": key, "aria-label": label, checked: n === ids.length, disabled: S.running,
+      onchange: (e) => this.choose(ids, e.target.checked) });
+    box.indeterminate = n > 0 && n < ids.length;
+    return box;
+  }
+
+  // tick or untick checks; each change is saved at once, one request after the other
+  choose(ids, on) {
+    const change = { ids, on };
+    S.pending.push(change);
+    S.message = "";
+    this._refresh();
+    S.saving = S.saving.then(() => this._saveSelection(change));
+  }
+
+  async _saveSelection(change) {
+    if (!S.pending.includes(change)) return;          // another project was opened meanwhile
+    const on = this._selected([change]);
+    let error = "";
+    try {
+      const r = await fetch("/api/run-selection", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checks: [...on] }) });
+      if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    } catch (e) {
+      error = `${STRINGS.saveError}: ${e.message}`;
+    }
+    if (!S.pending.includes(change)) return;
+    S.pending.splice(S.pending.indexOf(change), 1);
+    if (error) S.message = error;                     // the boxes go back to what is saved
+    else for (const c of this._selectable()) c.selected = on.has(c.id);
+    this._refresh();
   }
 
   _counts() {
@@ -111,6 +183,11 @@ export class Results {
   }
 
   async start() {
+    if (S.pending.length) {                           // the run uses the stored selection: let the saves land first
+      this.btn.disabled = true;
+      await S.saving;
+      if (S.running || S.message) return this._refresh();
+    }
     S.running = true;
     S.rows = new Map();
     S.order = [];
@@ -160,25 +237,36 @@ export class Results {
 
   _refresh() {
     if (!this.body || !this.body.querySelector("#check-rows")) return;
+    const focus = document.activeElement && document.activeElement.dataset.box;
+    this.body.querySelector("#run-bar").replaceWith(this._runBar());
     this.body.querySelector("#check-rows").replaceChildren(...this._rows());
-    const m = this.body.querySelector("#run-msg");
-    if (m) m.textContent = S.message;
+    if (focus) this.body.querySelector(`[data-box="${focus}"]`)?.focus();
   }
 
+  // one row per check of the plan (so unticked ones stay in the list), with the status of the run or of the latest results
   _rows() {
-    let list;
-    if (S.running || !S.results) list = S.order.map((id) => S.rows.get(id));
-    else list = S.results.checks;
-    if (!list.length && S.plan) list = S.plan.map((c) => ({ ...c, status: "queued", summary: "" }));
+    const state = S.running ? S.rows : new Map(((S.results && S.results.checks) || []).map((c) => [c.id, c]));
+    const list = S.plan || (S.running ? S.order.map((id) => S.rows.get(id)) : (S.results && S.results.checks) || []);
+    const on = this._selected();
     const out = [];
     let group = null;
     for (const c of list) {
-      if (c.group !== group) { group = c.group; out.push(h("h3", {}, group)); }
-      const ring = c.status === "running" ? h("span", { class: "spin" }) : h("span", { class: `dot st-${c.status}` });
-      out.push(h("div", { class: "check-row", "data-check": c.id, "data-status": c.status }, ring,
+      if (c.group !== group) {
+        group = c.group;
+        const ids = this._selectable().filter((x) => x.group === group).map((x) => x.id);
+        out.push(h("h3", {}, ids.length ? h("label", { class: "group-box" }, this._box(`group:${group}`, ids, on, group), group) : group));
+      }
+      const row = state.get(c.id) || {};
+      const status = row.status || "queued";
+      const ring = status === "running" ? h("span", { class: "spin" }) : h("span", { class: `dot st-${status}` });
+      const box = c.selectable ? this._box(c.id, [c.id], on, c.title) :
+        c.selectable === false ? h("input", { type: "checkbox", checked: true, disabled: true, title: STRINGS.always, "aria-label": c.title }) : null;
+      const time = S.running && row.elapsed_s !== undefined && status !== "notrun" ? STRINGS.took(row.elapsed_s) :
+        typeof c.last_elapsed_s === "number" ? STRINGS.estimate(c.last_elapsed_s.toFixed(1)) : null;
+      out.push(h("div", { class: "check-row", "data-check": c.id, "data-status": status }, box, ring,
         h("div", { class: "check-main" }, h("div", { class: "check-title" }, c.title),
-          h("div", { class: "check-sum muted small" }, c.summary || "")),
-        c.elapsed_s !== undefined ? h("span", { class: "muted small" }, `${c.elapsed_s}s`) : null));
+          h("div", { class: "check-sum muted small" }, row.summary || "")),
+        time ? h("span", { class: "muted small check-time" }, time) : null));
     }
     return out;
   }

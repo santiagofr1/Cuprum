@@ -34,13 +34,17 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ```
 ./cuprum.sh                       # opens the browser on a project picker
 ./cuprum.sh <project folder>      # or a .kicad_pro / .kicad_pcb: opens that project directly
-./cuprum.sh <project> --run       # headless: run every check, write the report, exit code 1 on errors
+./cuprum.sh <project> --run       # headless: run the selected checks, write the report, exit code 1 on errors
+./cuprum.sh <project> --run --only current,thermal    # only these groups or check ids
+./cuprum.sh <project> --run --skip emc,integrity.erc  # all selected checks but these
 ```
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
 `http://127.0.0.1:8765` (`--port`, `--no-browser`). The picker searches for projects, lists
 the recent ones and browses folders. `--run` prints one line per check
-(`[PASS|WARN|FAIL|INFO|SKIP]`) and exits with 1 when any check fails, so it works in CI.
+(`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`) and exits with 1 when any check that ran fails, so it works in CI. It runs the checks
+selected in `cuprum.toml` (all by default); `--only` replaces that selection and `--skip` removes from it, without
+changing the file.
 
 ## Workflow
 
@@ -50,7 +54,9 @@ the recent ones and browses folders. `--run` prints one line per check
    default (grey) or missing (red). Hover for the reason.
 3. **Declare currents** in the Currents tab: create a case, press "Pick pads" and click the pads
    where current enters and leaves the net.
-4. **Run** in the Run tab. Checks that lack data say what is missing and still report what they can.
+4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
+   last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
+   missing and still report what they can.
 5. **Read** the maps (current density, potential, temperature, hot loop) and the findings; click
    a finding to jump to it on the board.
 6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
@@ -70,7 +76,7 @@ the recent ones and browses folders. `--run` prints one line per check
 | EMC | gaps in the ground under fast tracks, distance from IC power pins to decoupling capacitors, kicad-happy screening |
 | Assembly | fiducials, test points, courtyard overlaps, polarity marks on the silkscreen |
 | Circuit | SPICE operating point of the schematic, your own simulations |
-| History | what is new, fixed or unchanged since the previous run |
+| History | what is new, fixed or unchanged since the previous run of each check (always runs) |
 
 Limits: these are estimates from the geometry and the data you give. Thermal and EMC numbers
 guide the layout; measure the prototype before trusting them. The EMC and kicad-happy checks are
@@ -100,6 +106,9 @@ injections = [ { pad = "J1.2", amps = 14.5 }, { pad = "Q1.2", amps = -7.25 }, { 
 
 [parts.R5]
 power_w = 1.05
+
+[run]                        # written by the boxes of the Run tab when not every check is selected
+checks = ["integrity.drc", "current.density", "thermal.map"]
 ```
 
 ## Symbol fields

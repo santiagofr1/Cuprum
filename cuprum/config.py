@@ -59,6 +59,7 @@ class Declared:
     nets: Dict[str, NetSettings] = field(default_factory=dict)
     currents: List[CurrentCase] = field(default_factory=list)
     parts: Dict[str, PartSettings] = field(default_factory=dict)
+    checks: Optional[List[str]] = None   # [run] checks: ids of the checks to run (None = all); not part of the form
 
     def to_dict(self):
         def clean(o):
@@ -107,7 +108,9 @@ def declared_from_dict(d: dict) -> Declared:
                        fault_amps=c.get("fault_amps", 0), scenario=c.get("scenario") or "main")
            for c in d.get("currents", [])]
     parts = {r: PartSettings(**{k: v for k, v in s.items() if k in PART_FIELDS + ["soa"]}) for r, s in d.get("parts", {}).items()}
-    return Declared(env, nets, cur, parts)
+    run = d.get("run")
+    checks = run.get("checks") if isinstance(run, dict) else None
+    return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None)
 
 
 def load_toml(path) -> Declared:
@@ -168,6 +171,8 @@ def toml_text(declared: Declared, project_name="") -> str:
         out.append(f"[parts.{_key(ref)}]")
         out += [f"{k} = {_v(d['parts'][ref][k])}" for k in PART_FIELDS + ["soa"] if k in d["parts"][ref]]
         out.append("")
+    if declared.checks is not None:
+        out += ["[run]", f"checks = {_v(declared.checks)}", ""]
     return "\n".join(out).rstrip("\n") + "\n"
 
 

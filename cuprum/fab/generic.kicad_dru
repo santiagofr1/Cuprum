@@ -2,7 +2,9 @@
 # Cuprum fab rules: generic conservative rules for any fab
 # Source: Cuprum default (conservative values accepted by almost every low-cost fab; not tied to a single manufacturer)
 # Rule names start with "fab:" so Cuprum can pick these violations out of the DRC report.
-# Track/space 0.15 mm, drill 0.3 mm, annular ring 0.15 mm, hole to copper 0.3 mm, hole to hole 0.5 mm, edge 0.3 mm, text 1.0 mm.
+# Reviewed 2026-12-03. Track/space 0.15 mm (1 oz), 0.20 mm (2 oz), 0.30 mm (3 oz or more), drill 0.3 mm, annular ring 0.15 mm,
+# hole to copper 0.3 mm, hole to hole 0.5 mm, edge 0.3 mm, text 1.0 mm.
+# The annular ring rules (vias, PTH pads) and the per-layer track/space rules are appended by cuprum/fab_rules.py.
 (rule "fab: min track width"
   (constraint track_width (min 0.15mm)))
 (rule "fab: min copper spacing"
@@ -11,8 +13,6 @@
   (constraint hole_size (min 0.3mm)))
 (rule "fab: min via diameter"
   (constraint via_diameter (min 0.6mm)))
-(rule "fab: min annular ring"
-  (constraint annular_width (min 0.15mm)))
 (rule "fab: hole to hole"
   (constraint hole_to_hole (min 0.5mm)))
 (rule "fab: via hole to hole"

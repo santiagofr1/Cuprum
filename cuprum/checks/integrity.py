@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .. import fab_rules
 from . import Check, Finding, Result, register
 
 FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
@@ -114,15 +115,27 @@ def _erc(ctx):
                   f"{errors} errors, {warnings} warnings" + (f" ({by_type})" if by_type else ""), findings, [], {})
 
 
+def _fab_limits(ctx, fab):
+    """(limits of fab_rules, provenance of the copper weight used per layer)."""
+    stack = ctx.stack
+    names = {ctx.board.GetStandardLayerName(i): n for i, n in zip(stack.ids, stack.names)}  # rules need F.Cu, not a renamed layer
+    entries = {std: ctx.stackup_entry(n) for std, n in names.items()}
+    lim = fab_rules.limits(fab, {std: e["value"] for std, e in entries.items()}, len(names))
+    prov = [ctx.prov(f"copper {names[std]} {v['copper_um']:g} um ({v['oz']:g} oz): track {v['track_mm']:g} mm, "
+                     f"spacing {v['space_mm']:g} mm", entries[std]["source"]) for std, v in lim["layers"].items()]
+    return lim, prov
+
+
 def _fab(ctx):
     fab = ctx.env("fab")
-    rules = FAB_DIR / f"{fab}.kicad_dru"
+    lim, copper_prov = _fab_limits(ctx, fab)
+    rules = (FAB_DIR / f"{fab}.kicad_dru").read_text() + fab_rules.rules_text(lim)
     ctx.progress(f"DRC against the {fab} fab rules")
     with tempfile.TemporaryDirectory() as tmp:
         folder = _copy(ctx.project, tmp)
-        shutil.copy(rules, folder / f"{ctx.project.pcb.stem}.kicad_dru")  # replaces the project rules for this run only
+        (folder / f"{ctx.project.pcb.stem}.kicad_dru").write_text(rules)   # replaces the project rules for this run only
         report = _drc_json(ctx, folder, False, Path(tmp) / "fab.json")
-    prov = [ctx.env_prov("fab", "fab rule set"), ctx.prov(f"cuprum/fab/{fab}.kicad_dru", "default")]
+    prov = [ctx.env_prov("fab", "fab rule set"), ctx.prov(f"cuprum/fab/{fab}.kicad_dru + cuprum/fab_rules.py", "default")] + copper_prov
     findings, counts = [], collections.Counter()
     for _, v in _items(report):
         if "rule 'fab:" not in v.get("description", "") or v.get("severity") not in SEV:
@@ -130,10 +143,10 @@ def _fab(ctx):
         findings.append(_finding(v, prov))
         counts[v["type"]] += 1
     if not findings:
-        return Result("pass", f"meets the {fab} fab rules", [], [], {"fab": fab})
+        return Result("pass", f"meets the {fab} fab rules", [], [], {"fab": fab, "limits": lim})
     summary = f"{len(findings)} violations of the {fab} rules (" + ", ".join(f"{t} x{n}" for t, n in counts.most_common(6)) + ")"
     return Result("fail" if any(f.severity == "error" for f in findings) else "warn", summary, findings, [],
-                  {"fab": fab, "counts": dict(counts)})
+                  {"fab": fab, "counts": dict(counts), "limits": lim})
 
 
 register(

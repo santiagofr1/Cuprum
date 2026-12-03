@@ -56,6 +56,7 @@ cuprum/
                           config_validate.py: validation of declared values before saving
   server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
   runner.py               runs the checks in a worker thread, emits progress events
+  fab_rules.py            fab limits by via / PTH pad and by the copper weight of each layer, as .kicad_dru rules
   checks/                 one module per check group, registered in checks/__init__.py; thermal.py (3 checks) with
                           thermal_data.py (part powers and the cached per-scenario solve), parts.py (resistors,
                           capacitors), parts_semi.py (semiconductors, SOA), switching.py, emc.py (return path,
@@ -330,7 +331,7 @@ skipped`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs),
 |---|---|---|---|
 | Integrity | DRC + schematic parity | `kicad-cli pcb drc --schematic-parity --severity-all --refill-zones --format json` | no errors |
 | Integrity | ERC | `kicad-cli sch erc --format json` | no errors |
-| Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, annular ring, drill, hole-to-copper, silk to pad) | no errors |
+| Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole-to-copper, silk text) plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding); findings give x, y and the nearest pad of the case net ("near J1.2 at (x, y)"); I_local = Js × local width (EDT based) vs the IPC-2221 current (k 0.048 outer, 0.024 inner) for `copper_rise_c`; cells within 1 mm of an injection pad are skipped (radial spreading) | max ratio ≤ 1 (warn > 0.8) |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
@@ -402,7 +403,7 @@ Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {
 and have no colour bar; the viewer mounts the string with `setOverlay`.
 `runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check and writes the report after saving the results.
 `--run` prints `[PASS|WARN|FAIL|INFO|SKIP] Group · Title — summary` per check and exits 1 on any FAIL.
-Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`), copied over the project's own `.kicad_dru` in a temporary copy of the project.
+Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`) followed by the rules `cuprum/fab_rules.py` builds for the board, written over the project's own `.kicad_dru` in a temporary copy of the project.
 The results tab lists findings by severity; clicking one calls `viewer.zoomTo` and shows its
 marker. Maps (current density, potential, temperature) are overlay images with a colour bar,
 one selector per case and layer.

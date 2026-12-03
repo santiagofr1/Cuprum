@@ -194,9 +194,9 @@ def test_current_case_and_save(page, app):
         click_pad(page, pad)
     rows = page.locator("table.inj tr")
     assert rows.count() == 3
+    assert rows.locator("button.dir").all_inner_texts() == ["in", "out", "out"]
     rows.nth(0).locator("input").fill("14.5")
     for k in (1, 2):
-        rows.nth(k).locator("button.dir").click()
         rows.nth(k).locator("input").fill("7.25")
     assert page.locator(".sum.ok").count() == 1 and page.inner_text(".sum").startswith("Sum: 0")
     assert page.locator("#viewer circle.mark").count() == 3

@@ -23,6 +23,8 @@ const STRINGS = {
   out: "out",
   amps: "A",
   sum: "Sum",
+  zeroSum: "enter the amps of each point",
+  noPoints: "add points with Pick pads",
   padHint: "Click a pad of net %NET% (Esc to finish).",
   freeHint: "Click on copper of net %NET% (Esc to finish).",
   wrongNet: (pad, net, want) => `Pad ${pad} is on net "${net}", not "${want}". Ignored.`,
@@ -35,15 +37,15 @@ const STRINGS = {
   fuse: (ref) => `fuse ${ref}`,
 };
 
-const dirOf = new WeakMap(); // injection -> -1 | 1 (kept apart so zero amps still remember the direction)
-const dir = (inj) => dirOf.get(inj) ?? (inj.amps < 0 ? -1 : 1);
-
 export function renderCurrents(form, body) {
-  const st = form.cur || (form.cur = { selected: null, mode: null, msg: "", creating: false });
+  const st = form.cur || (form.cur = { selected: null, mode: null, msg: "", creating: false, dirs: new Map() });
   const cases = () => form.draft.currents || (form.draft.currents = []);
   const current = () => cases()[st.selected];
   const sumOf = (c) => c.injections.reduce((a, i) => a + i.amps, 0);
-  const sumOk = (c) => Math.abs(sumOf(c)) < 1e-6;
+  const sumState = (c) => (c.injections.every((i) => !i.amps) ? "warn" : Math.abs(sumOf(c)) < 1e-6 ? "ok" : "bad");
+  // direction of a point (1 in, -1 out): the sign of its amps; zero has none, so it is remembered here (across saves)
+  const dirKey = (c, inj) => `${c.name}|${inj.pad || `${inj.x},${inj.y},${inj.layer}`}`;
+  const dir = (c, inj) => (inj.amps ? Math.sign(inj.amps) : st.dirs.get(dirKey(c, inj)) ?? 1);
   const fmt = (v) => String(Math.round(v * 1e6) / 1e6);
 
   const stop = () => { st.mode = null; form.viewer.setPicker(null); };
@@ -56,7 +58,7 @@ export function renderCurrents(form, body) {
     if (!c) return;
     c.injections.forEach((inj, j) => {
       const p = inj.pad ? form.padById(inj.pad) : inj;
-      if (p) v.mark(`inj-${j}`, p.x, p.y, dir(inj) > 0 ? "in" : "out", 2);
+      if (p) v.mark(`inj-${j}`, p.x, p.y, dir(c, inj) > 0 ? "in" : "out", 2);
     });
   }
 
@@ -69,6 +71,12 @@ export function renderCurrents(form, body) {
     draw();
   }
 
+  // the first point of a case is an entry, the following ones exits
+  function addPoint(c, inj) {
+    st.dirs.set(dirKey(c, inj), c.injections.length ? -1 : 1);
+    c.injections.push(inj);
+  }
+
   function pick(info) {
     const c = current();
     if (!c) return;
@@ -77,10 +85,10 @@ export function renderCurrents(form, body) {
       if (info.kind !== "pad") st.msg = STRINGS.notPad;
       else if (info.netName !== c.net) st.msg = STRINGS.wrongNet(info.pad, info.netName, c.net);
       else if (c.injections.some((i) => i.pad === info.pad)) st.msg = STRINGS.dup(info.pad);
-      else c.injections.push({ pad: info.pad, amps: 0 });
+      else addPoint(c, { pad: info.pad, amps: 0 });
     } else if (st.mode === "free") {
       if (info.kind === "none" || info.netName !== c.net) st.msg = STRINGS.wrongCopper(info.netName, c.net);
-      else c.injections.push({ x: info.x, y: info.y, layer: info.layer, amps: 0 });
+      else addPoint(c, { x: info.x, y: info.y, layer: info.layer, amps: 0 });
     }
     form.touch();
     draw(true);
@@ -193,8 +201,10 @@ export function renderCurrents(form, body) {
   function detail(i, c) {
     const sum = h("span", { class: "sum" });
     const refreshSum = () => {
-      sum.textContent = `${STRINGS.sum}: ${fmt(sumOf(c))} ${STRINGS.amps}`;
-      sum.className = "sum " + (sumOk(c) ? "ok" : "bad");
+      const state = sumState(c);
+      const hint = state !== "warn" ? "" : ` · ${c.injections.length ? STRINGS.zeroSum : STRINGS.noPoints}`;
+      sum.textContent = `${STRINGS.sum}: ${fmt(sumOf(c))} ${STRINGS.amps}${hint}`;
+      sum.className = `sum ${state}`;
       sum.dataset.path = P.cur(i, ".injections");
       sum.dataset.value = String(sumOf(c));
     };
@@ -202,16 +212,21 @@ export function renderCurrents(form, body) {
     const rows = c.injections.map((inj, j) => {
       const label = inj.pad ? inj.pad : `(${inj.x}; ${inj.y}) ${inj.layer}`;
       const amps = h("input", { type: "number", class: "num", min: 0, step: "any", value: String(Math.abs(inj.amps)) });
-      const btn = h("button", { type: "button", class: "dir " + (dir(inj) > 0 ? "in" : "out"), "data-dir": "" },
-        dir(inj) > 0 ? STRINGS.in : STRINGS.out);
-      const apply = () => { inj.amps = dir(inj) * (Number(amps.value) || 0); update(); };
-      amps.addEventListener("input", apply);
-      btn.addEventListener("click", () => {
-        dirOf.set(inj, -dir(inj));
-        btn.textContent = dir(inj) > 0 ? STRINGS.in : STRINGS.out;
-        btn.className = "dir " + (dir(inj) > 0 ? "in" : "out");
-        apply();
-      });
+      const btn = h("button", { type: "button", "data-dir": "" });
+      const showDir = () => {
+        const d = dir(c, inj) > 0 ? "in" : "out";
+        btn.textContent = STRINGS[d];
+        btn.className = `dir ${d}`;
+      };
+      const apply = (d) => {
+        st.dirs.set(dirKey(c, inj), d);
+        inj.amps = d * Math.abs(Number(amps.value) || 0);
+        showDir();
+        update();
+      };
+      amps.addEventListener("input", () => apply(dir(c, inj)));
+      btn.addEventListener("click", () => apply(-dir(c, inj)));
+      showDir();
       const where = inj.pad ? form.padById(inj.pad) : inj;
       return h("tr", { "data-path": P.inj(i, j) },
         h("td", { class: "name pickable", "data-pad": inj.pad || "", onclick: () => where && form.viewer.zoomTo(where.x, where.y, 14) }, label),
@@ -259,7 +274,7 @@ export function renderCurrents(form, body) {
     const node = listBox && listBox.children[i];
     if (!node || !c) return;
     node.className = "case-item" + (i === st.selected ? " sel" : "") +
-      (!c.injections.length ? " empty" : sumOk(c) ? " ok" : " bad");
+      ` ${c.injections.length ? sumState(c) : "empty"}`;
   }
 
   function scenarioTag(i) {

@@ -290,14 +290,16 @@ live in a `STRINGS` object per file.
    provenance).
 2. **Nets**: table name / kind (select) / V max, a filter box and the checkbox "power and
    analog only" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
-3. **Currents**: list of cases, each with a ring that is green when its sum is 0 and red when not.
+3. **Currents**: list of cases, each with a ring that is green when its sum is 0, red when not and amber
+   while every current is 0.
    "New case" asks a name and a net (searchable list: click or Enter chooses,
    double click also creates the case). "Pick pads" toggles pick mode: clicking
-   a pad of that net adds an injection row (pad id, amps, in/out toggle for the sign); a pad of
+   a pad of that net adds an injection row (pad id, amps, in/out toggle for the sign; the first is in,
+   the rest out); a pad of
    another net shows a message and is ignored. "Free point" stores the clicked board point
    (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the
    injections are drawn on the board (green in, orange out) and the running sum is shown (red when
-   ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode. Under the case header is the scenario
+   ≠ 0, amber while every current is 0). Fault current field (default from the fuse). Esc leaves pick mode. Under the case header is the scenario
    (text field plus a chip per existing scenario) and a one-line hint; the list shows the scenario as a chip.
 4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax / T °C of the heat candidates (plus any
    part with declared values); clicking a row zooms to the footprint and outlines it. T °C is the board

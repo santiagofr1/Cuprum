@@ -136,6 +136,7 @@ button.dir.out { border-color: #f0883e; color: #f0883e; }
 .case-item .dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px #6e7681; }
 .case-item.ok .dot { box-shadow: 0 0 0 2px #3fb950; }
 .case-item.bad .dot { box-shadow: 0 0 0 2px #f85149; background: #f85149; }
+.case-item.warn .dot { box-shadow: 0 0 0 2px #d29922; background: #d29922; }
 .case-detail { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .case-head { display: flex; align-items: center; gap: 6px; }
 .msg { min-height: 18px; font-size: 12px; color: var(--accent); margin: 4px 0; }
@@ -144,6 +145,7 @@ button.dir.out { border-color: #f0883e; color: #f0883e; }
 .sum { font-weight: 600; padding: 3px 10px; border-radius: 12px; border: 2px solid; }
 .sum.ok { color: #3fb950; border-color: #3fb950; }
 .sum.bad { color: #f85149; border-color: #f85149; }
+.sum.warn { color: #d29922; border-color: #d29922; }
 table.inj td.pickable { cursor: pointer; }
 #side { position: relative; }
 #form-footer { flex: none; border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px; }

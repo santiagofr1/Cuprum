@@ -358,3 +358,55 @@ def test_scenario_typed_saved_and_reloaded(page, app):
     tab(page, "Currents")
     mouse_click(page, case)
     assert field.input_value() == "night run" and case.locator(".scen").inner_text() == "night run"
+
+
+# ---------------------------------------------------------------- a case with every current at zero (#4)
+@need_boards
+def test_zero_sum_and_default_directions(page, app):
+    tab(page, "Currents")
+    page.click("#case-new")
+    mouse_click(page, page.locator("#case-name"))
+    page.keyboard.type("Zero")
+    mouse_click(page, page.locator("#tab-body input[type=search]"))
+    page.keyboard.type("v_load")
+    page.keyboard.press("Enter")
+    page.click("#case-create")
+    total, case = page.locator(".sum"), page.locator(".case-item", has_text="Zero")
+    assert total.inner_text() == "Sum: 0 A · add points with Pick pads" and total.get_attribute("class") == "sum warn"
+    assert "empty" in case.get_attribute("class")
+    page.click("#pick-pads")
+    for pad in ("J1.2", "Q1.2", "Q2.2"):
+        click_pad(page, pad)
+    rows = page.locator("table.inj tr")
+    directions = lambda: rows.locator("button.dir").all_inner_texts()
+    assert directions() == ["in", "out", "out"]
+    assert total.inner_text() == "Sum: 0 A · enter the amps of each point" and total.get_attribute("class") == "sum warn"
+    assert "warn" in case.get_attribute("class")
+    assert case.locator(".dot").evaluate("n => getComputedStyle(n).backgroundColor") == "rgb(210, 153, 34)"
+    js(page, "window.cuprum.viewer.fit()")
+    page.screenshot(path=str(SHOTS / "d_all_zero.png"))
+    page.click("#pick-pads")
+    rows.nth(2).locator("button.dir").click()                       # chosen by hand while still at zero
+    tab(page, "Nets")
+    tab(page, "Currents")
+    assert directions() == ["in", "out", "in"]
+    mouse_click(page, rows.nth(0).locator("input"))
+    page.keyboard.press("Control+a")
+    page.keyboard.type("5")
+    assert total.get_attribute("class") == "sum bad" and "bad" in case.get_attribute("class")
+    mouse_click(page, rows.nth(1).locator("input"))
+    page.keyboard.press("Control+a")
+    page.keyboard.type("5")
+    assert total.inner_text() == "Sum: 0 A" and total.get_attribute("class") == "sum ok"
+    # clearing the amps keeps the direction, and it survives a save (a zero has no sign in the file)
+    page.keyboard.press("Backspace")
+    page.keyboard.type("5")
+    assert directions() == ["in", "out", "in"]
+    page.click("#save")
+    page.wait_for_selector("#form-status.ok")
+    assert directions() == ["in", "out", "in"]
+    page.reload()
+    ready(page)
+    tab(page, "Currents")
+    mouse_click(page, case)
+    assert directions()[:2] == ["in", "out"]                        # loaded amps give the direction

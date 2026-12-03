@@ -11,9 +11,8 @@ import numpy as np
 from .board_json import board_to_json
 from .checks import GROUPS, Finding, Result, all_checks
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
-from .config import TOML_NAME, load_toml, merged
+from .config import load_declared, merged, results_dir
 
-RESULTS_DIR = "cuprum-results"
 STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP"}
 
 
@@ -38,7 +37,7 @@ def _default(o):
 
 
 def make_context(project, inp, progress=None, cancel=None):
-    declared = load_toml(project.dir / TOML_NAME)
+    declared = load_declared(project)
     m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
     ctx = Context(project, inp.board, inp.facts, inp.netlist, inp.inferred, declared, m, progress)
     if cancel is not None:
@@ -48,7 +47,7 @@ def make_context(project, inp, progress=None, cancel=None):
 
 def check_plan(project, inp):
     """[{id, group, title, needs, missing: [{need, message, tab}]}] for the Run tab."""
-    declared = load_toml(project.dir / TOML_NAME)
+    declared = load_declared(project)
     nets = merged(project, inp.facts, inp.netlist, inp.inferred, declared)["nets"]
     out = []
     for c in all_checks():
@@ -117,7 +116,7 @@ def run_all(project, config: RunInput, on_event=None, cancel=None):
 
 
 def write_report(project, results, inp, config):
-    """cuprum-results/report.html next to the JSON; a report that fails to build never fails the run."""
+    """report.html next to the results JSON; a report that fails to build never fails the run."""
     from . import report
     try:
         board = json.loads(inp.board_json) if inp.board_json else board_to_json(project, inp.board)
@@ -127,15 +126,15 @@ def write_report(project, results, inp, config):
 
 
 def save(project, results):
-    folder = project.dir / RESULTS_DIR
-    folder.mkdir(exist_ok=True)
+    folder = results_dir(project)
+    folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps(results, default=_default, separators=(",", ":"))
     (folder / f"{results['id']}.json").write_text(text)
     (folder / "latest.json").write_text(text)
 
 
 def latest(project):
-    p = project.dir / RESULTS_DIR / "latest.json"
+    p = results_dir(project) / "latest.json"
     return p.read_bytes() if p.exists() else None
 
 

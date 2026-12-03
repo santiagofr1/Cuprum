@@ -1,4 +1,4 @@
-"""cuprum.toml: declared values only. merged() combines them with the inferred ones for the form."""
+"""cuprum.toml: declared values only, one file per project next to it (see toml_path). merged() combines them with the inferred ones for the form."""
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -10,6 +10,7 @@ from .infer_parts import part_power
 from .values import Value
 
 TOML_NAME = "cuprum.toml"
+RESULTS_DIR = "cuprum-results"
 KINDS = KIND_ORDER
 AIRFLOW = ["natural", "forced"]
 FABS = ["generic", "jlcpcb", "pcbway"]
@@ -66,6 +67,36 @@ class Declared:
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
                 "currents": [{k: v for k, v in vars(c).items() if k != "scenario" or v != "main"} for c in self.currents],
                 "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
+
+
+def _own_toml(project):
+    return project.dir / f"{project.name}.{TOML_NAME}"
+
+
+def _shared_folder(project):
+    """Does the folder hold more than one project (by .kicad_pro stems, or .kicad_pcb ones without any)?"""
+    stems = {p.stem for p in project.dir.glob("*.kicad_pro")} or {p.stem for p in project.dir.glob("*.kicad_pcb")}
+    return len(stems) > 1
+
+
+def toml_path(project):
+    """Where the declared values of a project are written: cuprum.toml, or <name>.cuprum.toml when the folder is shared
+    (and from then on, once that file exists)."""
+    own = _own_toml(project)
+    return own if own.exists() or _shared_folder(project) else project.dir / TOML_NAME
+
+
+def results_dir(project):
+    """Results folder of a project: cuprum-results/, or cuprum-results/<name>/ under the same rule as toml_path."""
+    base = project.dir / RESULTS_DIR
+    own = base / project.name
+    return own if own.is_dir() or _own_toml(project).exists() or _shared_folder(project) else base
+
+
+def load_declared(project):
+    """The declared values of a project. A shared folder without <name>.cuprum.toml yet reads cuprum.toml."""
+    path = toml_path(project)
+    return load_toml(path if path.exists() else project.dir / TOML_NAME)
 
 
 def declared_from_dict(d: dict) -> Declared:
@@ -163,7 +194,7 @@ def _worst_power(inf, ref, currents) -> Value:
 
 def merged(project, board, netlist, inf=None, declared=None) -> dict:
     inf = inf or infer(project, board, netlist)
-    declared = declared or load_toml(project.dir / TOML_NAME)
+    declared = declared or load_declared(project)
     env = {k: _pick(getattr(declared.environment, k), inf.environment[k]) for k in ENV_FIELDS}
     nets = []
     for n, ni in inf.nets.items():

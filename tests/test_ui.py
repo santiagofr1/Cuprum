@@ -231,6 +231,8 @@ def test_current_case_and_save(page, app):
     page.click("#save")
     page.wait_for_selector("#form-status.ok")
     assert page.locator("#dirty.clean").count() == 1
+    assert page.inner_text("#form-status") == f"Saved to {(app[1] / 'cuprum.toml').resolve()}"
+    assert page.eval_on_selector("#form-status", "e => e.scrollWidth <= e.clientWidth")        # long paths wrap
     data = tomllib.loads((app[1] / "cuprum.toml").read_text())
     case = data["currents"][0]
     assert case["name"] == "Full load" and case["net"] == "/V_Load"

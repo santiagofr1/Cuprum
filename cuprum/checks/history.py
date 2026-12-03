@@ -1,9 +1,10 @@
-"""History: compares this run with the newest earlier one in cuprum-results (runs last)."""
+"""History: compares this run with the newest earlier one in the results folder (runs last)."""
 import collections
 import json
 import re
 from datetime import datetime
 
+from ..config import results_dir
 from . import Check, Finding, Result, register
 
 PROBLEM = ("error", "warning")
@@ -19,7 +20,7 @@ def finding_key(check_id, f):
 
 
 def previous_results(project, run_id):
-    folder = project.dir / "cuprum-results"
+    folder = results_dir(project)
     stamps = sorted(p.stem for p in folder.glob("*.json") if p.stem != "latest" and p.stem < run_id) if folder.is_dir() else []
     for stamp in reversed(stamps):
         try:

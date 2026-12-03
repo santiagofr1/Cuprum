@@ -5,6 +5,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from .config import results_dir
 from .report_static import static_maps
 
 WEB = Path(__file__).parent / "web"
@@ -50,8 +51,8 @@ def build(project_name, results, board, config, commit=None):
 
 
 def write(project, results, board, config):
-    """Write cuprum-results/report.html and return its path."""
-    path = project.dir / "cuprum-results" / REPORT_NAME
-    path.parent.mkdir(exist_ok=True)
+    """Write report.html in the results folder and return its path."""
+    path = results_dir(project) / REPORT_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(build(project.name, results, board, config), encoding="utf-8")
     return path

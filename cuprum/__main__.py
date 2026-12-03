@@ -7,8 +7,9 @@ from .project import ProjectError, find_project
 
 
 def run_headless(project):
-    """Load, run every check, print one line per check and write cuprum-results/. Exit 1 on any FAIL."""
+    """Load, run every check, print one line per check and write the results. Exit 1 on any FAIL."""
     from .board import board_facts, load_board
+    from .config import results_dir
     from .infer import infer
     from .runner import RunInput, format_line, run_all
     from .schematic import load_netlist
@@ -23,8 +24,8 @@ def run_headless(project):
                       lambda kind, data: None)
     for row in results["checks"]:
         print(format_line(row), flush=True)
-    print(f"Results: {project.dir / 'cuprum-results' / 'latest.json'}")
-    print(f"Report: {project.dir / 'cuprum-results' / 'report.html'}")
+    print(f"Results: {results_dir(project) / 'latest.json'}")
+    print(f"Report: {results_dir(project) / 'report.html'}")
     return 1 if results["counts"]["fail"] else 0
 
 

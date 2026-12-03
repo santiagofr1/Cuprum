@@ -9,7 +9,7 @@ from shapely.geometry import Point
 
 from .board import board_facts, load_board
 from .board_json import board_to_json
-from .config import TOML_NAME, Ctx, inferred_json, merged, save_toml, validate
+from .config import Ctx, inferred_json, merged, results_dir, save_toml, toml_path, validate
 from .geometry import net_copper
 from .infer import infer
 from .project import find_project
@@ -144,8 +144,9 @@ class BoardStore:
         from . import report
         with self.lock:
             st = self.state
-            path = st.project.dir / "cuprum-results" / report.REPORT_NAME
-            if not path.exists() or path.stat().st_mtime < (st.project.dir / "cuprum-results" / "latest.json").stat().st_mtime:
+            folder = results_dir(st.project)
+            path = folder / report.REPORT_NAME
+            if not path.exists() or path.stat().st_mtime < (folder / "latest.json").stat().st_mtime:
                 results = json.loads(st.results)
                 path = report.write(st.project, results, json.loads(st.json_bytes),
                                     merged(st.project, st.facts, st.netlist, st.inferred))
@@ -155,8 +156,12 @@ class BoardStore:
     def config_json(self):
         self.reload_if_changed()
         with self.lock:
-            st = self.state
-            return merged(st.project, st.facts, st.netlist, st.inferred)
+            return self._config(self.state)
+
+    @staticmethod
+    def _config(st):
+        """merged() plus the path Save writes to (not part of the report, which may be shared)."""
+        return dict(merged(st.project, st.facts, st.netlist, st.inferred), toml_path=str(toml_path(st.project)))
 
     def infer_json(self):
         self.reload_if_changed()
@@ -173,5 +178,5 @@ class BoardStore:
             declared, errors = validate(raw, ctx)
             if errors:
                 return None, errors
-            save_toml(st.project.dir / TOML_NAME, declared, st.project.name)
-            return merged(st.project, st.facts, st.netlist, st.inferred), []
+            save_toml(toml_path(st.project), declared, st.project.name)
+            return self._config(st), []

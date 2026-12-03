@@ -13,7 +13,7 @@ const STRINGS = {
   dirty: "Unsaved changes",
   clean: "All saved",
   saving: "Saving…",
-  saved: "Saved to cuprum.toml",
+  saved: (path) => `Saved to ${path}`,
   loadError: "Could not read the settings",
   saveError: "Could not save",
   errors: (n) => `${n} ${n === 1 ? "error" : "errors"}`,
@@ -176,7 +176,7 @@ export class Form {
       } else {
         this.adopt(data);
         this.render(this.tab);
-        this.statusEl.textContent = STRINGS.saved;
+        this.statusEl.textContent = STRINGS.saved(data.toml_path);
         this.statusEl.className = "ok";
         return;
       }

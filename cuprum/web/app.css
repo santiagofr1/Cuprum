@@ -150,7 +150,7 @@ table.inj td.pickable { cursor: pointer; }
 #side { position: relative; }
 #form-footer { flex: none; border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px; }
 #form-footer .foot-row { display: flex; align-items: center; gap: 8px; }
-#form-status { font-size: 12px; max-height: 110px; overflow: auto; margin-bottom: 6px; }
+#form-status { font-size: 12px; max-height: 110px; overflow: auto; margin-bottom: 6px; overflow-wrap: anywhere; }
 #form-status.ok { color: #3fb950; }
 #form-status.err { color: #ff6b6b; }
 #form-status ul { margin: 4px 0 0; padding-left: 16px; }

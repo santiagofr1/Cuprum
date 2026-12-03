@@ -96,8 +96,8 @@ docs/DESIGN.md            this file
 | POST | `/api/open` | body `{path}` (folder, .kicad_pro or .kicad_pcb): loads it like the CLI (same English errors, 400), adds it to recent, returns `{project, board}`; 409 while a run is active |
 | GET | `/api/board` | board JSON (below), cached; recomputed when the .kicad_pcb mtime changes |
 | POST | `/api/reload` | reload project files, returns the new board JSON |
-| GET | `/api/config` | merged JSON for the form: every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
-| PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to `<project>/cuprum.toml`; returns the merged JSON or 400 `{errors: [{path, message}]}` |
+| GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
+| PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}` |
 | GET | `/api/infer` | inference results only |
 | POST | `/api/run` | start a run, returns `{id}`; 409 while one is active |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
@@ -167,7 +167,11 @@ shapely `simplify(0.005)`.
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 
 `cuprum.toml` stores **only declared values**. Everything else is recomputed by `infer.py` on every
-load, so the file never goes stale. The provenance of a value is therefore:
+load, so the file never goes stale. Each project has its own file (`config.toml_path` / `results_dir`): `cuprum.toml` and
+`cuprum-results/` when the folder holds one project (distinct `.kicad_pro` stems, or `.kicad_pcb` ones when there is no
+`.kicad_pro`); `<name>.cuprum.toml` and `cuprum-results/<name>/` when it holds several, and from then on once they exist.
+A project without its `<name>.cuprum.toml` yet reads `cuprum.toml` and always writes its own file. Elsewhere in this
+document `cuprum.toml` and `cuprum-results/` stand for these. The provenance of a value is therefore:
 
 | Source | Meaning |
 |---|---|
@@ -281,7 +285,7 @@ Right-hand panel. At the top a legend of the provenance rings; every editable fi
 `#f85149` dashed. Hovering shows the `why` in a small tooltip. Editing a field makes it `declared`
 and the form dirty. A sticky footer has "Save" (`PUT /api/config`), "Confirm all visible"
 (copies the visible inferred/field values into declared) and a dirty indicator; server errors are
-listed in the footer and shown next to the field. No emojis; state is colour and rings. All strings
+listed in the footer and shown next to the field; after Save the footer says "Saved to <path of the toml>". No emojis; state is colour and rings. All strings
 live in a `STRINGS` object per file.
 
 1. **Environment**: ambient, airflow (natural/forced), air speed (enabled only when forced), copper

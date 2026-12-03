@@ -55,7 +55,7 @@ the recent ones and browses folders. `--run` prints one line per check
    a finding to jump to it on the board.
 6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
    every finding and an appendix of all the inputs; "Save report" downloads it. It is also
-   written to `cuprum-results/report.html` after every run.
+   written to `cuprum-results/report.html` after every run (see Results for folders with several projects).
 
 ## What the checks do
 
@@ -79,6 +79,8 @@ heuristics. Nothing is checked that has no data, and a missing value is always s
 ## cuprum.toml
 
 Stored next to the `.kicad_pro`. It holds only what you declared; everything else is inferred again on every run.
+When a folder holds several projects, each one has its own `<name>.cuprum.toml` (until it is first saved, an existing
+`cuprum.toml` is read). After Save the form shows the full path of the file it wrote.
 
 ```toml
 [environment]
@@ -114,5 +116,6 @@ prints no line starting with `FAIL`, `FALLA` or `ERROR`; the last 40 lines of ou
 
 ## Results
 
-`cuprum-results/` next to the project holds one JSON per run, `latest.json` and `report.html`.
-It is safe to add to `.gitignore`. See `docs/DESIGN.md` for the full design.
+`cuprum-results/` next to the project holds one JSON per run, `latest.json` and `report.html`
+(`cuprum-results/<name>/` for each project of a folder that holds several). It is safe to add `cuprum-results/` to the
+project's `.gitignore`. See `docs/DESIGN.md` for the full design.

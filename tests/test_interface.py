@@ -196,3 +196,60 @@ def test_highlight_stays_under_parts(page):
     ref = page.locator("#viewer .refs .ref-text").first
     assert ref.evaluate("n => { const s = getComputedStyle(n); return [s.paintOrder, s.stroke, s.pointerEvents] }") == ["stroke", "rgb(17, 17, 17)", "none"]
     assert "scale(-1 1)" in ref.get_attribute("transform")
+
+
+# ---------------------------------------------------------------- deselecting (#1)
+@need_boards
+def test_click_away_and_escape_deselect(page):
+    v = "window.cuprum.viewer"
+    sel = f"{v}.selectedNet"
+    svg = page.locator("#viewer svg")
+
+    def at(x, y):
+        """Page position of the board point (x, y) mm."""
+        box = svg.bounding_box()
+        view = js(page, f"{v}.view")
+        return box["x"] + box["width"] / 2 + (x - view["cx"]) * view["s"], box["y"] + box["height"] / 2 + (y - view["cy"]) * view["s"]
+
+    click_pad(page, "J1.2")
+    assert js(page, sel) is not None
+    page.keyboard.press("Escape")                       # right after clicking a pad
+    assert js(page, sel) is None and page.locator("#viewer .hl path, #viewer .pad-hi, #viewer .via-hi").count() == 0
+    # a drag pans and keeps the selection; so does a right click
+    click_pad(page, "J1.2")
+    x, y = at(*js(page, f"[{v}.view.cx + 5, {v}.view.cy + 5]"))
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 30, steps=5)
+    page.mouse.up()
+    assert js(page, sel) is not None
+    page.mouse.click(x, y, button="right")
+    assert js(page, sel) is not None
+    # outside the board
+    js(page, f"{v}.fit()")
+    box = svg.bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] - 5)
+    assert js(page, sel) is None
+    # on copper next to the pads
+    click_pad(page, "J1.2")
+    point = js(page, f"""() => {{ const svg = {v}.svg, r = svg.getBoundingClientRect();
+        for (let x = r.left + 200; x < r.right - 80; x += 17) for (let y = r.top + 60; y < r.bottom - 60; y += 17) {{
+          const t = document.elementFromPoint(x, y);
+          if (t && t.parentNode.dataset && t.parentNode.dataset.layer) return [x, y]; }} }}""")
+    page.mouse.click(*point)
+    assert js(page, sel) is None
+    # Escape with the focus in a field of the side panel
+    click_pad(page, "J1.2")
+    tab(page, "Nets")
+    mouse_click(page, page.locator("#tab-body input.filter"))
+    page.keyboard.type("gnd")
+    page.keyboard.press("Escape")
+    assert js(page, sel) is None
+    # while picking, clicks go to the picker and the net of the case stays
+    tab(page, "Currents")
+    mouse_click(page, page.locator(".case-item", has_text="V_Load").first)
+    page.click("#pick-pads")
+    js(page, f"{v}.fit()")
+    box = svg.bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] - 5)
+    assert js(page, sel) is not None and "no pad" in page.inner_text("#pick-msg")

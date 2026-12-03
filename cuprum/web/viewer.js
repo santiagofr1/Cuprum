@@ -289,8 +289,8 @@ export class Viewer extends EventTarget {
       this._hover(e);
     });
     this.svg.addEventListener("pointerup", (e) => {
-      const moved = drag && drag.moved;
-      const target = drag ? drag.target : e.target; // pointer capture retargets pointerup to the svg
+      if (!drag || e.button !== 0) return; // only a press of the main button that started here is a click
+      const { moved, target } = drag; // pointer capture retargets pointerup to the svg
       drag = null;
       this.svg.classList.remove("dragging");
       if (!moved) this._click(e, target);
@@ -354,7 +354,7 @@ export class Viewer extends EventTarget {
       return;
     }
     const p = this._padAt(e, target);
-    if (!p) return;
+    if (!p) return this.clearSelection(); // copper, bare board or outside it
     const info = this._padInfo(p);
     this.selectNet(info.net);
     const pad = this.board.pads.find((q) => q.id === info.id);

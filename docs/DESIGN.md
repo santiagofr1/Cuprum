@@ -159,7 +159,8 @@ shapely `simplify(0.005)`.
 - Hover a pad: tooltip `J1.2 · /V_Load`. Click a pad: select its net (everything else dims to
   0.25 opacity, the net's copper is drawn semi-transparent in its layer colour with a light edge and
   its pads and vias get a white ring) and emit a
-  `pad-click` event with the pad id (form.js uses it in pick mode). Esc clears.
+  `pad-click` event with the pad id (form.js uses it in pick mode). A click anywhere else (not a drag)
+  or Esc clears; in pick mode clicks go to the picker.
 - Overlays API (used by results.js): `viewer.setOverlay(name, {image, bbox} | svgString, layer)`,
   `viewer.clearOverlay(name)`, `viewer.zoomTo(x, y, mm)`, `viewer.mark(id, x, y, severity)`.
 

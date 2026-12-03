@@ -1,0 +1,176 @@
+"""Interface behaviour in the browser, driven with real mouse and keyboard input: layer panel, selection, currents form."""
+import json
+import shutil
+import threading
+
+import pytest
+
+from phase5_common import BOARDS, TOML5, need_boards
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+
+
+def stored_results():
+    """A stored run with one map of a single layer, so the Run tab and the report have something to draw."""
+    maps = [{"id": "density:0:B.Cu", "title": "Current density", "kind": "image", "layer": "B.Cu", "case": "V_Load", "png_base64": PIXEL,
+             "bbox": [100, 100, 120, 120], "colorbar": {"min": 0, "max": 1, "unit": "A", "label": "x", "stops": [[0, "#000"], [1, "#fff"]]}}]
+    check = {"id": "current.density", "group": "Current", "title": "Current density", "needs": [], "status": "pass", "summary": "stored",
+             "elapsed_s": 0, "findings": [], "overlays": maps, "data": {}}
+    return {"id": "stored", "project": "Potencia", "started": "2026-01-01T00:00:00", "elapsed_s": 0, "counts": {"pass": 1}, "checks": [check]}
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    from cuprum.project import find_project
+    from cuprum.server import BoardStore, make_server
+    folder = tmp_path_factory.mktemp("interface") / "Potencia"
+    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    (folder / "cuprum-results").mkdir()
+    (folder / "cuprum-results" / "latest.json").write_text(json.dumps(stored_results()))
+    store = BoardStore(find_project(folder))
+    store.load()
+    srv = make_server(store, 8890)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", folder
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.fixture(scope="module")
+def browser(app):
+    with sync_api.sync_playwright() as pw:
+        try:
+            b = pw.chromium.launch(channel="chrome", headless=True)
+        except Exception:
+            b = pw.chromium.launch(headless=True)
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(app, browser):
+    """A fresh page on a freshly written cuprum.toml for every test."""
+    (app[1] / "cuprum.toml").write_text(TOML5)
+    ctx = browser.new_context(viewport={"width": 1500, "height": 900})
+    pg = ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+    pg.goto(app[0])
+    ready(pg)
+    yield pg
+    ctx.close()
+    assert not errors, errors
+
+
+def ready(page):
+    page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
+
+
+def tab(page, name):
+    page.locator("#tabs button", has_text=name).click()
+
+
+def js(page, expr, arg=None):
+    return page.evaluate(expr, arg)
+
+
+def mouse_click(page, locator, dx=None):
+    box = locator.bounding_box()
+    page.mouse.click(box["x"] + (box["width"] / 2 if dx is None else dx), box["y"] + box["height"] / 2)
+
+
+def click_pad(page, pad_id, mm=14):
+    p = js(page, "(id) => window.cuprum.viewer.board.pads.find(p => p.id === id)", pad_id)
+    js(page, "([x, y, mm]) => window.cuprum.viewer.zoomTo(x, y, mm)", [p["x"], p["y"], mm])
+    mouse_click(page, page.locator(f'#viewer .pads path[data-id="{pad_id}"]'))
+
+
+def layer_box(page, label, root=""):
+    return page.locator(f"{root} .layer-panel label", has_text=label).locator("input")
+
+
+def shown(page, expr):
+    return js(page, f"getComputedStyle({expr}).display !== 'none'")
+
+
+# ---------------------------------------------------------------- layer panel (#9)
+@need_boards
+def test_layer_panel(page, app):
+    v = "window.cuprum.viewer"
+    for label, node in (("F.Cu", "gCopper['F.Cu']"), ("B.Cu", "gCopper['B.Cu']"), ("Pads", "gPads"), ("Vias", "gVias"), ("Parts", "gFoot"),
+                        ("References", "refEls[0]"), ("Maps", "gOverlay")):
+        mouse_click(page, layer_box(page, label))
+        assert not layer_box(page, label).is_checked() and not shown(page, f"{v}.{node}"), label
+        mouse_click(page, layer_box(page, label))
+        assert shown(page, f"{v}.{node}"), label
+    # references stay when the parts are hidden
+    js(page, f"{v}.zoomTo(120, 100, 20)")
+    mouse_click(page, layer_box(page, "Parts"))
+    assert page.locator("#viewer .ref-text").first.evaluate("n => n.style.display !== 'none'") and shown(page, f"{v}.gRefs")
+    mouse_click(page, layer_box(page, "Parts"))
+    # the map of one layer hides with the layer, also when it is mounted while the layer is off
+    mouse_click(page, layer_box(page, "B.Cu"))
+    tab(page, "Run")
+    page.select_option("#map-select", index=1)
+    stored = page.locator("#viewer [data-overlay='results']")
+    assert stored.count() == 1 and stored.evaluate("n => n.style.display") == "none"
+    js(page, f"{v}.setOverlay('free', '<circle cx=\"1\" cy=\"1\" r=\"1\"/>')")
+    assert page.locator("#viewer [data-overlay='free']").evaluate("n => n.style.display") == ""
+    mouse_click(page, layer_box(page, "B.Cu"))
+    assert stored.evaluate("n => n.style.display") == ""
+    # the report draws with the same viewer
+    rep = page.context.new_page()
+    errors = []
+    rep.on("pageerror", lambda e: errors.append(str(e)))
+    from cuprum import report
+    from cuprum.board_json import board_to_json
+    from cuprum.config import merged
+    from cuprum.server import BoardStore
+    from cuprum.project import find_project
+    store = BoardStore(find_project(app[1]))
+    store.load()
+    st = store.state
+    (app[1] / "cuprum-results" / "report.html").write_text(report.build("Potencia", stored_results(), board_to_json(st.project, st.board),
+                                                                      merged(st.project, st.facts, st.netlist, st.inferred), commit="test"))
+    rep.goto((app[1] / "cuprum-results" / "report.html").as_uri())
+    rep.select_option(".map-select", index=1)
+    mouse_click(rep, layer_box(rep, "B.Cu"))
+    assert rep.locator("[data-overlay='results']").evaluate("n => n.style.display") == "none"
+    assert not errors, errors
+    rep.close()
+
+
+@need_boards
+def test_view_from_below(page):
+    v = "window.cuprum.viewer"
+    top = f"[...{v}.root.children].filter(n => n.dataset.layer).map(n => n.dataset.layer)"
+    far = f"""(side) => {{ const pads = [...{v}.gPads.querySelectorAll('path')];
+        const only = pads.filter(n => n.dataset.layers === side);
+        const last = Math.max(...only.map(n => pads.indexOf(n))), near = pads.filter(n => !n.classList.contains('far'));
+        return {{ only: only.length, far: pads.filter(n => n.classList.contains('far')).length,
+                 marked: only.filter(n => n.classList.contains('far')).length,
+                 below: !near.length || last < pads.indexOf(near[0]) }}; }}"""
+    assert js(page, top)[-1] == "F.Cu"
+    seen = js(page, far, "B.Cu")
+    assert seen["far"] == seen["marked"] <= seen["only"]
+    mouse_click(page, layer_box(page, "View from below"))
+    assert js(page, top)[-1] == "B.Cu" and "scale(-1 1)" in js(page, f"{v}.root.getAttribute('transform')")
+    seen = js(page, far, "F.Cu")
+    assert 0 < seen["far"] == seen["marked"] and seen["below"]
+    assert page.locator('#viewer .pads path[data-id="J1.2"]').evaluate("n => !n.classList.contains('far')")      # through hole
+    holes = f"[...{v}.gPads.querySelectorAll('circle')].every(h => h.previousElementSibling.dataset.layers === h.dataset.layers)"
+    assert js(page, holes)
+    # pads still answer to the pointer, near or far
+    click_pad(page, "J1.2")
+    assert js(page, f"{v}.netName.get({v}.selectedNet)") == "/V_Load"
+    pad = js(page, f"{v}.gPads.querySelector('path.far').dataset.id")
+    js(page, f"{v}.setPicker((i) => {{ window.picked = i }})")
+    js(page, f"{v}.visible.vias = false, {v}._applyVisibility()")
+    click_pad(page, pad, 3)
+    assert js(page, "window.picked.pad") == pad
+    # a reload that resets the view also resets the order and the checkbox
+    js(page, f"{v}.setBoard({v}.board)")
+    assert js(page, top)[-1] == "F.Cu" and not layer_box(page, "View from below").is_checked()

@@ -5,6 +5,7 @@ const STRINGS = {
   vias: "Vias",
   footprints: "Parts",
   references: "References",
+  overlays: "Maps",
   flip: "View from below",
   fit: "Fit",
 };
@@ -30,12 +31,12 @@ export function buildPanel(v) {
     panel.appendChild(l);
   };
   for (const name of v.layerNames) {
-    row(name, v.layerVisible[name], (v) => { v.layerVisible[name] = v; v._applyVisibility(); },
+    row(name, v.layerVisible[name], (on) => { v.layerVisible[name] = on; v._applyVisibility(); },
       v.layerColors[name]);
   }
   panel.appendChild(document.createElement("hr"));
-  for (const key of ["pads", "vias", "footprints", "references"]) {
-    row(STRINGS[key], v.visible[key], (v) => { v.visible[key] = v; v._applyVisibility(); });
+  for (const key of ["pads", "vias", "footprints", "references", "overlays"]) {
+    row(STRINGS[key], v.visible[key], (on) => { v.visible[key] = on; v._applyVisibility(); });
   }
   panel.appendChild(document.createElement("hr"));
   const flipRow = document.createElement("label");

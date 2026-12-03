@@ -67,6 +67,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .sel-active .pads > :not(.pad-hi), .sel-active .vias > :not(.via-hi) { opacity: .25; }
 .pads path { fill: #d4a017; cursor: pointer; }
 .pads path:hover { fill: #ffd04a; }
+.pads path.far, .fp-outline.far { opacity: .35; }
 .hole { fill: #111; pointer-events: none; }
 .via-ring { fill: #b0b0b0; }
 .fp-outline { fill: none; stroke: #8a8a8a; stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .6; }

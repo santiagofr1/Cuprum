@@ -34,7 +34,7 @@ export class Viewer extends EventTarget {
     this.board = null;
     this.view = { cx: 0, cy: 0, s: 1 }; // display-space centre (mm) and px per mm
     this.flipped = false;
-    this.visible = { pads: true, vias: true, footprints: true, references: true };
+    this.visible = { pads: true, vias: true, footprints: true, references: true, overlays: true };
     this.layerVisible = {};
     this.selectedNet = null;
     this.picker = null;
@@ -60,7 +60,6 @@ export class Viewer extends EventTarget {
       board.layers.map((l, i) => [l.name, layerColor(l.name, i, board.layers.length)]));
     for (const l of this.layerNames) if (!(l in this.layerVisible)) this.layerVisible[l] = true;
     this._build();
-    buildPanel(this);
     if (keepView && prev.view.s > 0) {
       this.flipped = prev.flipped;
       this.view = prev.view;
@@ -71,6 +70,7 @@ export class Viewer extends EventTarget {
       this._applyFlip();
       this.fit();
     }
+    buildPanel(this); // after the flip state is settled, so "View from below" shows it
     this._applyVisibility();
     if (this.selectedNet !== null) this._renderHighlight();
   }
@@ -105,6 +105,7 @@ export class Viewer extends EventTarget {
 
     this.gPads = g("pads");
     this.padEls = [];
+    this.padDrilled = [];
     for (const p of b.pads) {
       if (!p.d) continue;
       const path = el("path", { d: p.d, "fill-rule": "evenodd" }, this.gPads);
@@ -112,6 +113,7 @@ export class Viewer extends EventTarget {
       path.dataset.net = p.net;
       path.dataset.layers = p.layers.join(",");
       this.padEls.push(path);
+      this.padDrilled.push(p.drill > 0);
       if (p.drill > 0) {
         const h = el("circle", { cx: p.x, cy: p.y, r: p.drill / 2, class: "hole" }, this.gPads);
         h.dataset.layers = p.layers.join(",");
@@ -120,25 +122,32 @@ export class Viewer extends EventTarget {
 
     this.gFoot = g("footprints");
     this.gFoot.style.pointerEvents = "none";
-    this.refEls = [];
+    this.footEls = [];
+    this.refTexts = [];
     for (const f of b.footprints) {
-      if (f.d) el("path", { d: f.d, class: "fp-outline" + (f.side === "B" ? " back" : ""),
-        "fill-rule": "evenodd" }, this.gFoot);
-      const cx = (f.bbox[0] + f.bbox[2]) / 2, cy = (f.bbox[1] + f.bbox[3]) / 2;
-      const t = el("text", { class: "ref-text", "font-size": REF_SIZE_MM }, this.gFoot);
-      t.textContent = f.ref;
-      t.dataset.x = cx; t.dataset.y = cy;
-      this.refEls.push(t);
+      if (f.d) {
+        const path = el("path", { d: f.d, class: "fp-outline" + (f.side === "B" ? " back" : ""), "fill-rule": "evenodd" }, this.gFoot);
+        path.dataset.side = f.side;
+        this.footEls.push(path);
+      }
+      this.refTexts.push({ ref: f.ref, x: (f.bbox[0] + f.bbox[2]) / 2, y: (f.bbox[1] + f.bbox[3]) / 2 });
     }
 
     this.gHl = g("hl");
     this.gHl.style.pointerEvents = "none";
     this.gOverlay = g("overlays");
     this.gOverlay.style.pointerEvents = "none";
+    this.gRefs = g("refs");
+    this.gRefs.style.pointerEvents = "none";
+    this.refEls = this.refTexts.map(({ ref, x, y }) => {
+      const t = el("text", { class: "ref-text", "font-size": REF_SIZE_MM }, this.gRefs);
+      t.textContent = ref;
+      t.dataset.x = x; t.dataset.y = y;
+      return t;
+    });
     this.gMarks = g("marks");
     this.gMarks.style.pointerEvents = "none";
-    for (const [name, content] of this.overlays) this._mountOverlay(name, content);
-    this._orderLayers();
+    for (const [name, overlay] of this.overlays) this._mountOverlay(name, overlay);
   }
 
   // Bottom view draws B.Cu last (on top); top view draws F.Cu last.
@@ -157,8 +166,24 @@ export class Viewer extends EventTarget {
     this.gFoot.style.display = this.visible.footprints ? "" : "none";
     for (const n of this.gPads.children) n.style.display = anyLayer(n.dataset.layers) ? "" : "none";
     for (const n of this.gVias.children) n.style.display = anyLayer(n.dataset.layers) ? "" : "none";
+    this.gOverlay.style.display = this.visible.overlays ? "" : "none";
+    for (const n of this.gOverlay.children) this._applyOverlayLayer(n);
     this._updateRefs();
     if (this.selectedNet !== null) this._renderHighlight();
+  }
+
+  // an overlay of one copper layer hides with that layer; the others stay
+  _applyOverlayLayer(g) {
+    const layer = g.dataset.layer;
+    g.style.display = this.layerNames.includes(layer) && !this.layerVisible[layer] ? "none" : "";
+  }
+
+  // pads and footprint outlines found only on the side facing away are faded and drawn below the others
+  _applySide() {
+    const side = this.flipped ? "F" : "B";
+    for (const n of this.footEls) n.classList.toggle("far", n.dataset.side === side);
+    const far = this.padEls.filter((n, i) => n.classList.toggle("far", !this.padDrilled[i] && n.dataset.layers === `${side}.Cu`));
+    this.gPads.prepend(...far); // far pads have no drill, so no hole has to move with them
   }
 
   _updateRefs() {
@@ -194,6 +219,8 @@ export class Viewer extends EventTarget {
     const b = this._bounds();
     this.root.setAttribute("transform",
       this.flipped ? `translate(${b.x0 + b.x1} 0) scale(-1 1)` : "");
+    this._orderLayers();
+    this._applySide();
   }
 
   _applyView() {
@@ -230,7 +257,6 @@ export class Viewer extends EventTarget {
     this.view.cx = b.x0 + b.x1 - this.view.cx;
     this.flipped = flag;
     this._applyFlip();
-    this._orderLayers();
     this._applyView();
     if (this.selectedNet !== null) this._renderHighlight();
   }
@@ -392,14 +418,16 @@ export class Viewer extends EventTarget {
   }
 
   // ---- overlay API (used by the results tab, later) ----
-  setOverlay(name, content) {
+  // layer: the copper layer the overlay belongs to, if it is only one
+  setOverlay(name, content, layer = null) {
     this.clearOverlay(name);
-    this.overlays.set(name, content);
-    if (this.board) this._mountOverlay(name, content);
+    this.overlays.set(name, { content, layer });
+    if (this.board) this._mountOverlay(name, { content, layer });
   }
 
-  _mountOverlay(name, content) {
+  _mountOverlay(name, { content, layer }) {
     const g = el("g", { "data-overlay": name }, this.gOverlay);
+    if (layer) g.dataset.layer = layer;
     if (typeof content === "string") {
       g.innerHTML = content;
     } else {
@@ -407,6 +435,7 @@ export class Viewer extends EventTarget {
       el("image", { href: content.image, x: x0, y: y0, width: x1 - x0, height: y1 - y0,
         preserveAspectRatio: "none", style: "image-rendering: pixelated" }, g);
     }
+    this._applyOverlayLayer(g);
   }
 
   clearOverlay(name) {

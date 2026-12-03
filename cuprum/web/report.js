@@ -75,8 +75,8 @@ function showOverlay(o, colorbar) {
   viewer.clearOverlay("results");
   colorbar.replaceChildren();
   if (!o) return;
-  if (o.kind === "svg") viewer.setOverlay("results", o.svg);
-  else viewer.setOverlay("results", { image: `data:image/png;base64,${o.png_base64}`, bbox: o.bbox });
+  if (o.kind === "svg") viewer.setOverlay("results", o.svg, o.layer);
+  else viewer.setOverlay("results", { image: `data:image/png;base64,${o.png_base64}`, bbox: o.bbox }, o.layer);
   viewer.gOverlay.style.opacity = 0.8;
   if (o.kind === "svg") {
     const [x0, y0, x1, y1] = o.bbox;

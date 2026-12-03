@@ -261,13 +261,13 @@ export class Results {
       bar.replaceChildren();
       if (!o) return;
       if (o.kind === "svg") {
-        this.viewer.setOverlay("results", o.svg);
+        this.viewer.setOverlay("results", o.svg, o.layer);
         this.viewer.gOverlay.style.opacity = 1;
         const [x0, y0, x1, y1] = o.bbox;
         this.viewer.zoomTo((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) * 2.5 + 4);
         return;
       }
-      this.viewer.setOverlay("results", { image: `data:image/png;base64,${o.png_base64}`, bbox: o.bbox });
+      this.viewer.setOverlay("results", { image: `data:image/png;base64,${o.png_base64}`, bbox: o.bbox }, o.layer);
       this.viewer.gOverlay.style.opacity = S.opacity;
       const cb = o.colorbar;
       const grad = cb.stops.map(([p, c]) => `${c} ${Math.round(p * 100)}%`).join(", ");

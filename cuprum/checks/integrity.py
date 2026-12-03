@@ -54,6 +54,35 @@ def _courtyard_items(report):
     return out
 
 
+def _drc_report(ctx):
+    """JSON report of the board DRC (with schematic parity when there is a schematic), run once per run."""
+    if "drc_report" not in ctx.cache:
+        parity = ctx.project.sch is not None
+        ctx.progress("Running kicad-cli DRC" + (" with schematic parity" if parity else ""))
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = _copy(ctx.project, tmp)
+                ctx.cache["drc_report"] = _drc_json(ctx, folder, parity, Path(tmp) / "drc.json")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+            ctx.cache["drc_report"] = e
+    if isinstance(ctx.cache["drc_report"], Exception):
+        raise ctx.cache["drc_report"]
+    return ctx.cache["drc_report"]
+
+
+def drc_courtyards(ctx):
+    """Courtyard overlaps DRC reports, whether or not the DRC check is selected; empty without kicad-cli or when DRC fails."""
+    if "drc_courtyards" not in ctx.cache:
+        items = []
+        if ctx.has("kicad_cli"):
+            try:
+                items = _courtyard_items(_drc_report(ctx))
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                pass            # the DRC check reports the failure when it is selected
+        ctx.cache["drc_courtyards"] = items
+    return ctx.cache["drc_courtyards"]
+
+
 def _finding(v, prov):
     item = (v.get("items") or [{}])[0]
     pos = item.get("pos") or {}
@@ -67,13 +96,9 @@ def _finding(v, prov):
 
 def _drc(ctx):
     parity = ctx.project.sch is not None
-    ctx.progress("Running kicad-cli DRC" + (" with schematic parity" if parity else ""))
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = _copy(ctx.project, tmp)
-        report = _drc_json(ctx, folder, parity, Path(tmp) / "drc.json")
+    report = _drc_report(ctx)
     prov = [ctx.prov("board design rules (.kicad_pro, .kicad_dru)", "declared")]
     findings, counts = [], collections.Counter()
-    ctx.cache["drc_courtyards"] = _courtyard_items(report)
     for kind, v in _items(report):
         if v.get("severity") not in SEV:
             continue

@@ -8,6 +8,7 @@ from shapely.strtree import STRtree  # noqa: E402
 
 from ..geometry import poly_set  # noqa: E402
 from . import Check, Finding, Result, fmt, register  # noqa: E402
+from .integrity import drc_courtyards  # noqa: E402
 from .parts import cap_kind, part_where  # noqa: E402
 
 FIDUCIAL = re.compile(r"^FID|Fiducial", re.I)
@@ -71,7 +72,7 @@ def _courtyards(ctx):
         poly = poly_set(fp.GetCourtyard(pcbnew.F_CrtYd if s == "F" else pcbnew.B_CrtYd))
         if not poly.is_empty:
             items.append((fp.GetReference(), s, poly))
-    drc = ctx.cache.get("drc_courtyards", [])
+    drc = drc_courtyards(ctx)
     seen_drc = {frozenset(refs) for refs, _x, _y in drc}
     findings, pairs = [], 0
     for side in "FB":

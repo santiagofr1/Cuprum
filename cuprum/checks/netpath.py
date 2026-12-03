@@ -26,7 +26,7 @@ def net_layer_copper(ctx, net, layer_id):
 
 def get_graph(ctx, net, bbox, step=0.1):
     """Cached NetGraph of `net` over bbox (x0, y0, x1, y1 in mm)."""
-    key = ("graph", net, tuple(round(b, 1) for b in bbox), step)
+    key = ("graph", net, tuple(bbox), step)           # exact: a graph another check built must not stand in for this one
     if key not in ctx.cache:
         ctx.cache[key] = NetGraph(ctx, net, bbox, step)
     return ctx.cache[key]

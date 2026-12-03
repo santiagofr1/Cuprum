@@ -56,7 +56,7 @@ def test_form_scenario_and_soa(page, app):
     page.locator(".case-item", has_text="GND return").click()
     assert page.input_value("#scenario") == "full load"
     assert "happen at the same time" in page.inner_text(".case-detail")
-    opts = page.locator("#scenario-list option").evaluate_all("els => els.map(e => e.value)")
+    opts = page.locator("button.chip[data-scenario]").evaluate_all("els => els.map(e => e.dataset.scenario)")
     assert "full load" in opts and "main" in opts
     page.fill("#scenario", "return only")
     assert page.locator("#dirty.dirty").count() == 1

@@ -297,8 +297,8 @@ live in a `STRINGS` object per file.
    another net shows a message and is ignored. "Free point" stores the clicked board point
    (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the
    injections are drawn on the board (green in, orange out) and the running sum is shown (red when
-   ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode. The case header has the scenario
-   (text field with a datalist of the existing scenarios) and a one-line hint; the list shows the scenario as a chip.
+   ≠ 0). Fault current field (default from the fuse). Esc leaves pick mode. Under the case header is the scenario
+   (text field plus a chip per existing scenario) and a one-line hint; the list shows the scenario as a chip.
 4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax / T °C of the heat candidates (plus any
    part with declared values); clicking a row zooms to the footprint and outlines it. T °C is the board
    temperature under the part in the latest results (dimmed; hottest scenario in the tooltip). Transistors have

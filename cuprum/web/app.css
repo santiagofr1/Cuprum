@@ -192,7 +192,10 @@ button.link { background: none; border: 0; color: #58a6ff; padding: 2px 4px; cur
 #maps input[type=range] { vertical-align: middle; margin-left: 8px; }
 .dim { opacity: 0.55; font-size: 11px; text-align: right; white-space: nowrap; }
 input.scenario, .soa-row input.num { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
-input.scenario { width: 110px; margin-left: 6px; }
+input.scenario { flex: 1; min-width: 0; }
+.scenario-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+button.chip { font-size: 11px; padding: 0 8px; border-radius: 10px; }
 .case-item .scen { font-size: 11px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
 .soa-editor { padding: 4px 2px 8px; }
 .soa-row { display: flex; align-items: center; gap: 4px; margin: 3px 0; }

@@ -2,6 +2,7 @@
 import json
 import shutil
 import threading
+import tomllib
 
 import pytest
 
@@ -308,3 +309,52 @@ def test_new_case_net_chooser(page):
     search.press_sequentially("v_load")
     page.click("#case-create")
     assert page.locator(".case-item.sel .muted").first.inner_text() == "/V_Load"
+
+
+# ---------------------------------------------------------------- scenario of a case (#3)
+@need_boards
+def test_scenario_typed_saved_and_reloaded(page, app):
+    (app[1] / "cuprum.toml").write_text(TOML5.replace('scenario = "full load"\n', "", 1))         # V_Load runs in "main"
+    page.reload()
+    ready(page)
+    tab(page, "Currents")
+    case = page.locator(".case-item", has_text="V_Load").first
+    mouse_click(page, case)
+    field, chips = page.locator("#scenario"), page.locator("button.chip[data-scenario]")
+    current = lambda: page.locator("button.chip.on").get_attribute("data-scenario")
+    assert field.input_value() == "main" and current() == "main"
+    assert sorted(chips.evaluate_all("els => els.map(e => e.dataset.scenario)")) == ["full load", "main"]
+    mouse_click(page, field)                                        # a plain click replaces "main"
+    page.keyboard.type("night run")
+    assert field.input_value() == "night run" and page.locator("#dirty.dirty").count() == 1
+    page.keyboard.press("Enter")
+    assert case.locator(".scen").inner_text() == "night run" and current() == "night run"
+    # a chip clicked while the field holds something new
+    mouse_click(page, page.locator(".case-head strong"))
+    mouse_click(page, field)
+    page.keyboard.type("half")
+    mouse_click(page, page.locator('button.chip[data-scenario="full load"]'))
+    assert field.input_value() == "full load" == case.locator(".scen").inner_text() == current()
+    # empty means main
+    mouse_click(page, page.locator(".case-head strong"))
+    mouse_click(page, field)
+    page.keyboard.press("Backspace")
+    assert field.input_value() == ""
+    mouse_click(page, page.locator(".case-head strong"))
+    assert field.input_value() == "main" and case.locator(".scen").count() == 0
+    mouse_click(page, field)
+    page.keyboard.type("full load")
+    page.click("#save")
+    page.wait_for_selector("#form-status.ok")
+    saved = tomllib.loads((app[1] / "cuprum.toml").read_text())["currents"]
+    assert saved[0]["scenario"] == "full load"
+    mouse_click(page, field)
+    page.keyboard.type("night run")
+    page.click("#save")
+    page.wait_for_selector("#form-status.ok")
+    assert tomllib.loads((app[1] / "cuprum.toml").read_text())["currents"][0]["scenario"] == "night run"
+    page.reload()
+    ready(page)
+    tab(page, "Currents")
+    mouse_click(page, case)
+    assert field.input_value() == "night run" and case.locator(".scen").inner_text() == "night run"

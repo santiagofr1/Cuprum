@@ -162,6 +162,34 @@ export function renderCurrents(form, body) {
         h("button", { type: "button", onclick: () => { st.creating = false; draw(); } }, STRINGS.cancel)));
   }
 
+  // the scenario of a case: free text, plus a chip for every scenario already in use
+  function scenarioEditor(i, c) {
+    const input = h("input", { type: "text", id: "scenario", class: "scenario", placeholder: "main", value: c.scenario || "main" });
+    const chips = h("div", { class: "chips" });
+    const set = (text) => {
+      const t = text.trim();
+      if (!t || t === "main") delete c.scenario; else c.scenario = t;
+      form.touch();
+    };
+    const refresh = () => {
+      const all = new Set([...(form.config.scenarios || []), ...cases().map((x) => x.scenario || "main"), "main"]);
+      chips.replaceChildren(...[...all].map((n) => h("button", { type: "button", class: "chip" + (n === (c.scenario || "main") ? " on" : ""),
+        "data-scenario": n, onmousedown: (e) => e.preventDefault(), // keeps the focus: a blur would redraw the chips under the pointer
+        onclick: () => { set(n); input.value = n; refresh(); } }, n)));
+      scenarioTag(i);
+    };
+    let entering = false;
+    input.addEventListener("focus", () => { entering = true; input.select(); });
+    input.addEventListener("mouseup", (e) => { if (entering) e.preventDefault(); entering = false; }); // the first click keeps all selected
+    input.addEventListener("keydown", () => { entering = false; });
+    input.addEventListener("input", () => set(input.value));
+    input.addEventListener("change", refresh);
+    input.addEventListener("blur", () => { entering = false; input.value = c.scenario || "main"; });
+    refresh();
+    return h("div", { class: "scenario-box" },
+      h("label", { class: "scenario-row", "data-path": P.cur(i, ".scenario") }, h("span", { class: "muted" }, STRINGS.scenario), input), chips);
+  }
+
   function detail(i, c) {
     const sum = h("span", { class: "sum" });
     const refreshSum = () => {
@@ -202,18 +230,10 @@ export function renderCurrents(form, body) {
     const faultRow = h("label", { class: "row" }, h("span", { class: "lbl" }, STRINGS.fault),
       field(form, { type: "number", path: ["currents", i, "fault_amps"], state: faultState, min: 0,
         errorPath: P.cur(i, ".fault_amps") }));
-    const names = [...new Set([...(form.config.scenarios || []), ...cases().map((x) => x.scenario || "main"), "main"])];
-    const scen = h("input", { type: "text", id: "scenario", class: "scenario", list: "scenario-list", value: c.scenario || "main" });
-    scen.addEventListener("input", () => {
-      const t = scen.value.trim();
-      if (!t || t === "main") delete c.scenario; else c.scenario = t;
-      form.touch();
-    });
+    const scenario = scenarioEditor(i, c);
     return h("div", { class: "case-detail" },
       h("div", { class: "case-head" }, h("strong", {}, c.name), h("span", { class: "muted" }, `  ${c.net}`),
         h("span", { class: "spacer" }),
-        h("label", { class: "inline", "data-path": P.cur(i, ".scenario") }, STRINGS.scenario, scen,
-          h("datalist", { id: "scenario-list" }, names.map((n) => h("option", { value: n })))),
         h("button", { type: "button", class: "x", onclick: () => {
           cases().splice(i, 1);
           st.selected = null;
@@ -222,7 +242,7 @@ export function renderCurrents(form, body) {
           form.viewer.clearMarks();
           draw();
         } }, STRINGS.delCase)),
-      h("div", { class: "muted small" }, STRINGS.scenarioHint),
+      scenario, h("div", { class: "muted small" }, STRINGS.scenarioHint),
       h("div", { class: "btns" },
         h("button", { type: "button", id: "pick-pads", class: st.mode === "pad" ? "on" : "", onclick: () => setMode("pad") },
           st.mode === "pad" ? STRINGS.pickDone : STRINGS.pickPads),
@@ -242,16 +262,22 @@ export function renderCurrents(form, body) {
       (!c.injections.length ? " empty" : sumOk(c) ? " ok" : " bad");
   }
 
+  function scenarioTag(i) {
+    const c = cases()[i];
+    const node = listBox && listBox.children[i];
+    if (!node || !c) return;
+    node.querySelector(".scen")?.remove();
+    if (c.scenario && c.scenario !== "main") node.append(h("span", { class: "muted scen" }, c.scenario));
+  }
+
   function draw(keepMsg) {
     form.resetConfirm();
     body.replaceChildren();
     listBox = h("div", { class: "case-list" }, cases().map((c, i) => {
-      const item = h("div", { class: "case-item", "data-case": c.name, onclick: () => select(i) },
-        h("span", { class: "dot" }), h("span", { class: "name" }, c.name), h("span", { class: "muted" }, c.net),
-        c.scenario && c.scenario !== "main" ? [h("span", { class: "muted scen" }, c.scenario)] : []);
-      return item;
+      return h("div", { class: "case-item", "data-case": c.name, onclick: () => select(i) },
+        h("span", { class: "dot" }), h("span", { class: "name" }, c.name), h("span", { class: "muted" }, c.net));
     }));
-    cases().forEach((_c, i) => listItem(i));
+    cases().forEach((_c, i) => { listItem(i); scenarioTag(i); });
     body.append(
       cases().length ? listBox : h("p", { class: "muted" }, STRINGS.none),
       st.creating ? newCasePanel()

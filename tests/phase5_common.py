@@ -86,14 +86,14 @@ TOML5_SOA = TOML5.replace("[parts.Q1]\nheatsink = true\n", "[parts.Q1]\nheatsink
 
 
 
-def make_env(tmp_path, toml):
+def make_env(tmp_path, toml, boards=BOARDS):
     from cuprum.board import board_facts, load_board
     from cuprum.infer import infer
     from cuprum.project import find_project
     from cuprum.runner import RunInput, make_context
     from cuprum.schematic import load_netlist
     folder = tmp_path / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    shutil.copytree(boards / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
     (folder / "cuprum.toml").write_text(toml)
     project = find_project(folder)
     board = load_board(project.pcb)

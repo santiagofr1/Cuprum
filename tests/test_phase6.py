@@ -36,6 +36,11 @@ def test_hot_loop_finds_u16_and_its_input_capacitors(env):
     assert loop["regulator"] == "U16" and loop["cap"] == "C41"          # C41 (0.1 u) is the nearest input capacitor by copper
     assert 0 < loop["area_mm2"] < 150 and res.status in ("pass", "warn")
     assert res.overlays and res.overlays[0]["kind"] == "svg" and "<polyline" in res.overlays[0]["svg"]
+
+
+@need_boards
+def test_hot_loop_against_old_tool(old_boards, tmp_path):
+    _project, inp, ctx = make_env(tmp_path, TOML5, boards=old_boards)  # the board the old number belongs to
     # C40 (22 u bulk) forced: the old tool measured this loop through the pad centres
     f, o, row = switching.hot_loop(ctx, inp.inferred.regulators["U16"], "C40")
     centres = Polygon([pad_xy(inp, p) for p in ("C40.1", "U16.2", "U16.9", "C40.2")]).area

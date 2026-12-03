@@ -69,7 +69,8 @@ cuprum/
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
                           form.js with one form_*.js per tab, results.js, report.js + report.css (inlined into the report; no build step)
 tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
-                          ~/Git/cargaelectronica) and skips when they are missing
+                          ~/Git/cargaelectronica) and skips when they are missing; the comparisons with the old tools
+                          run on the board revision their numbers were read on (tests/conftest.py)
 docs/DESIGN.md            this file
 ```
 

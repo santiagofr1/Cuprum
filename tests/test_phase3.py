@@ -71,23 +71,32 @@ def close(a, b):
     return abs(a - b) <= max(0.1, 0.10 * abs(b))
 
 
-def copy_project(tmp_path, name="Potencia", toml=TOML):
+def copy_project(tmp_path, name="Potencia", toml=TOML, boards=BOARDS):
     folder = tmp_path / name
-    shutil.copytree(BOARDS / name, folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    shutil.copytree(boards / name, folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
     if toml:
         (folder / "cuprum.toml").write_text(toml)
     return folder
 
 
-@pytest.fixture(scope="module")
-def env(tmp_path_factory):
-    folder = copy_project(tmp_path_factory.mktemp("p3"))
+def load_env(folder):
     project = find_project(folder)
     board = load_board(project.pcb)
     facts = board_facts(project, board)
     nl = load_netlist(project)
     inp = RunInput(board, facts, nl, infer(project, facts, nl))
     return project, inp, make_context(project, inp)
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory):
+    return load_env(copy_project(tmp_path_factory.mktemp("p3")))
+
+
+@pytest.fixture(scope="module")
+def old_env(old_boards, tmp_path_factory):
+    """The board the OLD_* numbers belong to."""
+    return load_env(copy_project(tmp_path_factory.mktemp("p3old"), boards=old_boards))
 
 
 def run_check(ctx, cid):
@@ -98,8 +107,8 @@ def run_check(ctx, cid):
     return res
 
 
-def test_dc_matches_old_tool(env):
-    ctx = env[2]
+def test_dc_matches_old_tool(old_env):
+    ctx = old_env[2]
     for case in ctx.cases():
         t = time.time()
         res = ctx.dc(case)

@@ -326,11 +326,11 @@ live in a `STRINGS` object per file.
    group, indeterminate when partial; History's is fixed) and its last time "~3.2 s" (CSS spinner while running,
    boxes disabled). Every change is saved at once; when that fails the box goes back and the error is shown. Run is
    disabled with nothing selected. counts by status, findings grouped by check and sorted
-   error, warning, info (click: `viewer.zoomTo(x, y, 6)` + mark + select its net; each shows its provenance
+   error, warning, info (click: `viewer.showFinding`, see "Checks"; each shows its provenance
    tags), a maps selector (check · case · layer) with colour bar and opacity slider, and the latest stored
    result loaded on startup. The copper table of the Environment tab is editable (`copper_um`).
 
-Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref)`,
+Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref or [refs])`,
 `viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`),
 `viewer.mark(id, x, y, severity|"in"|"out", r)`, `viewer.clearMarks()`.
 
@@ -340,6 +340,16 @@ Check modules register their checks with `register(Check(id, group, title, needs
 (`checks/__init__.py`; `checks/context.py` has the `Context`; the user interface and all result text are English); `run(ctx)` returns
 `Result(status, summary, findings, overlays, data)`. `status` is `pass | warn | fail | info |
 skipped | notrun`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs), `provenance`.
+
+**Temporary copy.** DRC, ERC, the fab rules and kicad-happy run on a copy of the project folder (`integrity._copy`). In the
+copied `sym-lib-table` / `fp-lib-table`, `${KIPRJMOD}` entries that leave the folder (`${KIPRJMOD}/../Library/…`) are rewritten
+to the original absolute paths, and so are hierarchical sheet files outside it; other entries stay. Paths of the copy that show
+up in messages are written back from `${KIPRJMOD}`, so the history sees the same finding on every run. Other files outside the
+folder (for example a drawing sheet) are not followed.
+
+**Showing a finding.** A click (`viewer.showFinding`, app and report) clears the previous marks and selection, then zooms to
+`where.x`/`y` and marks it, or without a position outlines and frames the footprints of `where.refs`; `where.net` selects the
+net. A schematic finding with nothing of that carries the tag "schematic only".
 
 **Selection.** `runner.run_all(..., selected=ids)` (None = the stored selection) does not execute the other checks: each
 gets a row with status `notrun` ("Not selected", no findings or overlays). History always runs; a run with nothing else
@@ -351,7 +361,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Group | Check | Method | Pass rule |
 |---|---|---|---|
 | Integrity | DRC + schematic parity | `kicad-cli pcb drc --schematic-parity --severity-all --refill-zones --format json` | no errors |
-| Integrity | ERC | `kicad-cli sch erc --format json` | no errors |
+| Integrity | ERC | `kicad-cli sch erc --format json`; schematic coordinates are not board coordinates, so a finding carries `where.sheet`, `where.refs` (the symbols it names that have a footprint on the board; power symbols have none) and, for two names on one net, `where.net` (the first of them that is a board net) | no errors |
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole-to-copper, silk text) plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding); findings give x, y and the nearest pad of the case net ("near J1.2 at (x, y)"); I_local = Js × local width (EDT based) vs the IPC-2221 current (k 0.048 outer, 0.024 inner) for `copper_rise_c`; cells within 1 mm of an injection pad are skipped (radial spreading) | max ratio ≤ 1 (warn > 0.8) |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
@@ -444,7 +454,8 @@ Everything below the header is collapsible (`<details>`):
   counts are filter toggles (all on at first; a group with nothing left is hidden). A toolbar has "Expand all" and "Collapse all".
 - "Checks that ran": one block per group (open; its line counts the checks by status), one block per check (closed; status
   ring, title, status, number of findings and summary). Opened: the map selector with its colour bar, simulation output, the
-  "Fixed since last run" block and the findings (errors first; past 20, a "Show all" button; click: zoom and mark on the board).
+  "Fixed since last run" block and the findings (errors first; past 20, a "Show all" button; click: shown on the board as in
+  the app, `viewer.showFinding`).
   Opening a check by click or keyboard shows its first map and puts `#check-<id>` in the address; closing it clears the map.
   Only one map is shown at a time.
 - "Not run" (closed, left out when empty): the `notrun` and `skipped` checks, each with its reason.

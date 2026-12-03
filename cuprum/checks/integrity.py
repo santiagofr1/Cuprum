@@ -1,6 +1,7 @@
 """Integrity checks that call kicad-cli: DRC with schematic parity, ERC and the fab rule set."""
 import collections
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -13,12 +14,58 @@ from . import Check, Finding, Result, register
 FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
 IGNORE = shutil.ignore_patterns("*-backups", "cuprum-results", ".git", "fp-info-cache", "*.lck", "*.kicad_prl")
 SEV = {"error": "error", "warning": "warning"}
+LIB_TABLES = ("sym-lib-table", "fp-lib-table")
+KIPRJMOD = re.compile(r"\$(\{KIPRJMOD\}|\(KIPRJMOD\))")
+LIB_URI = re.compile(r'(\(uri\s+)("(?:[^"\\]|\\.)*"|[^\s()"]+)')
+SHEET_FILE = re.compile(r'(\(property\s+"Sheet ?file"\s+)("(?:[^"\\]|\\.)*")')
+ERC_SYMBOL = re.compile(r"^Symbol (\S+)")
+ERC_TWO_NETS = re.compile(r"^Both (.+?) and (.+?) are attached")
+
+
+def _repoint(path, pattern, root, base=None):
+    """In the copied file `path`, rewrite the paths matched by group 2 of `pattern` that leave the project folder `root`
+    into the original absolute ones. A path without ${KIPRJMOD} starts at `base`, and is left alone without one."""
+    def new(m):
+        raw = m.group(2)
+        value = re.sub(r'\\(["\\])', r"\1", raw[1:-1]) if raw.startswith('"') else raw
+        if not value or not (base or KIPRJMOD.search(value)):
+            return m.group(0)
+        target = Path(os.path.normpath(os.path.join(base or root, KIPRJMOD.sub(lambda _: str(root), value))))
+        if os.path.isabs(value) or target.is_relative_to(root):
+            return m.group(0)
+        return m.group(1) + '"' + str(target).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    text = path.read_text(encoding="utf-8")
+    changed = pattern.sub(new, text)
+    if changed != text:
+        path.write_text(changed, encoding="utf-8")
 
 
 def _copy(project, tmp):
+    """A copy of the project folder in `tmp` for kicad-cli and the analysers. What the project takes from outside its folder
+    (${KIPRJMOD}/../ entries of the library tables, files of hierarchical sheets) keeps pointing at the originals."""
     dst = Path(tmp) / "p"
     shutil.copytree(project.dir, dst, ignore=IGNORE)
+    for name in LIB_TABLES:
+        if (dst / name).is_file():
+            _repoint(dst / name, LIB_URI, project.dir)
+    for sheet in dst.rglob("*.kicad_sch"):
+        _repoint(sheet, SHEET_FILE, project.dir, project.dir / sheet.parent.relative_to(dst))
     return dst
+
+
+def project_relative(value, folder):
+    """`value` (a string, or JSON data holding strings) with the paths of the temporary copy at `folder` written from
+    ${KIPRJMOD}: its random name would make the same finding look new and fixed on every run."""
+    if isinstance(value, list):
+        return [project_relative(v, folder) for v in value]
+    if isinstance(value, dict):
+        return {k: project_relative(v, folder) for k, v in value.items()}
+    if not isinstance(value, str):
+        return value
+    for path, name in ((folder, "${KIPRJMOD}"), (folder.parent, "${KIPRJMOD}/..")):
+        for form in dict.fromkeys((str(path.resolve()), str(path))):
+            value = value.replace(form, name)
+    return value
 
 
 def _run(cmd):
@@ -32,8 +79,8 @@ def _drc_json(ctx, folder, parity, out):
         cmd.append("--schematic-parity")
     code, text = _run(cmd + [str(folder / ctx.project.pcb.name)])
     if not out.exists():
-        raise RuntimeError(f"kicad-cli drc failed: {text[-300:]}")
-    return json.loads(out.read_text())
+        raise RuntimeError(f"kicad-cli drc failed: {project_relative(text, folder)[-300:]}")
+    return project_relative(json.loads(out.read_text()), folder)
 
 
 def _items(report):
@@ -113,6 +160,24 @@ def _drc(ctx):
     return Result(status, summary, findings, [], {"counts": {f"{s}:{t}": n for (s, t), n in counts.items()}})
 
 
+def _erc_where(ctx, v, sheet):
+    """Where an ERC violation shows on the board: the footprints of the symbols it names and, for two names on one net, the
+    first of them that is a board net. Its coordinates are on the schematic, so they are not kept."""
+    where = {"sheet": sheet}
+    texts = [it.get("description", "") for it in v.get("items", [])]
+    symbols = [m.group(1) for m in map(ERC_SYMBOL.match, texts) if m]
+    refs = [r for r in dict.fromkeys(symbols) if r in ctx.facts["footprints"]]     # power symbols have no footprint
+    if refs:
+        where["refs"] = refs
+    names = ERC_TWO_NETS.match(v.get("description", "")) if v.get("type") == "multiple_net_names" else None
+    for name in names.groups() if names else ():
+        net = next((n for n in (name, sheet + name, "/" + name) if n in ctx.facts["nets"]), None)
+        if net:
+            where["net"] = net
+            break
+    return where
+
+
 def _erc(ctx):
     ctx.progress("Running kicad-cli ERC")
     with tempfile.TemporaryDirectory() as tmp:
@@ -122,7 +187,7 @@ def _erc(ctx):
               str(folder / ctx.project.sch.name)])
         if not out.exists():
             raise RuntimeError("kicad-cli erc produced no report")
-        report = json.loads(out.read_text())
+        report = project_relative(json.loads(out.read_text()), folder)
     prov = [ctx.prov("schematic", "declared")]
     findings, counts = [], collections.Counter()
     for sheet in report.get("sheets", []):
@@ -130,7 +195,7 @@ def _erc(ctx):
             if v.get("severity") not in SEV:
                 continue
             f = _finding(v, prov)
-            f.where = {"sheet": sheet.get("path", "/")}  # schematic coordinates are not board coordinates
+            f.where = _erc_where(ctx, v, sheet.get("path", "/"))
             findings.append(f)
             counts[(v["severity"], v["type"])] += 1
     errors = sum(n for (s, _), n in counts.items() if s == "error")

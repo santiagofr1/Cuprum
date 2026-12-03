@@ -197,6 +197,7 @@ button.link { background: none; border: 0; color: #58a6ff; padding: 2px 4px; cur
 .fbody { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .tag { font-size: 10px; padding: 0 6px; border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); color: var(--muted); }
+.tag.sch-only { --ring: #6e7681; }
 .cb-grad { height: 10px; border-radius: 3px; margin: 4px 0; }
 .cb-ends { display: flex; justify-content: space-between; }
 #maps input[type=range] { vertical-align: middle; margin-left: 8px; }

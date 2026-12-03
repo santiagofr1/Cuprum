@@ -13,6 +13,7 @@ const STRINGS = {
   inputsNote: "Every value the checks used, with where it came from and why.",
   noFindings: "No findings.",
   newTag: "new",
+  schematicOnly: "schematic only",
   fixed: (n) => `Fixed since last run (${n})`,
   noMap: "No map",
   status: { notrun: "not run" },
@@ -134,20 +135,14 @@ function mapBox(row) {
 
 // ---- findings ----
 function focus(f) {
-  const w = f.where || {};
-  viewer.clearMarks();
-  if (typeof w.x === "number" && typeof w.y === "number") {
-    viewer.zoomTo(w.x, w.y, 6);
-    viewer.mark("finding", w.x, w.y, SEV_MARK[f.severity] || "warn", 0.8);
-  }
-  const net = w.net && board.nets.find((n) => n.name === w.net);
-  if (net) viewer.selectNet(net.code);
+  viewer.showFinding(f.where || {}, SEV_MARK[f.severity] || "warn");
   document.getElementById("r-board").scrollIntoView({ block: "nearest" });
 }
 
 function findingEl(f) {
   const w = f.where || {};
   const tags = (f.provenance || []).map((p) => h("span", { class: `tag src-${String(p.source).split(" ")[0]}` }, `${p.what} · ${p.source}`));
+  if (viewer.schematicOnly(w)) tags.unshift(h("span", { class: "tag sch-only" }, STRINGS.schematicOnly));
   const loc = [w.layer, w.net].filter(Boolean).join(" · ");
   const el = h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
     h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message),

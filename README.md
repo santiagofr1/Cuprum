@@ -58,7 +58,8 @@ changing the file.
    last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
    missing and still report what they can.
 5. **Read** the maps (current density, potential, temperature, hot loop) and the findings; click
-   a finding to jump to it on the board.
+   a finding to jump to it on the board (ERC findings highlight the parts they name; the ones with nothing on the board
+   are tagged "schematic only").
 6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
    the checks that ran as collapsible blocks with their findings, the ones that did not run with
    the reason, and an appendix of all the inputs; "Save report" downloads it. It is also

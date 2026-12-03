@@ -370,20 +370,46 @@ export class Viewer extends EventTarget {
     this.dispatchEvent(new CustomEvent("net-select", { detail: { net: code } }));
   }
 
-  selectFootprint(ref) {
-    const f = this.board && this.board.footprints.find((q) => q.ref === ref);
+  footprintsOf(refs) {
+    return this.board ? this.board.footprints.filter((f) => refs.includes(f.ref)) : [];
+  }
+
+  // outline one footprint or a list of them and frame them all; refs that are not on the board are ignored
+  selectFootprint(refs) {
+    const found = this.footprintsOf([].concat(refs));
     this.clearFootprint();
-    if (!f) return;
-    const [x0, y0, x1, y1] = f.bbox;
+    if (!found.length) return;
     const pad = 1.5;
     this.fpHl = el("g", { class: "fp-hl" }, this.gMarks);
-    el("rect", { x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad,
-      class: "fp-hl-rect" }, this.fpHl);
+    for (const { ref, bbox: [x0, y0, x1, y1] } of found) {
+      el("rect", { x: x0 - pad, y: y0 - pad, width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad,
+        class: "fp-hl-rect", "data-ref": ref }, this.fpHl);
+    }
+    const edge = (i, pick) => pick(...found.map((f) => f.bbox[i]));
+    const x0 = edge(0, Math.min), y0 = edge(1, Math.min), x1 = edge(2, Math.max), y1 = edge(3, Math.max);
     const { w, h } = this._size();
     const size = Math.max(x1 - x0, y1 - y0) + 2 * pad + 6;
     this.view = { cx: this.flipped ? this._bounds().x0 + this._bounds().x1 - (x0 + x1) / 2 : (x0 + x1) / 2,
       cy: (y0 + y1) / 2, s: Math.min(w, h) / size };
     this._applyView();
+  }
+
+  // show what a finding points at: its position, or else its footprints, and its net; what was shown before is cleared
+  showFinding(where, mark) {
+    this.clearMarks();
+    this.clearSelection();
+    const net = where.net && this.board.nets.find((n) => n.name === where.net);
+    if (net) this.selectNet(net.code);
+    if (typeof where.x === "number" && typeof where.y === "number") {
+      this.zoomTo(where.x, where.y, 6);
+      this.mark("finding", where.x, where.y, mark, 0.8);
+    } else if (where.refs) this.selectFootprint(where.refs);
+  }
+
+  // a finding of the schematic with nothing to show on the board
+  schematicOnly(where) {
+    return where.sheet !== undefined && typeof where.x !== "number" && !this.footprintsOf(where.refs || []).length &&
+      !(this.board && this.board.nets.some((n) => n.name === where.net));
   }
 
   clearFootprint() {

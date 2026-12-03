@@ -20,6 +20,7 @@ const STRINGS = {
   openReport: "Open report",
   saveReport: "Save report",
   newTag: "new",
+  schematicOnly: "schematic only",
   fixed: (n) => `Fixed since last run (${n})`,
   counts: { pass: "pass", warn: "warn", fail: "fail", info: "info", skipped: "skipped", notrun: "not run" },
   error: "Could not run",
@@ -309,6 +310,7 @@ export class Results {
   _finding(f) {
     const w = f.where || {};
     const tags = (f.provenance || []).map((p) => h("span", { class: `tag src-${p.source}` }, `${p.what} · ${p.source}`));
+    if (this.viewer.schematicOnly(w)) tags.unshift(h("span", { class: "tag sch-only" }, STRINGS.schematicOnly));
     const row = h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
       h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message), w.layer || w.net ? h("div", { class: "muted small" }, STRINGS.loc(w)) : null,
         h("div", { class: "tags" }, tags)));
@@ -317,14 +319,7 @@ export class Results {
   }
 
   focusFinding(f) {
-    const w = f.where || {};
-    const v = this.viewer;
-    v.clearMarks();
-    if (typeof w.x === "number" && typeof w.y === "number") {
-      v.zoomTo(w.x, w.y, 6);
-      v.mark("finding", w.x, w.y, SEV_MARK[f.severity] || "warn", 0.8);
-    }
-    if (w.net) this.form.selectNetByName(w.net);
+    this.viewer.showFinding(f.where || {}, SEV_MARK[f.severity] || "warn");
   }
 
   // ---- maps ----

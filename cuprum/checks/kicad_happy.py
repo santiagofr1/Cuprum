@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from . import Check, Finding, Result, register
-from .integrity import _copy
+from .integrity import _copy, project_relative
 from .parts import part_where
 
 TIMEOUT_S = 120
@@ -69,11 +69,11 @@ def _kicad_happy(ctx):
         folder = _copy(ctx.project, Path(tmp) / "src")
         sch = folder / ctx.project.sch.name if ctx.project.sch else None
         try:
-            emc = analyse(skills, folder / ctx.project.pcb.name, sch, work) if sch else None
+            emc = project_relative(analyse(skills, folder / ctx.project.pcb.name, sch, work), folder) if sch else None
         except subprocess.TimeoutExpired:
             return Result("skipped", f"kicad-happy did not finish within {TIMEOUT_S} s")
         except RuntimeError as e:
-            return Result("skipped", str(e))
+            return Result("skipped", project_relative(str(e), folder))
     if emc is None:
         return Result("skipped", "the project has no schematic")
     items = [f for f in emc.get("findings", []) if not f.get("suppressed")]

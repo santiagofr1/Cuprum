@@ -148,8 +148,8 @@ shapely `simplify(0.005)`.
 ## Viewer (web/viewer.js)
 
 - One inline `<svg>` with `viewBox` in mm. Groups in draw order: outline, copper layers
-  (bottom first), vias, pads, footprint outlines, highlight, overlays (results), reference texts,
-  marks.
+  (bottom first), vias, pads, footprint outlines, overlays (results), reference texts, marks; the
+  highlight sits between the copper and the vias.
 - Colours: F.Cu `#c83434`, B.Cu `#4d7fc4`, inner layers `#c2a000`, `#3fa34d`, `#a050c0`, …;
   copper at 0.75 opacity, pads `#d4a017`, vias `#b0b0b0`, outline `#d0d0d0` on a `#111` background.
 - Pan: drag. Zoom: wheel around the cursor (factor 1.15). "Fit" button fits the board.
@@ -157,7 +157,8 @@ shapely `simplify(0.005)`.
   one layer also hides with that layer. "View from below" mirrors the view (scale(-1,1)), draws B.Cu
   on top and fades the pads and outlines that exist only on the side facing away.
 - Hover a pad: tooltip `J1.2 · /V_Load`. Click a pad: select its net (everything else dims to
-  0.25 opacity, the net's copper is drawn bright in a highlight group) and emit a
+  0.25 opacity, the net's copper is drawn semi-transparent in its layer colour with a light edge and
+  its pads and vias get a white ring) and emit a
   `pad-click` event with the pad id (form.js uses it in pick mode). Esc clears.
 - Overlays API (used by results.js): `viewer.setOverlay(name, {image, bbox} | svgString, layer)`,
   `viewer.clearOverlay(name)`, `viewer.zoomTo(x, y, mm)`, `viewer.mark(id, x, y, severity)`.

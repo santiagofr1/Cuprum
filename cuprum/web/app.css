@@ -64,7 +64,7 @@ main { flex: 1; display: flex; min-height: 0; }
 /* Viewer drawing */
 .cu { opacity: .75; }
 .sel-active .cu { opacity: .25; }
-.sel-active .pads > :not(.pad-hi), .sel-active .vias > :not(.via-hi) { opacity: .25; }
+.sel-active .pads > :not(.pad-hi, .hole), .sel-active .vias > :not(.via-hi, .hole) { opacity: .25; } /* drill holes stay dark */
 .pads path { fill: #d4a017; cursor: pointer; }
 .pads path:hover { fill: #ffd04a; }
 .pads path.far, .fp-outline.far { opacity: .35; }
@@ -72,9 +72,11 @@ main { flex: 1; display: flex; min-height: 0; }
 .via-ring { fill: #b0b0b0; }
 .fp-outline { fill: none; stroke: #8a8a8a; stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .6; }
 .fp-outline.back { stroke-dasharray: 3 3; }
-.ref-text { fill: #e6e6e6; font-family: system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.ref-text { fill: #e6e6e6; paint-order: stroke; stroke: #111; stroke-width: .22px; stroke-linejoin: round; font-family: system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .outline { fill: none; stroke: #d0d0d0; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.hl path { fill-opacity: 1; }
+.hl path { fill-opacity: .6; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.pads path.pad-hi { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.vias circle.via-hi { stroke: #fff; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .mark { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .fp-hl-rect { fill: none; stroke: #58a6ff; stroke-width: 2; vector-effect: non-scaling-stroke; }
 #viewer svg.picking { cursor: crosshair; }

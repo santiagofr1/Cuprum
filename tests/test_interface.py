@@ -174,3 +174,25 @@ def test_view_from_below(page):
     # a reload that resets the view also resets the order and the checkbox
     js(page, f"{v}.setBoard({v}.board)")
     assert js(page, top)[-1] == "F.Cu" and not layer_box(page, "View from below").is_checked()
+
+
+# ---------------------------------------------------------------- selected net (#5)
+@need_boards
+def test_highlight_stays_under_parts(page):
+    v = "window.cuprum.viewer"
+    click_pad(page, "J1.3")
+    assert js(page, f"{v}.netName.get({v}.selectedNet)") == "GND"
+    order = js(page, f"[...{v}.root.children].map(n => n.dataset.layer ? 'cu' : n.getAttribute('class'))")
+    assert order == ["outline-g", "cu", "cu", "hl", "vias", "pads", "footprints", "overlays", "refs", "marks"]
+    mouse_click(page, layer_box(page, "View from below"))
+    assert js(page, f"[...{v}.root.children].map(n => n.dataset.layer ? 'cu' : n.getAttribute('class'))") == order
+    path = page.locator("#viewer .hl path").last
+    style = path.evaluate("n => { const s = getComputedStyle(n); return [n.getAttribute('fill'), s.fillOpacity, s.strokeWidth, s.vectorEffect, s.stroke] }")
+    assert style[0] in ("#c83434", "#4d7fc4") and style[1:4] == ["0.6", "1.5px", "non-scaling-stroke"]      # the layer's own colour
+    assert style[4].startswith("rgb(")
+    ringed = page.locator("#viewer .pads path.pad-hi").first.evaluate("n => { const s = getComputedStyle(n); return [s.stroke, s.strokeWidth] }")
+    assert ringed == ["rgb(255, 255, 255)", "2px"]
+    assert page.locator("#viewer .vias circle.via-hi").first.evaluate("n => getComputedStyle(n).stroke") == "rgb(255, 255, 255)"
+    ref = page.locator("#viewer .refs .ref-text").first
+    assert ref.evaluate("n => { const s = getComputedStyle(n); return [s.paintOrder, s.stroke, s.pointerEvents] }") == ["stroke", "rgb(17, 17, 17)", "none"]
+    assert "scale(-1 1)" in ref.get_attribute("transform")

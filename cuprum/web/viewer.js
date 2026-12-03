@@ -93,6 +93,8 @@ export class Viewer extends EventTarget {
       }
       this.gCopper[name] = grp;
     }
+    this.gHl = g("hl"); // the selected net: above the copper, below vias, pads, outlines and references
+    this.gHl.style.pointerEvents = "none";
 
     this.gVias = g("vias");
     for (const v of b.vias) {
@@ -133,8 +135,6 @@ export class Viewer extends EventTarget {
       this.refTexts.push({ ref: f.ref, x: (f.bbox[0] + f.bbox[2]) / 2, y: (f.bbox[1] + f.bbox[3]) / 2 });
     }
 
-    this.gHl = g("hl");
-    this.gHl.style.pointerEvents = "none";
     this.gOverlay = g("overlays");
     this.gOverlay.style.pointerEvents = "none";
     this.gRefs = g("refs");
@@ -153,7 +153,7 @@ export class Viewer extends EventTarget {
   // Bottom view draws B.Cu last (on top); top view draws F.Cu last.
   _orderLayers() {
     const order = this.flipped ? [...this.layerNames] : [...this.layerNames].reverse();
-    for (const name of order) this.root.insertBefore(this.gCopper[name], this.gVias);
+    for (const name of order) this.root.insertBefore(this.gCopper[name], this.gHl);
   }
 
   _applyVisibility() {
@@ -410,7 +410,7 @@ export class Viewer extends EventTarget {
       if (!this.layerVisible[name]) continue;
       for (const e of this.board.copper[name] || []) {
         if (String(e.net) !== net) continue;
-        el("path", { d: e.d, fill: lighten(this.layerColors[name]), "fill-rule": "evenodd" }, this.gHl);
+        el("path", { d: e.d, fill: this.layerColors[name], stroke: lighten(this.layerColors[name]), "fill-rule": "evenodd" }, this.gHl);
       }
     }
     for (const n of this.gPads.children) n.classList.toggle("pad-hi", n.dataset.net === net);

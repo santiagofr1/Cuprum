@@ -18,7 +18,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 | ![Nets tab with inferred and declared voltages](docs/screenshots/nets.png) | ![A current case: 14.5 A in at J1, 7.25 A out at each MOSFET drain](docs/screenshots/currents.png) |
 | **Nets.** Kind and maximum voltage of every net, inferred from names and regulators, then confirmed. | **Currents.** Click the pads where current enters and leaves; the solver finds the path. |
 | ![Current density map over the load net](docs/screenshots/density.png) | ![Coupled temperature map](docs/screenshots/thermal.png) |
-| **Current density.** Copper loaded beyond its IPC-2221 width turns red; here a 1.3 mm strip carries 5.7 A. | **Temperature.** Part heat plus copper I²R, both layers, natural convection and radiation. |
+| **Current density.** The current of each cross section against what IPC-2221 allows for its width (red above it); here the most loaded one, 8.1 mm wide by the first MOSFET, carries all 14.5 A at 0.81 x. | **Temperature.** Part heat plus copper I²R, both layers, natural convection and radiation. |
 | ![Voltage drop map](docs/screenshots/potential.png) | ![Self-contained HTML report](docs/screenshots/report.png) |
 | **Voltage drop.** Potential across the copper of each current case. | **Report.** One HTML file with the zoomable board, every finding and every input with its source. |
 

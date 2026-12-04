@@ -80,6 +80,8 @@ class DCResult:
     loss_w: float = 0.0
     via_loss_w: float = 0.0
     errors: List[str] = field(default_factory=list)
+    Jx: Dict[str, np.ndarray] = field(default_factory=dict)   # A/mm towards +x (columns)
+    Jy: Dict[str, np.ndarray] = field(default_factory=dict)   # A/mm towards +y (rows)
 
     def cell_xy(self, i, j):
         return self.grid.x0 + j * self.step, self.grid.y0 + i * self.step
@@ -156,6 +158,23 @@ def _gradient(V, axis, step):
     left = ~both & ~r & fin(lo) & fin(V)
     d[left] = (V - lo)[left] / step
     return d
+
+
+def edge_currents(V, gs):
+    """(current from each cell to its neighbour at +x (ny, nx-1), the same towards +y (ny-1, nx)) in A; 0 where an end
+    is not live. These are the currents of the network itself: their sum over a cut is exactly what crosses it."""
+    out = []
+    for axis in (1, 0):
+        a, c = (V[:-1, :], V[1:, :]) if axis == 0 else (V[:, :-1], V[:, 1:])
+        ok = np.isfinite(a) & np.isfinite(c)
+        out.append(np.where(ok, _edge_g(gs, V.shape, axis) * np.nan_to_num(a - c), 0.0))
+    return out[0], out[1]
+
+
+def current_density(V, gs, step):
+    """(Jx, Jy) in A/mm per cell, from the potential gradient and the sheet conductance; 0 outside live copper."""
+    s = gs if np.isscalar(gs) else np.nan_to_num(gs)
+    return tuple(np.where(np.isfinite(V), -s * _gradient(V, axis, step), 0.0) for axis in (1, 0))
 
 
 def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperature=None, progress=None):
@@ -289,9 +308,8 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     loss_total = 0.0
     for name in stack.names:
         Vn = V[name]
-        s = np.nan_to_num(gs[name]) if not np.isscalar(gs[name]) else gs[name]
-        dx, dy = _gradient(Vn, 1, used), _gradient(Vn, 0, used)
-        res.Js[name] = np.where(live[name], s * np.hypot(dx, dy), 0.0)
+        res.Jx[name], res.Jy[name] = current_density(Vn, gs[name], used)
+        res.Js[name] = np.hypot(res.Jx[name], res.Jy[name])
         lc = np.zeros((ny, nx))
         for axis in (0, 1):
             a, c = (Vn[:-1, :], Vn[1:, :]) if axis == 0 else (Vn[:, :-1], Vn[:, 1:])

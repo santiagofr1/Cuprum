@@ -63,7 +63,8 @@ cuprum/
                           decoupling) with kicad_happy.py, assembly.py, circuit.py (SPICE, user simulations),
                           history.py (runs last); netpath.py is the shortest-path-along-copper helper
                           (raster graph of one net, all layers, vias as edges) used by the hot loop and decoupling
-  solvers/                dc.py (current/voltage FEM on the grid), thermal.py (conductance network, pure numpy),
+  solvers/                dc.py (current/voltage FEM on the grid), sections.py (cross sections of the copper and
+                          their current), thermal.py (conductance network, pure numpy),
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
@@ -393,11 +394,11 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Integrity | DRC + schematic parity | `kicad-cli pcb drc --schematic-parity --severity-all --refill-zones --format json` | no errors |
 | Integrity | ERC | `kicad-cli sch erc --format json`; schematic coordinates are not board coordinates, so a finding carries `where.sheet`, `where.refs` (the symbols it names that have a footprint on the board; power symbols have none) and, for two names on one net, `where.net` (the first of them that is a board net) | no errors |
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole-to-copper, silk text) plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors |
-| Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding); findings give x, y and the nearest pad of the case net ("near J1.2 at (x, y)"); I_local = Js × local width (2 × the radius of the largest inscribed disk containing the cell) vs the IPC-2221 current (k 0.048 outer, 0.024 inner) for `copper_rise_c`; cells within 1 mm of an injection pad are skipped (radial spreading) | max ratio ≤ 1 (warn > 0.8) |
+| Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding), then the cross section through every live cell (`solvers/sections.py`): the signed current that crosses it vs the IPC-2221 current (k 0.048 outer, 0.024 inner) of its width for `copper_rise_c`; cells within 1 mm of an injection pad get no verdict (sections of other cells may cross those zones); a finding gives the width, the current, x, y and the nearest pad of the case net ("near J1.2 at (x, y)"), one per hot region and per section. Concentration peaks apart, as info (at most 10): a cell at least 2.5 times denser than the average of its own section and denser than IPC allows per mm of that section | max section ratio ≤ 1 (warn > 0.8); peaks never change it |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
 | Current | Thermal reliefs | spokes of pads in a current path: solver current vs spoke capacity | ≤ 1 |
-| Current | Fusing | Onderdonk: the narrowest copper in a fault path must survive `fault_amps` for 1 s | survives |
+| Current | Fusing | Onderdonk on the same sections: the current of each one, scaled to `fault_amps`, must not fuse its width x copper thickness in 1 s | survives |
 | Voltage | DC drop | solver: drop between injections, loss in W | drop ≤ 2 % of v_max (warn) |
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
@@ -429,8 +430,20 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   vias and plated holes join their layers with barrel conductance; injections spread over the
   pad's cells; reference = first injection; solve only the component connected to it
   (`connected_components`), report pads that are not connected. Output: potential per cell,
-  current density per cell (A/mm, from the potential gradient × sheet conductance), current per
-  via.
+  current density per cell (A/mm, from the potential gradient × sheet conductance; magnitude and signed x and y
+  components), current per via.
+- **sections.py**: for every live cell of a layer, the straight chord across the copper through it, perpendicular to the
+  current (J averaged over 0.6 mm), tried up to 30 degrees to each side in 10 degree steps (line orientations are
+  multiples of 10 degrees), extended both ways until it leaves live copper; the shortest one is the section of the cell
+  and its length the width. A chord is a digital line (one cell per column, or per row beyond 45 degrees) and its
+  current is the signed sum of the network currents of the grid edges that cross it, absolute value at the end: the
+  integral of J·n along the chord, exact on the grid, so a cut from edge to edge carries the conserved current and no
+  section of a case carries more than what enters it. All the cells of a digital line share their runs, so a layer
+  costs one sort per orientation and every live cell is evaluated (no screening): about 1 s for both layers of the
+  GND of Potencia (250 k live cells), 4 s for a layer of 2.9 M.
+- **width.py** `local_width`: local thickness, 2 × the radius of the largest inscribed disk containing the cell (disk
+  radii quantized above 8 cells); right-angle corners stay narrower. The capacity check uses only the distance
+  transform it returns with it.
 - **thermal.py** (pure numpy, no pcbnew; `thermal_board.py` builds the model from the board). Grid over the whole
   board, step 0.5 mm, coarsened (steps of 0.05 mm) until at most 400 k cells per layer; one node per cell per copper layer
   inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4·t_share`, `t_share` = board thickness /

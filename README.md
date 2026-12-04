@@ -16,7 +16,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 | | |
 |---|---|
 | ![Nets tab with inferred and declared voltages](docs/screenshots/nets.png) | ![A current case: 14.5 A in at J1, 7.25 A out at each MOSFET drain](docs/screenshots/currents.png) |
-| **Nets.** Kind and maximum voltage of every net, inferred from names and regulators, then confirmed. | **Currents.** Click the pads where current enters and leaves; the solver finds the path. |
+| **Nets.** Kind and maximum voltage of every net, inferred from names and regulators, then confirmed. | **Currents.** Choose a net, check the proposed pads and type one total; the solver finds the path. |
 | ![Current density map over the load net](docs/screenshots/density.png) | ![Coupled temperature map](docs/screenshots/thermal.png) |
 | **Current density.** The current of each cross section against what IPC-2221 allows for its width (red above it); here the most loaded one, 8.1 mm wide by the first MOSFET, carries all 14.5 A at 0.81 x. | **Temperature.** Part heat plus copper I²R, both layers, natural convection and radiation. |
 | ![Voltage drop map](docs/screenshots/potential.png) | ![Self-contained HTML report](docs/screenshots/report.png) |
@@ -53,8 +53,11 @@ changing the file.
    showing where it came from: declared (green), symbol field (blue), inferred (yellow),
    default (grey) or missing (red). Hover for the reason. For a part on a heatsink, enter θjc, θcs and the θsa of its
    heatsink (parts can share one) to get its junction temperature.
-3. **Declare currents** in the Currents tab: create a case, press "Pick pads" and click the pads
-   where current enters and leaves the net.
+3. **Declare currents** in the Currents tab: create a case on a net and its likely pads come proposed (connectors and
+   regulator outputs as entries; MOSFETs, shunts, diodes and the like as exits; the other way round on ground), ringed
+   as inferred until you confirm or save. Type the total current: it is split in equal parts among the parts on each
+   side, and every value stays editable. Tick other pads of the net in the list, or press "Pick pads" and click on the
+   board to add or remove them.
 4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
    last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
    missing and still report what they can.

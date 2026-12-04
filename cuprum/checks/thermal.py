@@ -5,7 +5,7 @@ import numpy as np
 from shapely.geometry import Point
 
 from ..config import is_heatsinked
-from ..geometry import MM, pad_geom
+from ..geometry import MM, net_copper, pad_geom
 from . import Check, Finding, Result, fmt, register, worst_status
 from .context import MISSING_TEXT
 from .maps import colorize, overlay
@@ -232,6 +232,9 @@ def _junction_without(ctx):
     return res if res.findings else Result("skipped", MISSING_TEXT["heat"][0])
 
 
+SINK_COVER = 0.5       # share of a thermal pad that copper on another layer must lie under to take its heat
+
+
 def exposed_pad(fp):
     """The thermal/exposed pad of a footprint (pcbnew pad) or None: SMD footprints with 3+ pads."""
     import pcbnew
@@ -256,6 +259,17 @@ def _vias_in(ctx, pad):
     return n
 
 
+def _heat_exit(ctx, pad):
+    """Does copper of the pad's net on another layer cover enough of the pad to take its heat (vias aside)? A track that
+    only passes under it does not."""
+    if not pad.GetNetname():
+        return False
+    under = pad_geom(pad, pad.GetLayer())
+    return any(net_copper(ctx.board, pad.GetNetname(), layer, include_vias=False).intersection(under).area
+               >= SINK_COVER * under.area
+               for layer in ctx.board.GetEnabledLayers().CuStack() if layer != pad.GetLayer())
+
+
 def _vias(ctx):
     power = {}
     for name in ctx.scenarios():
@@ -272,11 +286,15 @@ def _vias(ctx):
             continue
         need, have = n_vias_needed(row["power"].value), _vias_in(ctx, pad)
         rows.append({"ref": ref, "power_w": row["power"].value, "needed": need, "vias": have})
-        ok = have >= need
+        sink = have >= need or _heat_exit(ctx, pad)
+        ok = have >= need or not sink
         status = "warn" if not ok else status
-        findings.append(Finding("info" if ok else "warning",
-                                f"{ref} ({row['value']}): {have} vias under its thermal pad for {fmt(row['power'].value, 3)} W "
-                                f"(at least {need}, one per {VIA_W_PER_VIA} W)",
+        text = (f"{ref} ({row['value']}): {have} vias under its thermal pad for {fmt(row['power'].value, 3)} W "
+                f"(at least {need}, one per {VIA_W_PER_VIA} W)" if sink else
+                f"{ref} ({row['value']}): no copper of {pad.GetNetname() or 'its pad'} on another layer to take its "
+                f"{fmt(row['power'].value, 3)} W through vias; give the pad more copper area on "
+                f"{ctx.board.GetLayerName(pad.GetLayer())}, or add copper on another layer and stitch it")
+        findings.append(Finding("info" if ok else "warning", text,
                                 {"x": round(MM(pad.GetPosition().x), 3), "y": round(MM(pad.GetPosition().y), 3),
                                  "layer": ctx.stack.names[0], "refs": [ref]}, _prov(ctx, row)[:1], {"vias": have, "needed": need}))
     if not rows:

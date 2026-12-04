@@ -101,7 +101,13 @@ def _clearance(ctx):
     findings, rows, checked = [], [], 0
     for n in ctx.merged["nets"]:
         low = ctx.v_low(n["name"])
-        if low:                                       # distances are judged with what the circuit can put there
+        reason = low and ctx.accepted("voltage.low", nets=[n["name"]])
+        if reason:                                    # accepted: the declared value stands
+            findings.append(Finding("info",
+                f"accepted ({reason}): {n['name']} is declared at {fmt(vmax[n['name']])} V though {low['why']} could put "
+                f"{fmt(low['value'])} V on it", {"net": n["name"]},
+                [ctx.v_prov(n["name"]), ctx.prov("accepted in cuprum.toml", "declared")]))
+        elif low:                                     # distances are judged with what the circuit can put there
             findings.append(Finding("warning",
                 f"{n['name']} is declared at {fmt(vmax[n['name']])} V but can reach {fmt(low['value'])} V "
                 f"({low['why']}): distances are judged with {fmt(low['value'])} V",
@@ -160,7 +166,7 @@ def _clearance(ctx):
     worst = min((r["distance_mm"] / r["required_mm"] for r in rows), default=None)
     if fails:
         return Result("fail", f"{len(fails)} net pairs below {PROV}", findings, [], {"rows": rows})
-    unknown = [f for f in findings if f.severity == "info"]
+    unknown = [f for f in findings if f.severity == "info" and f.message.startswith("voltage of ")]
     low = sum(1 for f in findings if f.severity == "warning") - len(missing)
     summary = (f"{checked} net pairs with more than {MIN_DELTA_V:g} V between them are close enough to matter, all meet {PROV}"
                + (f" ({COATING})" if any(r["table"] == "B4" for r in rows) else "")

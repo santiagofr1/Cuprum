@@ -73,14 +73,7 @@ def false_positive(ctx, item):
 
 
 def accepted_reason(ctx, item):
-    """The reason of the [[accept]] entry of cuprum.toml that covers a finding, or None. An entry names a rule and,
-    optionally, a part (ref) and a net; it needs a reason."""
-    for a in ctx.declared.accepted:
-        if a.get("rule") == item.get("rule_id") and a.get("reason") \
-                and (not a.get("ref") or a["ref"] in (item.get("components") or [])) \
-                and (not a.get("net") or a["net"] in (item.get("nets") or [])):
-            return str(a["reason"])
-    return None
+    return ctx.accepted(item.get("rule_id"), item.get("components") or [], item.get("nets") or [])
 
 
 def _kicad_happy(ctx):

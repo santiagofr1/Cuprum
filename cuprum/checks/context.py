@@ -134,6 +134,15 @@ class Context:
         n = self._nets.get(name)
         return n.get("v_low") if n else None
 
+    def accepted(self, rule, refs=(), nets=()):
+        """The reason of the [[accept]] entry of cuprum.toml that covers a finding of `rule`, or None. An entry names a
+        rule and, optionally, a part (ref) and a net; it needs a reason."""
+        for a in self.declared.accepted:
+            if a.get("rule") == rule and a.get("reason") and (not a.get("ref") or a["ref"] in refs) \
+                    and (not a.get("net") or a["net"] in nets):
+                return str(a["reason"])
+        return None
+
     def moves_with(self, a, b):
         """Do two nets rise and fall together (declared on either one, directly or through others)?"""
         def root(n):

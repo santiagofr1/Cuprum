@@ -49,3 +49,16 @@ def test_plain_corners():
     assert corners([((0, 0), (10, 0)), ((10, 0), (6, 4))]) == [("acute", 10, 0)]      # 45 degrees with no trunk
     assert corners([((0, 0), (10, 0)), ((10, 0), (14, 4))]) == []
     assert corners(WHOLE + [((10, 3), (10, 8))]) == []                                # does not reach the track
+
+
+@pytest.mark.parametrize("copy", [((3, 0), (7, 0)), ((0, 0), (7, 0)), ((7, 0), (3, 0)), ((0, 0), (10, 0)), ((6, 0), (14, 0))],
+                         ids=["inside", "same start", "backwards", "duplicate", "partly"])
+def test_tracks_lying_on_each_other_are_reported(copy):
+    assert [c[0] for c in corners([((0, 0), (10, 0)), copy])] == ["overlap"]
+
+
+def test_tracks_in_line_or_side_by_side_do_not_overlap():
+    assert corners([((0, 0), (10, 0)), ((10, 0), (20, 0))]) == []
+    assert corners([((0, 0), (10, 0)), ((12, 0), (20, 0))]) == []
+    assert corners([((0, 0), (10, 0)), ((0, 1), (10, 1))]) == []
+    assert corners([((0, 0), (7, 7)), ((2, 2), (5, 5))]) == [("overlap", 3.5, 3.5)]

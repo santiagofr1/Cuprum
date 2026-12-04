@@ -77,7 +77,7 @@ changing the file.
 
 | Group | What it looks at |
 |---|---|
-| Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less, and a stackup that is missing or differs from the declared copper |
+| Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less and tracks lying on each other, and a stackup that is missing or differs from the declared copper |
 | Current | current density of the real copper, vias, thermal reliefs, fusing, and the capacity of each power net |
 | Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B) |
 | Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |
@@ -144,6 +144,11 @@ sense_ref = "R45.2"          # ground pad the low side of the shunt is measured 
 rule = "GP-001"              # a kicad-happy finding that is fine here; ref and net narrow it down
 net = "Net-(Q1-G)"
 reason = "the gate is referenced to V_Load"
+
+[[accept]]
+rule = "voltage.low"         # a v_max declared lower than what the circuit allows, and rightly so
+net = "/V_sense"
+reason = "the ADC input never sees the op-amp rail"
 ```
 
 A `v_max` declared lower than what op-amp outputs or resistors can put on the net is reported, and distances are

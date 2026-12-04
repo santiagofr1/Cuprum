@@ -246,10 +246,13 @@ def _fab(ctx):
             continue
         findings.append(_finding(v, prov))
         counts[v["type"]] += 1
+    guessed = [n for n in ctx.stack.names if ctx.stackup_entry(n)["source"] == "default"]
+    assumed = (f"; copper weight assumed on {', '.join(guessed)} ({fmt(ctx.stackup_entry(guessed[0])['value'])} um: neither "
+               "in the board stackup nor declared), and heavier copper has stricter limits" if guessed else "")
     if not findings:
-        return Result("pass", f"meets the {fab} fab rules", [], [], {"fab": fab, "limits": lim})
+        return Result("pass", f"meets the {fab} fab rules{assumed}", [], [], {"fab": fab, "limits": lim})
     summary = f"{len(findings)} violations of the {fab} rules (" + ", ".join(f"{t} x{n}" for t, n in counts.most_common(6)) + ")"
-    return Result("fail" if any(f.severity == "error" for f in findings) else "warn", summary, findings, [],
+    return Result("fail" if any(f.severity == "error" for f in findings) else "warn", summary + assumed, findings, [],
                   {"fab": fab, "counts": dict(counts), "limits": lim})
 
 
@@ -305,9 +308,40 @@ def _kinds(legs):
     return sorted(found)
 
 
+ON_LINE = 1e3          # nm: how far off a straight line the end of a track on it may be
+MIN_OVERLAP = 1e4      # nm
+
+
+def track_overlaps(tracks):
+    """[(net, layer, x, y)] of the middle of every stretch where two straight tracks of one net and layer lie on the
+    same line."""
+    groups = collections.defaultdict(list)
+    for t in tracks:
+        a, b = (t.GetStart().x, t.GetStart().y), (t.GetEnd().x, t.GetEnd().y)
+        if a != b:
+            groups[(t.GetNetname(), t.GetLayer())].append((a, b))
+    out = []
+    for (net, layer), segments in sorted(groups.items()):
+        for i, first in enumerate(segments):
+            for second in segments[i + 1:]:
+                long, short = (first, second) if math.dist(*first) >= math.dist(*second) else (second, first)
+                (ax, ay), (bx, by) = long
+                dx, dy = bx - ax, by - ay
+                length = math.hypot(dx, dy)
+                if any(abs((x - ax) * dy - (y - ay) * dx) / length > ON_LINE for x, y in short):
+                    continue
+                lo, hi = sorted(((x - ax) * dx + (y - ay) * dy) / length for x, y in short)
+                lo, hi = max(lo, 0), min(hi, length)
+                if hi - lo > MIN_OVERLAP:
+                    mid = (lo + hi) / 2 / length
+                    out.append((net, layer, ax + dx * mid, ay + dy * mid))
+    return out
+
+
 def track_corners(board):
-    """[(kind "right" | "acute", net name, layer name, x, y)] where straight tracks of one net and layer meet at 90
-    degrees or less, outside pads and vias. A branch at 45 degrees off a track that goes through is not one."""
+    """[(kind "right" | "acute" | "overlap", net name, layer name, x, y)]: where straight tracks of one net and layer
+    meet at 90 degrees or less outside pads and vias (a branch at 45 degrees off a track that goes through is not one),
+    and where they lie on top of each other."""
     tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
     vias = {(v.GetPosition().x, v.GetPosition().y) for v in board.GetTracks() if v.GetClass() == "PCB_VIA"}
     pads = collections.defaultdict(list)
@@ -320,21 +354,23 @@ def track_corners(board):
         if not kinds or (x, y) in vias or any(p.IsOnLayer(layer) and p.HitTest(pcbnew.VECTOR2I(x, y)) for p in pads[net]):
             continue
         out += [(kind, net, board.GetLayerName(layer), MM(x), MM(y)) for kind in kinds]
-    return out
+    return out + [("overlap", net, board.GetLayerName(layer), MM(x), MM(y))
+                  for net, layer, x, y in track_overlaps(tracks)]
+
+
+CORNER_TEXT = {"right": "90 degree corner in a track", "acute": "acute angle in a track",
+               "overlap": "tracks lying on top of each other"}
 
 
 def _angles(ctx):
     corners = track_corners(ctx.board)
-    findings = [Finding("warning",
-                        f"{'acute angle' if kind == 'acute' else '90 degree corner'} in a track of {net} on {layer} "
-                        f"at ({fmt(x, 5)}, {fmt(y, 5)})",
+    findings = [Finding("warning", f"{CORNER_TEXT[kind]} of {net} on {layer} at ({fmt(x, 5)}, {fmt(y, 5)})",
                         {"x": round(x, 3), "y": round(y, 3), "layer": layer, "net": net}, [ctx.prov("tracks of the board", "declared")])
                 for kind, net, layer, x, y in corners]
-    right = sum(c[0] == "right" for c in corners)
-    acute = len(corners) - right
-    return Result("warn" if corners else "pass",
-                  f"{right} corners at 90 degrees, {acute} acute angles" if corners else "no corners at 90 degrees or less",
-                  findings, [], {"right": right, "acute": acute})
+    count = collections.Counter(c[0] for c in corners)
+    summary = (f"{count['right']} corners at 90 degrees, {count['acute']} acute angles, {count['overlap']} overlapping tracks"
+               if corners else "no corners at 90 degrees or less and no overlapping tracks")
+    return Result("warn" if corners else "pass", summary, findings, [], {k: count[k] for k in CORNER_TEXT})
 
 
 def _stackup(ctx):

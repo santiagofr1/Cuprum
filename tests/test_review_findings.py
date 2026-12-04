@@ -137,6 +137,22 @@ def test_track_angles_and_stackup(low):
     ctx = low[2]
     angles = run(ctx, "integrity.angles")
     assert angles.status == "warn" and all("x" in f.where for f in angles.findings)
-    assert len(angles.findings) == angles.data["right"] + angles.data["acute"] > 0
+    assert len(angles.findings) == sum(angles.data.values()) and angles.data["overlap"] > 0
+    print("\nreviewed revision:", angles.summary)
     stack = run(ctx, "integrity.stackup")
     assert stack.status == "warn" and "no stackup" in stack.findings[0].message
+
+
+def test_an_understated_voltage_can_be_accepted_with_a_reason(boards):
+    entry = '\n[[accept]]\nrule = "voltage.low"\nnet = "/SENSE_P"\nreason = "clamped off board"\n'
+    ctx = load_env(copy_project(boards / "accepted", toml=LOW + entry, boards=boards))[2]
+    res = run(ctx, "voltage.clearance")
+    mine = [f for f in res.findings if "/SENSE_P is declared" in f.message]
+    assert [f.severity for f in mine] == ["info"] and mine[0].message.startswith("accepted (clamped off board): ")
+    assert not any(f.severity == "error" and "/SENSE_P" in f.message for f in res.findings)     # judged as declared
+    assert any(f.severity == "warning" and f.message.startswith("Net-(C19-Pad1) is declared") for f in res.findings)
+
+
+def test_fab_rules_say_when_the_copper_weight_is_assumed(bare, low):
+    assert "copper weight assumed" in run(bare[2], "integrity.fab").summary
+    assert "copper weight assumed" not in run(low[2], "integrity.fab").summary          # declared as 70 um

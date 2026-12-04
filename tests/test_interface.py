@@ -374,12 +374,16 @@ def test_zero_sum_and_default_directions(page, app):
     page.keyboard.press("Enter")
     page.click("#case-create")
     total, case = page.locator(".sum"), page.locator(".case-item", has_text="Zero")
+    rows = page.locator("table.inj tr")
+    assert rows.count() == 3 and total.inner_text() == "Sum: 0 A · enter the amps of each point"     # proposed, no amps
+    for _ in range(3):
+        rows.first.locator("button.x").click()
+    assert page.locator("#propose-pads").count() == 1
     assert total.inner_text() == "Sum: 0 A · add points with Pick pads" and total.get_attribute("class") == "sum warn"
     assert "empty" in case.get_attribute("class")
     page.click("#pick-pads")
     for pad in ("J1.2", "Q1.2", "Q2.2"):
         click_pad(page, pad)
-    rows = page.locator("table.inj tr")
     directions = lambda: rows.locator("button.dir").all_inner_texts()
     assert directions() == ["in", "out", "out"]
     assert total.inner_text() == "Sum: 0 A · enter the amps of each point" and total.get_attribute("class") == "sum warn"
@@ -412,3 +416,15 @@ def test_zero_sum_and_default_directions(page, app):
     tab(page, "Currents")
     mouse_click(page, case)
     assert directions()[:2] == ["in", "out"]                        # loaded amps give the direction
+
+
+# ---------------------------------------------------------------- reload in the Run tab (#18)
+@need_boards
+def test_reload_in_the_run_tab_keeps_its_panel(page):
+    tab(page, "Run")
+    page.wait_for_selector("#run-bar")
+    with page.expect_response("**/api/config") as got:              # the form loads again, drawing the panel
+        page.click("#reload")
+    got.value.finished()
+    page.wait_for_timeout(1000)
+    assert page.locator("#view-nav").count() == 1 and page.locator("#check-rows .check-row").count() > 0

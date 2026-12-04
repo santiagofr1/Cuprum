@@ -91,9 +91,10 @@ export class Form {
       this.adopt(data);
     } catch (e) {
       this.body.replaceChildren(h("p", { class: "msg err" }, `${STRINGS.loadError}: ${e.message}`));
-      return;
+      return false;
     }
     this.render(this.tab < 0 ? 0 : this.tab);
+    return true;
   }
 
   adopt(config) {
@@ -175,6 +176,7 @@ export class Form {
         throw new Error(data.error || r.statusText);
       } else {
         this.adopt(data);
+        if (this.cur) this.cur.proposed.clear();            // what was saved is confirmed
         this.render(this.tab);
         this.statusEl.textContent = STRINGS.saved(data.toml_path);
         this.statusEl.className = "ok";

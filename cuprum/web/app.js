@@ -52,10 +52,11 @@ function setProject(p) {
   document.title = p ? `Cuprum · ${p.name}` : "Cuprum";
 }
 
-function show(board, keepView) {
+async function show(board, keepView) {
   $("status").textContent = STRINGS.stats(board);
   viewer.setBoard(board, { keepView });
-  if (!form.config || !form.isDirty) form.load();
+  if ((!form.config || !form.isDirty) && !(await form.load())) return;
+  if (form.tab === 4) results.render($("tab-body"));          // the form drew the panel again: the Run tab is not its own
 }
 
 // a project was just opened through the picker: switch views without reloading the page
@@ -64,7 +65,7 @@ async function adopt(data) {
   form.reset();
   results.reset();
   select(0);
-  show(data.board, false);
+  await show(data.board, false);
   await results.init();
 }
 
@@ -77,7 +78,7 @@ async function load() {
   }
   $("status").textContent = STRINGS.loading;
   try {
-    show(await getBoard("/api/board", "GET"), false);
+    await show(await getBoard("/api/board", "GET"), false);
   } catch (e) {
     $("status").textContent = `${STRINGS.loadError}: ${e.message}`;
   }
@@ -92,7 +93,7 @@ $("reload").addEventListener("click", async () => {
   btn.disabled = true;
   $("status").textContent = STRINGS.reloading;
   try {
-    show(await getBoard("/api/reload", "POST"), true);
+    await show(await getBoard("/api/reload", "POST"), true);
   } catch (e) {
     $("status").textContent = `${STRINGS.loadError}: ${e.message}`;
   } finally {

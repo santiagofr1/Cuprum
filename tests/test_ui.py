@@ -185,19 +185,33 @@ def test_current_case_and_save(page, app):
     page.locator("#tab-body select.wide").select_option("/V_Load")
     page.click("#case-create")
     assert page.locator(".case-item.sel").count() == 1
+    # the pads of the net come proposed, marked as inferred
+    rows = page.locator("table.inj tr")
+    assert rows.locator("td.name").all_inner_texts() == ["J1.2", "Q1.2", "Q2.2"]
+    assert rows.locator("button.dir").all_inner_texts() == ["in", "out", "out"]
+    assert rows.locator(".ring.src-inferred").count() == 3
     page.click("#pick-pads")
     # a pad of another net is refused with a message
     click_pad(page, "J1.3")
     assert "not" in page.inner_text("#pick-msg")
-    assert page.locator("table.inj tr").count() == 0
-    for pad in ("J1.2", "Q1.2", "Q2.2"):
-        click_pad(page, pad)
-    rows = page.locator("table.inj tr")
-    assert rows.count() == 3
-    assert rows.locator("button.dir").all_inner_texts() == ["in", "out", "out"]
-    rows.nth(0).locator("input").fill("14.5")
-    for k in (1, 2):
-        rows.nth(k).locator("input").fill("7.25")
+    # clicking a pad of the case takes it out, clicking again puts it back
+    click_pad(page, "Q2.2")
+    assert rows.count() == 2
+    click_pad(page, "Q2.2")
+    assert rows.count() == 3 and rows.locator(".ring.src-inferred").count() == 2
+    # one total, split among the exits
+    page.fill("#case-total", "14.5")
+    assert [rows.nth(k).locator("input").input_value() for k in range(3)] == ["14.5", "7.25", "7.25"]
+    # an unchecked pad of the net can be added from the list, and takes its share
+    page.locator("#other-pads summary").click()
+    page.locator('#other-pads input[data-add="R35.1"]').click()
+    assert rows.count() == 4 and rows.nth(1).locator("input").input_value() == "4.833333"
+    assert page.locator(".sum.ok").count() == 1
+    rows.nth(3).locator("button.x").click()
+    page.click("#confirm-all")
+    assert rows.locator(".ring.src-inferred").count() == 0
+    if not page.locator("#pick-pads.on").count():
+        page.click("#pick-pads")
     assert page.locator(".sum.ok").count() == 1 and page.inner_text(".sum").startswith("Sum: 0")
     assert page.locator("#viewer circle.mark").count() == 3
     assert page.locator("#viewer circle.mark[stroke='#3fb950']").count() == 1

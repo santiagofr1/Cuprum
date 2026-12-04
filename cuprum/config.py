@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .infer import KIND_ORDER, infer
+from .infer_currents import propose_pads
 from .infer_parts import part_power
 from .values import Value
 
@@ -277,6 +278,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
                                           if k in over else v.to_dict())} for k, v in inf.stackup.items()]
     return {"environment": env, "stackup": stackup,
             "nets": nets, "currents": currents, "parts": parts, "heatsinks": _heatsinks(declared, inf),
+            "pad_proposals": propose_pads(board, netlist, inf, {n["name"]: n["kind"]["value"] for n in nets}),
             "scenarios": list(dict.fromkeys(c.scenario for c in declared.currents)) or ["main"],
             "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
                             "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],

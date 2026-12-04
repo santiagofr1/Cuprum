@@ -1,5 +1,5 @@
 // Currents tab: DC current cases. Each case injects current at pads of one net; the sum must be 0.
-import { field, h, P, ring } from "./form_common.js";
+import { field, h, P, ring, setSource } from "./form_common.js";
 
 const STRINGS = {
   newCase: "New case",
@@ -25,12 +25,17 @@ const STRINGS = {
   sum: "Sum",
   zeroSum: "enter the amps of each point",
   noPoints: "add points with Pick pads",
-  padHint: "Click a pad of net %NET% (Esc to finish).",
+  padHint: "Click a pad of net %NET% to add or remove it (Esc to finish).",
   freeHint: "Click on copper of net %NET% (Esc to finish).",
   wrongNet: (pad, net, want) => `Pad ${pad} is on net "${net}", not "${want}". Ignored.`,
   notPad: "There is no pad there. Click a pad.",
   wrongCopper: (net, want) => `That copper belongs to "${net || "no net"}", not "${want}". Ignored.`,
-  dup: (pad) => `Pad ${pad} is already in the case.`,
+  removed: (pad) => `Pad ${pad} removed from the case.`,
+  total: "Total current (A)",
+  totalHint: "Split in equal parts among the parts on each side; every value stays editable.",
+  propose: "Propose pads",
+  proposed: "Yellow rings are proposed pads: check them, then confirm or save.",
+  others: (n) => `Other pads of the net (${n})`,
   needName: "Enter a name and choose a net.",
   dupName: "A case with that name already exists.",
   noFault: "no fuse: not checked",
@@ -38,9 +43,11 @@ const STRINGS = {
 };
 
 export function renderCurrents(form, body) {
-  const st = form.cur || (form.cur = { selected: null, mode: null, msg: "", creating: false, dirs: new Map() });
+  const st = form.cur || (form.cur = { selected: null, mode: null, msg: "", creating: false, dirs: new Map(),
+    proposed: new Map(), totals: new Map(), others: false });     // proposed: point -> why; totals: case name -> A
   const cases = () => form.draft.currents || (form.draft.currents = []);
   const current = () => cases()[st.selected];
+  const netName = (code) => form.viewer.board.nets.find((n) => n.code === code)?.name;
   const sumOf = (c) => c.injections.reduce((a, i) => a + i.amps, 0);
   const sumState = (c) => (c.injections.every((i) => !i.amps) ? "warn" : Math.abs(sumOf(c)) < 1e-6 ? "ok" : "bad");
   // direction of a point (1 in, -1 out): the sign of its amps; zero has none, so it is remembered here (across saves)
@@ -72,9 +79,50 @@ export function renderCurrents(form, body) {
   }
 
   // the first point of a case is an entry, the following ones exits
-  function addPoint(c, inj) {
-    st.dirs.set(dirKey(c, inj), c.injections.length ? -1 : 1);
+  function addPoint(c, inj, d = c.injections.length ? -1 : 1) {
+    st.dirs.set(dirKey(c, inj), d);
     c.injections.push(inj);
+    spread(c);
+  }
+
+  function removePoint(c, j) {
+    st.proposed.delete(dirKey(c, c.injections[j]));
+    c.injections.splice(j, 1);
+    spread(c);
+  }
+
+  function forget(c) {
+    for (const map of [st.dirs, st.proposed]) for (const k of map.keys()) if (k.startsWith(`${c.name}|`)) map.delete(k);
+    st.totals.delete(c.name);
+  }
+
+  const proposalFor = (net) => (form.config.pad_proposals || {})[net] || [];
+
+  function propose(c) {
+    for (const p of proposalFor(c.net)) {
+      const inj = { pad: p.pad, amps: 0 };
+      addPoint(c, inj, p.dir);
+      st.proposed.set(dirKey(c, inj), p.why);
+    }
+  }
+
+  // a total typed for the case: each side takes it, in equal parts per part (and per pad within a part)
+  function spread(c) {
+    const total = st.totals.get(c.name);
+    if (total === undefined) return;
+    for (const side of [1, -1]) {
+      const parts = new Map();
+      for (const inj of c.injections.filter((x) => dir(c, x) === side)) {
+        const part = inj.pad ? inj.pad.slice(0, inj.pad.lastIndexOf(".")) : dirKey(c, inj);
+        parts.set(part, [...(parts.get(part) || []), inj]);
+      }
+      for (const pads of parts.values()) {
+        for (const inj of pads) {
+          st.dirs.set(dirKey(c, inj), side);
+          inj.amps = side * (total / parts.size / pads.length);
+        }
+      }
+    }
   }
 
   function pick(info) {
@@ -84,8 +132,10 @@ export function renderCurrents(form, body) {
     if (st.mode === "pad") {
       if (info.kind !== "pad") st.msg = STRINGS.notPad;
       else if (info.netName !== c.net) st.msg = STRINGS.wrongNet(info.pad, info.netName, c.net);
-      else if (c.injections.some((i) => i.pad === info.pad)) st.msg = STRINGS.dup(info.pad);
-      else addPoint(c, { pad: info.pad, amps: 0 });
+      else if (c.injections.some((i) => i.pad === info.pad)) {
+        removePoint(c, c.injections.findIndex((i) => i.pad === info.pad));
+        st.msg = STRINGS.removed(info.pad);
+      } else addPoint(c, { pad: info.pad, amps: 0 });
     } else if (st.mode === "free") {
       if (info.kind === "none" || info.netName !== c.net) st.msg = STRINGS.wrongCopper(info.netName, c.net);
       else addPoint(c, { x: info.x, y: info.y, layer: info.layer, amps: 0 });
@@ -135,7 +185,10 @@ export function renderCurrents(form, body) {
       const nm = name.value.trim(), net = chosen || (list.options.length === 1 ? list.options[0].value : null);
       if (!nm || !net) { err.textContent = STRINGS.needName; return; }
       if (cases().some((c) => c.name === nm)) { err.textContent = STRINGS.dupName; return; }
-      cases().push({ name: nm, net, injections: [] });
+      const made = { name: nm, net, injections: [] };
+      forget(made);
+      cases().push(made);
+      propose(made);
       st.creating = false;
       form.touch();
       select(cases().length - 1);
@@ -209,9 +262,15 @@ export function renderCurrents(form, body) {
       sum.dataset.value = String(sumOf(c));
     };
     const update = () => { refreshSum(); form.touch(); marks(); listItem(i); };
+    const shown = []; // per row: redraws amps, direction and ring after the total changes
+    const totalOf = () => st.totals.get(c.name) ??
+      Math.max(...[1, -1].map((s) => c.injections.reduce((a, x) => a + Math.max(0, s * x.amps), 0)));
     const rows = c.injections.map((inj, j) => {
       const label = inj.pad ? inj.pad : `(${inj.x}; ${inj.y}) ${inj.layer}`;
-      const amps = h("input", { type: "number", class: "num", min: 0, step: "any", value: String(Math.abs(inj.amps)) });
+      const amps = h("input", { type: "number", class: "num", min: 0, step: "any", value: fmt(Math.abs(inj.amps)) });
+      const key = dirKey(c, inj), why = st.proposed.get(key);
+      const box = ring(amps, why ? { source: "inferred", why } : { source: "declared", why: "" }, P.inj(i, j, ".amps"));
+      const confirm = () => { st.proposed.delete(key); setSource(box, "declared", "edited"); };
       const btn = h("button", { type: "button", "data-dir": "" });
       const showDir = () => {
         const d = dir(c, inj) > 0 ? "in" : "out";
@@ -224,20 +283,53 @@ export function renderCurrents(form, body) {
         showDir();
         update();
       };
-      amps.addEventListener("input", () => apply(dir(c, inj)));
-      btn.addEventListener("click", () => apply(-dir(c, inj)));
+      amps.addEventListener("input", () => {
+        st.totals.delete(c.name); // a value typed by hand is kept: the total no longer splits
+        confirm();
+        apply(dir(c, inj));
+        total.value = fmt(totalOf());
+      });
+      btn.addEventListener("click", () => {
+        confirm();
+        apply(-dir(c, inj));
+        if (st.totals.has(c.name)) { spread(c); shown.forEach((f) => f()); update(); }
+      });
       showDir();
+      shown.push(() => { amps.value = fmt(Math.abs(inj.amps)); showDir(); });
       const where = inj.pad ? form.padById(inj.pad) : inj;
       return h("tr", { "data-path": P.inj(i, j) },
         h("td", { class: "name pickable", "data-pad": inj.pad || "", onclick: () => where && form.viewer.zoomTo(where.x, where.y, 14) }, label),
-        h("td", {}, ring(amps, { source: "declared", why: "" }, P.inj(i, j, ".amps"))), h("td", {}, btn),
+        h("td", {}, box), h("td", {}, btn),
         h("td", {}, h("button", { type: "button", class: "x", title: STRINGS.remove, onclick: () => {
-          c.injections.splice(j, 1);
+          removePoint(c, j);
           form.touch();
           draw(true);
         } }, "×")));
     });
     refreshSum();
+    const total = h("input", { type: "number", id: "case-total", class: "num", min: 0, step: "any",
+      value: c.injections.some((x) => x.amps) || st.totals.has(c.name) ? fmt(totalOf()) : "", placeholder: "—" });
+    total.addEventListener("input", () => {
+      const t = total.value.trim();
+      if (t === "") st.totals.delete(c.name); else st.totals.set(c.name, Math.abs(Number(t) || 0));
+      spread(c);
+      shown.forEach((f) => f());
+      update();
+    });
+    const proposed = c.injections.filter((x) => st.proposed.has(dirKey(c, x)));
+    if (proposed.length) {
+      form.onConfirm(() => { for (const x of proposed) st.proposed.delete(dirKey(c, x)); });
+    }
+    const used = new Set(c.injections.map((x) => x.pad));
+    const free = [...new Set(form.viewer.board.pads.filter((p) => !used.has(p.id) && netName(p.net) === c.net).map((p) => p.id))]
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const others = h("details", { id: "other-pads", open: st.others }, h("summary", {}, STRINGS.others(free.length)),
+      h("div", { class: "pad-list" }, free.map((id) => h("label", {}, h("input", { type: "checkbox", "data-add": id, onchange: () => {
+        addPoint(c, { pad: id, amps: 0 });
+        form.touch();
+        draw(true);
+      } }), id))));
+    others.addEventListener("toggle", () => { st.others = others.open; });
     const fuse = form.config.fuses.filter((f) => f.nets.includes(c.net)).map((f) => ({ ref: f.ref, amps: f.amps }))
       .sort((a, b) => a.amps - b.amps)[0];
     const faultState = fuse ? { value: fuse.amps, source: "inferred", why: STRINGS.fuse(fuse.ref) }
@@ -250,6 +342,7 @@ export function renderCurrents(form, body) {
       h("div", { class: "case-head" }, h("strong", {}, c.name), h("span", { class: "muted" }, `  ${c.net}`),
         h("span", { class: "spacer" }),
         h("button", { type: "button", class: "x", onclick: () => {
+          forget(c);
           cases().splice(i, 1);
           st.selected = null;
           stop();
@@ -262,9 +355,14 @@ export function renderCurrents(form, body) {
         h("button", { type: "button", id: "pick-pads", class: st.mode === "pad" ? "on" : "", onclick: () => setMode("pad") },
           st.mode === "pad" ? STRINGS.pickDone : STRINGS.pickPads),
         h("button", { type: "button", id: "pick-free", class: st.mode === "free" ? "on" : "", onclick: () => setMode("free") },
-          STRINGS.freePoint)),
+          STRINGS.freePoint),
+        !c.injections.length && proposalFor(c.net).length
+          ? h("button", { type: "button", id: "propose-pads", onclick: () => { propose(c); form.touch(); draw(); } }, STRINGS.propose) : []),
       h("div", { class: "msg", id: "pick-msg" }, st.msg),
-      h("table", { class: "grid inj" }, h("tbody", {}, rows)),
+      h("label", { class: "row" }, h("span", { class: "lbl" }, STRINGS.total), total),
+      h("div", { class: "muted small" }, STRINGS.totalHint),
+      proposed.length ? h("div", { class: "muted small", id: "proposed-note" }, STRINGS.proposed) : [],
+      h("table", { class: "grid inj" }, h("tbody", {}, rows)), free.length ? others : [],
       h("div", { class: "sumrow" }, sum), faultRow);
   }
 

@@ -201,14 +201,15 @@ def test_thermal_checks(pot5):
     assert any("power unknown; enter it under Parts or add a Cuprum_P field" in f.message for f in m.findings)
     cu = next(f for f in m.findings if "Copper self-heating" in f.message)
     assert cu.severity == "info" and 0 < cu.data["rise"] < 10                      # own I2R only: the shunt's 1 W is not in it
-    assert m.status == "pass" and m.summary.startswith("copper self-heating +")
+    assert m.status == "warn" and m.summary.startswith("copper self-heating +")     # Q1, Q2: heatsinks without data
+    assert "not computed: Q1, Q2" in m.summary
     assert {o["id"].split(":")[0] for o in m.overlays} == {"temperature", "selfheat"}
     sh = next(o for o in m.overlays if o["id"].startswith("selfheat"))
     assert sh["colorbar"]["unit"] == "K" and sh["colorbar"]["min"] == 0
     print("   summary:", m.summary)
     assert "full load" in m.data["scenarios"] and m.data["scenarios"]["full load"]["parts"]["R5"]["t_board"] > 30
     j = check(ctx, "thermal.junction")
-    assert j.status == "pass"
+    assert j.status == "warn"                                                   # Q1, Q2 not computed
     msgs = {f.where["refs"][0]: f.message for f in j.findings}
     assert "junction" in msgs["D10"] and "board temperature only (no θjb)" in msgs["R5"]
     v = check(ctx, "thermal.vias")
@@ -230,7 +231,8 @@ def test_missing_power_without_heat_sources(tmp_path):
     from cuprum.checks import all_checks
     run_without = next(c for c in all_checks() if c.id == "thermal.map").run_without
     res = run_without(ctx)
-    assert res.status == "info" and any(f.message.startswith("U16: power unknown") for f in res.findings)
+    assert res.status == "warn" and "not computed: Q1, Q2" in res.summary                  # inferred heatsinks without data
+    assert any(f.message.startswith("U16: power unknown") for f in res.findings)
 
 
 @need_boards

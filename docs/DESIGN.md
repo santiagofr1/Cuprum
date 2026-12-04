@@ -58,7 +58,7 @@ cuprum/
   runner.py               runs the checks in a worker thread, emits progress events
   fab_rules.py            fab limits by via / PTH pad and by the copper weight of each layer, as .kicad_dru rules
   checks/                 one module per check group, registered in checks/__init__.py; thermal.py (3 checks) with
-                          thermal_data.py (part powers and the cached per-scenario solve), parts.py (resistors,
+                          thermal_data.py (part powers, the cached per-scenario solve, heatsink temperatures), parts.py (resistors,
                           capacitors), parts_semi.py (semiconductors, SOA), switching.py, emc.py (return path,
                           decoupling) with kicad_happy.py, assembly.py, circuit.py (SPICE, user simulations),
                           history.py (runs last); netpath.py is the shortest-path-along-copper helper
@@ -67,7 +67,7 @@ cuprum/
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
-                          form.js with one form_*.js per tab, results.js, report.js + report.css (inlined into the report; no build step)
+                          form.js with one form_*.js per tab (and form_heatsink.js), results.js, report.js + report.css (inlined into the report; no build step)
 tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
                           ~/Git/cargaelectronica) and skips when they are missing; the comparisons with the old tools
                           run on the board revision their numbers were read on (tests/conftest.py)
@@ -214,7 +214,14 @@ theta_jb = 0              # °C/W junction to board (0 = report board temperatur
 t_max_c = 125
 
 [parts.Q1]
+heatsink = true
+theta_jc = 0.5            # K/W junction to case
+theta_cs = 0.5            # K/W case to heatsink (interface)
+sink = "main"             # its heatsink; absent = one of its own, named after the ref
 soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
+
+[heatsinks.main]
+theta_sa = 0.4            # K/W heatsink to ambient, with the airflow the owner has
 
 [run]                     # optional: the checks to run; absent = all
 checks = ["integrity.drc", "current.density"]
@@ -236,7 +243,11 @@ plane) is `{ x = 30.0, y = 10.0, layer = "B.Cu", amps = … }`.
 Validation on save (`PUT /api/config`, errors in English as `{errors: [{path, message}]}`):
 a case has at least 2 injections, at least one entering (> 0) and one leaving (< 0) ("A case needs at least one entry and one exit point"); injections sum to 0 within 1e-6 A; every pad exists on the board and is on the case's net; a free
 point lies inside copper of that net on that layer; kinds come from the enum; numbers are finite
-and ≥ 0 where it makes sense.
+and ≥ 0 where it makes sense; `sink` is a non-empty name; a heatsink holds only `theta_sa`.
+
+**Heatsinks.** `merged()` gives every part `theta_jc` and `theta_cs` (declared or missing) and `sink` (declared, else the ref
+as a `default`), lists every heatsinked part (also those that are no heat candidates), and adds `heatsinks`:
+`[{name, theta_sa, parts}]`, the heatsinks in use plus any other declared one.
 
 ## Inference (infer.py)
 
@@ -317,8 +328,12 @@ live in a `STRINGS` object per file.
    ≠ 0, amber while every current is 0). Fault current field (default from the fuse). Esc leaves pick mode. Under the case header is the scenario
    (text field plus a chip per existing scenario) and a one-line hint; the list shows the scenario as a chip.
 4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax / T °C of the heat candidates (plus any
-   part with declared values); clicking a row zooms to the footprint and outlines it. T °C is the board
-   temperature under the part in the latest results (dimmed; hottest scenario in the tooltip). Transistors have
+   part with declared values or on a heatsink); clicking a row zooms to the footprint and outlines it. T °C is, from the
+   latest results (dimmed; scenario in the tooltip), the board temperature under the part, or "Tj" and the junction
+   temperature of a heatsinked part ("Tj ?" with what was missing). Ticking the heatsink box adds a detail row at once
+   (`form_heatsink.js`; button "θ" by the box; open while data is missing, and when Save reports an error in it): θjc, θcs,
+   the heatsink name (placeholder = ref, a chip per existing heatsink) and the θsa of that heatsink, "shared by Q1, Q2"
+   when shared. θsa is one value per heatsink; changing the name moves the part to another one. Transistors have
    an SOA button that opens a points editor (V, A rows, add/remove) stored as `soa` in the toml.
 5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, the
    buttons All / None with "N of M checks, about X s" (the sum of the last times of the selected checks, "(some
@@ -372,8 +387,8 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) | meets table |
-| Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Overlays: total temperature and copper self-heating (K) per layer |
-| Thermal | Junction | board temperature under the part + P·θjb; without θjb the board temperature alone, said so | error above t_max, warning within 10 K |
+| Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
+| Thermal | Junction | parts heating the board: board temperature under the part + P·θjb; without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
 | Parts | Resistor power | P (declared or I²R of the scenario) vs rating (field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
 | Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |

@@ -24,7 +24,7 @@ function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 // Draft -> what the server stores: no empty tables, no zero fault current.
 export function normalize(d) {
-  const out = { environment: {}, nets: {}, currents: [], parts: {} };
+  const out = { environment: {}, nets: {}, currents: [], parts: {}, heatsinks: {} };
   for (const [k, v] of Object.entries(d.environment || {})) {
     if (v === undefined || v === null) continue;
     if (k === "copper_um") {
@@ -32,7 +32,7 @@ export function normalize(d) {
       if (Object.keys(cu).length) out.environment[k] = cu;
     } else out.environment[k] = v;
   }
-  for (const key of ["nets", "parts"]) {
+  for (const key of ["nets", "parts", "heatsinks"]) {
     for (const [name, s] of Object.entries(d[key] || {})) {
       const f = Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== null));
       if (Object.keys(f).length) out[key][name] = f;
@@ -52,7 +52,7 @@ export class Form {
     this.viewer = viewer;
     this.body = body;
     this.config = null;
-    this.draft = { environment: {}, nets: {}, currents: [], parts: {} };
+    this.draft = normalize({});
     this.errors = [];
     this.confirmers = [];
     this.tab = -1;
@@ -75,7 +75,7 @@ export class Form {
     this.viewer.setPicker(null);
     this.viewer.clearMarks();
     this.config = null;
-    this.draft = { environment: {}, nets: {}, currents: [], parts: {} };
+    this.draft = normalize({});
     this.errors = [];
     this.cur = null;
     this.tab = -1;
@@ -193,6 +193,8 @@ export class Form {
       const node = [...this.body.querySelectorAll("[data-path]")].find((n) => n.dataset.path === err.path);
       if (!node) continue;
       node.classList.add("has-err");
+      const closed = node.closest("tr[hidden]");               // a detail row that holds the field opens
+      if (closed) closed.hidden = false;
       const msg = h("div", { class: "field-err" }, err.message);
       (node.tagName === "TR" ? node.lastElementChild : node).after(msg);
     }

@@ -16,7 +16,7 @@ AIRFLOW = ["natural", "forced"]
 FABS = ["generic", "jlcpcb", "pcbway"]
 ENV_FIELDS = ["ambient_c", "airflow", "air_speed_ms", "copper_rise_c", "fab"]
 ENV_ALL = ENV_FIELDS + ["copper_um"]  # copper_um: {layer name: thickness in um}, overrides the stackup
-PART_FIELDS = ["power_w", "heatsink", "theta_jb", "t_max_c"]
+PART_FIELDS = ["power_w", "heatsink", "theta_jb", "theta_jc", "theta_cs", "sink", "t_max_c"]
 
 
 @dataclass
@@ -49,8 +49,16 @@ class PartSettings:
     power_w: Optional[float] = None
     heatsink: Optional[bool] = None
     theta_jb: Optional[float] = None
+    theta_jc: Optional[float] = None     # K/W junction to case (heatsinked parts)
+    theta_cs: Optional[float] = None     # K/W case to heatsink (interface)
+    sink: Optional[str] = None           # name of its heatsink; None = one of its own, named after the ref
     t_max_c: Optional[float] = None
     soa: Optional[List[list]] = None
+
+
+@dataclass
+class HeatsinkSettings:
+    theta_sa: Optional[float] = None     # K/W heatsink to ambient, with the airflow the owner has
 
 
 @dataclass
@@ -60,11 +68,13 @@ class Declared:
     currents: List[CurrentCase] = field(default_factory=list)
     parts: Dict[str, PartSettings] = field(default_factory=dict)
     checks: Optional[List[str]] = None   # [run] checks: ids of the checks to run (None = all); not part of the form
+    heatsinks: Dict[str, HeatsinkSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
             return {k: v for k, v in vars(o).items() if v is not None and v != {}}
-        return {"environment": clean(self.environment),
+        sinks = {n: clean(s) for n, s in self.heatsinks.items() if clean(s)}
+        return {**({"heatsinks": sinks} if sinks else {}), "environment": clean(self.environment),
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
                 "currents": [{k: v for k, v in vars(c).items() if k != "scenario" or v != "main"} for c in self.currents],
                 "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
@@ -110,7 +120,8 @@ def declared_from_dict(d: dict) -> Declared:
     parts = {r: PartSettings(**{k: v for k, v in s.items() if k in PART_FIELDS + ["soa"]}) for r, s in d.get("parts", {}).items()}
     run = d.get("run")
     checks = run.get("checks") if isinstance(run, dict) else None
-    return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None)
+    sinks = {n: HeatsinkSettings(s.get("theta_sa")) for n, s in d.get("heatsinks", {}).items()}
+    return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None, sinks)
 
 
 def load_toml(path) -> Declared:
@@ -171,6 +182,8 @@ def toml_text(declared: Declared, project_name="") -> str:
         out.append(f"[parts.{_key(ref)}]")
         out += [f"{k} = {_v(d['parts'][ref][k])}" for k in PART_FIELDS + ["soa"] if k in d["parts"][ref]]
         out.append("")
+    for name in sorted(d.get("heatsinks", {})):
+        out += [f"[heatsinks.{_key(name)}]", f"theta_sa = {_v(d['heatsinks'][name]['theta_sa'])}", ""]
     if declared.checks is not None:
         out += ["[run]", f"checks = {_v(declared.checks)}", ""]
     return "\n".join(out).rstrip("\n") + "\n"
@@ -197,6 +210,31 @@ def _worst_power(inf, ref, currents) -> Value:
     return best
 
 
+def is_heatsinked(declared, ref, part) -> bool:
+    """Does the part shed its heat on a heatsink: declared, else what `part` (its PartInfo) says."""
+    d = declared.parts.get(ref)
+    return bool(d.heatsink if d and d.heatsink is not None else part.heatsink.value)
+
+
+def sink_of(declared, ref) -> str:
+    """Name of the heatsink of a part: the declared one, else one of its own named after the ref."""
+    d = declared.parts.get(ref)
+    return str(d.sink) if d and d.sink else ref
+
+
+def _heatsinks(declared, inf) -> list:
+    """[{name, theta_sa, parts}]: the heatsinks the heatsinked parts are on, plus any other declared one."""
+    on = {}
+    for ref, p in inf.parts.items():
+        if is_heatsinked(declared, ref, p):
+            on.setdefault(sink_of(declared, ref), []).append(ref)
+    out = []
+    for name in sorted(set(on) | set(declared.heatsinks)):
+        s = declared.heatsinks.get(name)
+        out.append({"name": name, "theta_sa": _pick(s.theta_sa if s else None, Value()), "parts": on.get(name, [])})
+    return out
+
+
 def merged(project, board, netlist, inf=None, declared=None) -> dict:
     inf = inf or infer(project, board, netlist)
     declared = declared or load_declared(project)
@@ -216,7 +254,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     parts = []
     for ref, p in inf.parts.items():
         d = declared.parts.get(ref)
-        if not (p.candidate or d):
+        if not (p.candidate or d or is_heatsinked(declared, ref, p)):
             continue
         power = p.power_w
         if not power.known:
@@ -226,6 +264,9 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
                "power_w": _pick(d.power_w if d else None, power),
                "heatsink": _pick(d.heatsink if d else None, p.heatsink),
                "theta_jb": _pick(d.theta_jb if d else None, p.theta_jb),
+               "theta_jc": _pick(d.theta_jc if d else None, Value()),
+               "theta_cs": _pick(d.theta_cs if d else None, Value()),
+               "sink": _pick(d.sink if d else None, Value(ref, "default", "its own heatsink, named after the part")),
                "t_max_c": _pick(d.t_max_c if d else None, p.t_max_c),
                "rated_volts": p.rated_volts.to_dict(), "rated_watts": p.rated_watts.to_dict(),
                "soa": d.soa if d and d.soa else []}
@@ -235,7 +276,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     stackup = [{"layer": k, "copper_um": ({"value": over[k], "source": "declared", "why": "declared in cuprum.toml"}
                                           if k in over else v.to_dict())} for k, v in inf.stackup.items()]
     return {"environment": env, "stackup": stackup,
-            "nets": nets, "currents": currents, "parts": parts,
+            "nets": nets, "currents": currents, "parts": parts, "heatsinks": _heatsinks(declared, inf),
             "scenarios": list(dict.fromkeys(c.scenario for c in declared.currents)) or ["main"],
             "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
                             "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],

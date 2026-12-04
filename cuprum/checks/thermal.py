@@ -4,10 +4,12 @@ import re
 import numpy as np
 from shapely.geometry import Point
 
+from ..config import is_heatsinked
 from ..geometry import MM, pad_geom
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, fmt, register, worst_status
+from .context import MISSING_TEXT
 from .maps import colorize, overlay
-from .thermal_data import Outcome, n_vias_needed, outcome, pad_center, part_rows
+from .thermal_data import Outcome, n_vias_needed, outcome, pad_center, part_rows, sink_rows
 
 HEAT_STOPS = [(0.0, "#1b2a6b"), (0.5, "#d7263d"), (1.0, "#ffe14d")]
 COPPER_WARN_EXTRA_C = 5.0
@@ -44,10 +46,24 @@ def _missing_findings(ctx, o):
 
 
 def _is_heatsink(ctx, ref):
-    d = ctx.declared.parts.get(ref)
-    if d is not None and d.heatsink is not None:
-        return d.heatsink
-    return bool(ctx.inferred.parts[ref].heatsink.value)
+    return is_heatsinked(ctx.declared, ref, ctx.inferred.parts[ref])
+
+
+def _count(n):
+    return f"{n} heatsinked part{'' if n == 1 else 's'}"
+
+
+def _off_map(ctx):
+    """(summary note, warning findings) about the heatsinked parts, which the board map leaves out; no note without any."""
+    rows = [s for name in ctx.scenarios() for s in sink_rows(ctx, name)]
+    if not rows:
+        return "", []
+    note = f"{_count(len({s['ref'] for s in rows}))} not in the board map (see Junction)"
+    bad = list(dict.fromkeys(s["ref"] for s in rows if s["missing"]))
+    if not bad:
+        return note, []
+    return note + f", not computed: {', '.join(bad)}", [Finding(
+        "warning", f"Heatsinked parts without a junction temperature: {', '.join(bad)} (Junction says what is missing)", {"refs": bad})]
 
 
 def _overlays(res):
@@ -117,9 +133,13 @@ def _map(ctx):
             status = "warn" if status == "pass" else status
         findings += _missing_findings(ctx, o)
         overlays += _overlays(res)
+    note, warnings = _off_map(ctx)
+    findings += warnings
+    status = "warn" if warnings and status == "pass" else status
     best = max((d["parts"][r]["t_board"] for d in data.values() for r in d["parts"]), default=None)
     summary = ((f"copper self-heating +{fmt(worst, 3)} K (limit {fmt(rise_c)} K); " if worst is not None else "")
-               + (f"hottest part {fmt(best, 4)} °C" if best else "no part heat") + f"; {fmt(watts, 3)} W into the board")
+               + (f"hottest part {fmt(best, 4)} °C" if best else "no part heat") + f"; {fmt(watts, 3)} W into the board"
+               + (f"; {note}" if note else ""))
     return Result(status, summary, findings, overlays, {"scenarios": data})
 
 
@@ -128,39 +148,88 @@ def _map_without(ctx):
     for name in ctx.scenarios():
         rows, missing = part_rows(ctx, name)
         findings += _missing_findings(ctx, Outcome(name, rows, [], missing))
-    return Result("info", "no heat sources", findings)
+    note, warnings = _off_map(ctx)
+    return Result("warn" if warnings else "info", "no heat sources" + (f"; {note}" if note else ""), findings + warnings)
 
 
-def _junction(ctx):
-    findings, rows, status = [], [], "pass"
+def _severity(t, t_max):
+    return "error" if t > t_max else "warning" if t > t_max - JUNCTION_WARN_C else "info"
+
+
+def _board_junction(ctx, tag, row, p):
+    """(finding, data row) of a part that heats the board: board temperature under it + P × θjb."""
+    tb, pw, th = p["t_board"], row["power"].value, row["theta_jb"]
+    tj = tb + pw * th
+    if th > 0:
+        msg = (f"{tag}{row['ref']} ({row['value']}): junction {fmt(tj, 4)} °C = board {fmt(tb, 4)} °C + {fmt(pw, 3)} W × "
+               f"{fmt(th)} °C/W (limit {fmt(row['t_max'])} °C)")
+    else:
+        msg = (f"{tag}{row['ref']} ({row['value']}): board temperature only (no θjb), {fmt(tb, 4)} °C "
+               f"at {fmt(pw, 3)} W (limit {fmt(row['t_max'])} °C)")
+    finding = Finding(_severity(tj, row["t_max"]), msg, _where(ctx, row["ref"]) | {"x": p["x"], "y": p["y"], "layer": p["layer"]},
+                      _prov(ctx, row) + [ctx.prov(f"θjb of {row['ref']}", row["theta_source"])],
+                      {"t_junction": tj, "t_board": tb, "theta_jb": th})
+    return finding, {"kind": "board", "ref": row["ref"], "t_board": tb, "t_junction": tj, "theta_jb": th, "t_max": row["t_max"]}
+
+
+def _sink_junction(ctx, tag, s):
+    """(finding, data row) of a heatsinked part; a warning naming what is missing when its junction cannot be computed."""
+    ref, sink = s["ref"], s["sink"]
+    given = lambda v: "declared" if v is not None else "missing"
+    prov = [ctx.prov(f"power of {r}", p.source) for r, p in s["mates"].items()] + \
+        [ctx.prov(f"θjc of {ref}", given(s["theta_jc"])), ctx.prov(f"θcs of {ref}", given(s["theta_cs"])),
+         ctx.prov(f"θsa of heatsink '{sink}'", given(s["theta_sa"])), ctx.prov(f"{ref} on a heatsink", s["heatsink_source"]),
+         ctx.prov(f"heatsink '{sink}' of {ref}", s["sink_source"]), ctx.prov(f"Tmax of {ref}", s["t_max_source"]),
+         ctx.env_prov("ambient_c", "ambient")]
+    head = f"{tag}{ref} ({s['value']}): "
+    if s["missing"]:
+        known = [f"{name} {fmt(t, 4)} °C" for name, t in ((f"heatsink '{sink}'", s["t_sink"]), ("case", s["t_case"])) if t is not None]
+        sev = "warning"
+        msg = (f"{head}junction temperature on heatsink '{sink}' not computed, missing {'; '.join(s['missing'])}"
+               + (f" ({', '.join(known)}; limit {fmt(s['t_max'])} °C)" if known else f" (limit {fmt(s['t_max'])} °C)"))
+    else:
+        sev = _severity(s["t_junction"], s["t_max"])
+        msg = (f"{head}junction {fmt(s['t_junction'], 4)} °C, case {fmt(s['t_case'], 4)} °C, heatsink '{sink}' {fmt(s['t_sink'], 4)} °C "
+               f"at {fmt(s['power'].value, 3)} W (θjc {fmt(s['theta_jc'])}, θcs {fmt(s['theta_cs'])}, θsa {fmt(s['theta_sa'])} K/W, "
+               f"{fmt(s['total_w'], 3)} W on the heatsink, ambient {fmt(ctx.env('ambient_c'))} °C; limit {fmt(s['t_max'])} °C)")
+    row = {k: s[k] for k in ("ref", "sink", "t_sink", "t_case", "t_junction", "t_max", "theta_jc", "theta_cs", "theta_sa", "missing")}
+    row = {"kind": "sink", **row, "power_w": s["power"].value}
+    return Finding(sev, msg, _where(ctx, ref), prov, row), row
+
+
+def _junction(ctx, board=True):
+    findings, rows = [], []
     for name in ctx.scenarios():
-        o = outcome(ctx, name)
-        if o.result is None:
-            continue
         tag = _tag(ctx, name)
-        for row in o.rows:
-            p = o.result.parts.get(row["ref"])
-            if not p:
-                continue
-            tb, pw, th = p["t_board"], row["power"].value, row["theta_jb"]
-            tj = tb + pw * th
-            sev = "error" if tj > row["t_max"] else "warning" if tj > row["t_max"] - JUNCTION_WARN_C else "info"
-            if th > 0:
-                msg = (f"{tag}{row['ref']} ({row['value']}): junction {fmt(tj, 4)} °C = board {fmt(tb, 4)} °C + {fmt(pw, 3)} W × "
-                       f"{fmt(th)} °C/W (limit {fmt(row['t_max'])} °C)")
-            else:
-                msg = (f"{tag}{row['ref']} ({row['value']}): board temperature only (no θjb), {fmt(tb, 4)} °C "
-                       f"at {fmt(pw, 3)} W (limit {fmt(row['t_max'])} °C)")
-            findings.append(Finding(sev, msg, _where(ctx, row["ref"]) | {"x": p["x"], "y": p["y"], "layer": p["layer"]},
-                                    _prov(ctx, row) + [ctx.prov(f"θjb of {row['ref']}", row["theta_source"])],
-                                    {"t_junction": tj, "t_board": tb, "theta_jb": th}))
-            rows.append({"scenario": name, "ref": row["ref"], "t_board": tb, "t_junction": tj, "theta_jb": th, "t_max": row["t_max"]})
-            status = "fail" if sev == "error" else "warn" if sev == "warning" and status == "pass" else status
+        o = outcome(ctx, name) if board else None
+        made = []
+        if o and o.result:
+            made += [_board_junction(ctx, tag, row, o.result.parts[row["ref"]]) for row in o.rows if row["ref"] in o.result.parts]
+        made += [_sink_junction(ctx, tag, s) for s in sink_rows(ctx, name)]
+        for finding, row in made:
+            findings.append(finding)
+            rows.append({"scenario": name, **row})
     if not rows:
         return Result("info", "no part dissipates power into the board")
-    worst = max(rows, key=lambda r: r["t_junction"] - r["t_max"])
-    return Result(status, f"{len(rows)} parts; worst margin {fmt(worst['t_max'] - worst['t_junction'], 3)} K ({worst['ref']})",
-                  findings, [], {"rows": rows})
+    parts = len({r["ref"] for r in rows})
+    text = [f"{parts} part{'' if parts == 1 else 's'}"]
+    done = [r for r in rows if r["t_junction"] is not None]
+    if done:
+        worst = max(done, key=lambda r: r["t_junction"] - r["t_max"])
+        text.append(f"worst margin {fmt(worst['t_max'] - worst['t_junction'], 3)} K ({worst['ref']})")
+    plain = len({r["ref"] for r in rows if r["kind"] == "board" and not r["theta_jb"]})
+    if plain:
+        text.append(f"{plain} board temperature only (no θjb)")
+    bad = list(dict.fromkeys(r["ref"] for r in rows if r.get("missing")))
+    if bad:
+        text.append(f"{_count(len(bad))} not computed: {', '.join(bad)}")
+    return Result(worst_status(findings), "; ".join(text), findings, [], {"rows": rows})
+
+
+def _junction_without(ctx):
+    """Without heat into the board or in the copper there are still the heatsinked parts to answer for."""
+    res = _junction(ctx, board=False)
+    return res if res.findings else Result("skipped", MISSING_TEXT["heat"][0])
 
 
 def exposed_pad(fp):
@@ -217,6 +286,6 @@ def _vias(ctx):
 
 register(
     Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without),
-    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction),
+    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without),
     Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias),
 )

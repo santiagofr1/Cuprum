@@ -3,6 +3,7 @@ import math
 from dataclasses import dataclass
 from typing import List, Optional
 
+from ..config import PartSettings, is_heatsinked, sink_of
 from ..infer_parts import part_power
 from ..solvers import thermal_board as tb
 from ..values import Value
@@ -25,29 +26,67 @@ def _eff(declared, ref, attr, inferred):
     return v if v is not None else inferred
 
 
+def _power(ctx, ref, cases) -> Value:
+    """Power of a part in the scenario of `cases`: declared, else its field, else what the currents say."""
+    d = ctx.declared.parts.get(ref)
+    if d is not None and d.power_w is not None:
+        return Value(d.power_w, "declared", "declared in cuprum.toml")
+    p = ctx.inferred.parts[ref]
+    return p.power_w if p.power_w.known else part_power(ctx.inferred, ref, cases)
+
+
 def part_rows(ctx, scenario):
     """(rows, missing): every part whose power is known in this scenario, and the heat candidates whose power is not."""
     cases = ctx.scenario_cfg(scenario)
     rows, missing = [], []
     for ref, p in ctx.inferred.parts.items():
         d = ctx.declared.parts.get(ref)
-        if d is not None and d.power_w is not None:
-            power = Value(d.power_w, "declared", "declared in cuprum.toml")
-        elif p.power_w.known:
-            power = p.power_w
-        else:
-            power = part_power(ctx.inferred, ref, cases)
+        power = _power(ctx, ref, cases)
         if not power.known:
             if p.candidate or d:
                 missing.append(ref)
             continue
         rows.append({"ref": ref, "power": power, "value": p.value, "role": p.role,
-                     "heatsink": bool(_eff(ctx.declared, ref, "heatsink", p.heatsink.value)),
+                     "heatsink": is_heatsinked(ctx.declared, ref, p),
                      "theta_jb": float(_eff(ctx.declared, ref, "theta_jb", p.theta_jb.value) or 0.0),
                      "t_max": float(_eff(ctx.declared, ref, "t_max_c", p.t_max_c.value)),
                      "theta_source": "declared" if d and d.theta_jb is not None else p.theta_jb.source,
                      "t_max_source": "declared" if d and d.t_max_c is not None else p.t_max_c.source})
     return rows, missing
+
+
+def sink_rows(ctx, scenario) -> List[dict]:
+    """Temperatures of the heatsinked parts in a scenario, from the ambient and the thermal resistances alone (no board solve):
+    heatsink Ts = ambient + θsa × ΣP of the parts on it, case Tc = Ts + P × θcs, junction Tj = Tc + P × θjc. What cannot be
+    computed is None and `missing` names why; one part of unknown power leaves its whole heatsink without a temperature."""
+    cases = ctx.scenario_cfg(scenario)
+    on = {ref: (sink_of(ctx.declared, ref), _power(ctx, ref, cases)) for ref, p in ctx.inferred.parts.items()
+          if is_heatsinked(ctx.declared, ref, p)}
+    ambient = ctx.env("ambient_c")
+    out = []
+    for ref, (sink, power) in on.items():
+        p, d = ctx.inferred.parts[ref], ctx.declared.parts.get(ref) or PartSettings()
+        mates = [r for r, (s, _) in on.items() if s == sink]
+        unknown = [r for r in mates if not on[r][1].known]
+        s = ctx.declared.heatsinks.get(sink)
+        theta_sa = s.theta_sa if s else None
+        others = [r for r in unknown if r != ref]
+        missing = ([f"power of {ref}"] if not power.known else []) + \
+            ([f"power of {', '.join(others)} (same heatsink)"] if others else []) + \
+            ([f"θjc of {ref}"] if d.theta_jc is None else []) + ([f"θcs of {ref}"] if d.theta_cs is None else []) + \
+            ([f"θsa of heatsink '{sink}'"] if theta_sa is None else [])
+        total = None if unknown else sum(on[r][1].value for r in mates)
+        t_sink = None if total is None or theta_sa is None else ambient + theta_sa * total
+        t_case = None if t_sink is None or d.theta_cs is None else t_sink + power.value * d.theta_cs
+        t_junction = None if t_case is None or d.theta_jc is None else t_case + power.value * d.theta_jc
+        out.append({"ref": ref, "value": p.value, "sink": sink, "power": power, "mates": {r: on[r][1] for r in mates}, "total_w": total,
+                    "theta_jc": d.theta_jc, "theta_cs": d.theta_cs, "theta_sa": theta_sa, "missing": missing,
+                    "t_sink": t_sink, "t_case": t_case, "t_junction": t_junction,
+                    "t_max": float(_eff(ctx.declared, ref, "t_max_c", p.t_max_c.value)),
+                    "t_max_source": "declared" if d.t_max_c is not None else p.t_max_c.source,
+                    "heatsink_source": "declared" if d.heatsink is not None else p.heatsink.source,
+                    "sink_source": "declared" if d.sink else "default"})
+    return out
 
 
 def pad_center(ctx, ref):

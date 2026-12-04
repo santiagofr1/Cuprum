@@ -51,7 +51,8 @@ changing the file.
 1. **Open** the project. Cuprum loads the board and the schematic and infers what it can.
 2. **Check the inferred data** in the Environment, Nets and Parts tabs. Every value has a ring
    showing where it came from: declared (green), symbol field (blue), inferred (yellow),
-   default (grey) or missing (red). Hover for the reason.
+   default (grey) or missing (red). Hover for the reason. For a part on a heatsink, enter θjc, θcs and the θsa of its
+   heatsink (parts can share one) to get its junction temperature.
 3. **Declare currents** in the Currents tab: create a case, press "Pick pads" and click the pads
    where current enters and leaves the net.
 4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
@@ -72,7 +73,7 @@ changing the file.
 | Integrity | KiCad DRC with schematic parity, ERC, and the DRC against your fab's rules (generic, JLCPCB, PCBWay) |
 | Current | current density of the real copper, vias, thermal reliefs, fusing, and the capacity of each power net |
 | Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts, clearance by voltage (IPC-2221B) |
-| Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature, thermal vias |
+| Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |
 | Parts | resistor power, capacitor and semiconductor voltage, safe operating area |
 | Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |
 | EMC | gaps in the ground under fast tracks, distance from IC power pins to decoupling capacitors, kicad-happy screening |
@@ -108,6 +109,15 @@ injections = [ { pad = "J1.2", amps = 14.5 }, { pad = "Q1.2", amps = -7.25 }, { 
 
 [parts.R5]
 power_w = 1.05
+
+[parts.Q1]
+heatsink = true              # sheds its heat on a heatsink, not into the board
+theta_jc = 0.5               # K/W junction to case
+theta_cs = 0.5               # K/W case to heatsink
+sink = "main"                # parts naming the same one share it; absent = its own
+
+[heatsinks.main]
+theta_sa = 0.4               # K/W to ambient with your airflow
 
 [run]                        # written by the boxes of the Run tab when not every check is selected
 checks = ["integrity.drc", "current.density", "thermal.map"]

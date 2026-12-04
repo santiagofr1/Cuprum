@@ -67,6 +67,10 @@ function inputRows() {
   for (const n of config.nets) { add("Nets", `${n.name} kind`, n.kind); add("Nets", `${n.name} v_max (V)`, n.v_max); }
   for (const r of config.regulators) add("Regulators", `${r.ref} (${r.type}) output (V)`, r.vout);
   for (const p of config.parts) for (const k of ["power_w", "heatsink", "theta_jb", "t_max_c"]) add("Parts", `${p.ref} ${p.value} ${k}`, p[k]);
+  for (const p of config.parts.filter((x) => x.heatsink.value === true)) {
+    for (const k of ["theta_jc", "theta_cs", "sink"]) add("Parts", `${p.ref} ${p.value} ${k}`, p[k]);
+  }
+  for (const s of (config.heatsinks || []).filter((x) => x.parts.length)) add("Heatsinks", `${s.name} θsa (K/W; ${s.parts.join(", ")})`, s.theta_sa);
   for (const p of config.parts) {
     if (p.rated_volts && p.rated_volts.value !== null) add("Parts", `${p.ref} rated volts`, p.rated_volts);
     if (p.rated_watts && p.rated_watts.value !== null) add("Parts", `${p.ref} rated watts`, p.rated_watts);

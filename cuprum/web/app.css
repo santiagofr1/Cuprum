@@ -211,8 +211,17 @@ button.chip { font-size: 11px; padding: 0 8px; border-radius: 10px; }
 .soa-editor { padding: 4px 2px 8px; }
 .soa-row { display: flex; align-items: center; gap: 4px; margin: 3px 0; }
 .soa-row input.num { width: 70px; }
-button.soa-toggle { font-size: 11px; padding: 1px 6px; }
-tr.soa-detail td { background: #1d1d1d; border-radius: 4px; }
+button.soa-toggle, button.hs-toggle { font-size: 11px; padding: 1px 6px; }
+table.grid td.hs-cell { white-space: nowrap; }
+.hs-cell button.hs-toggle { margin-left: 3px; padding: 1px 5px; }
+table.parts td.val { max-width: 72px; }
+table.parts th { white-space: nowrap; }
+tr.soa-detail td, tr.hs-detail td { background: #1d1d1d; border-radius: 4px; }
+.hs-editor { padding: 4px 6px 6px; }
+.hs-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 7px 0; }
+.hs-sa { display: contents; }
+.hs-line .field-err { width: 100%; order: 1; }                 /* below the line, so the units stay by their fields */
+.ring input.sink-name { width: 150px; }
 #convection-model, #convection-last { margin: 4px 0; }
 .newtag { font-size: 10px; border: 1px solid #58a6ff; color: #58a6ff; border-radius: 8px; padding: 0 6px; margin-right: 6px; }
 details { margin: 6px 0; font-size: 12px; }

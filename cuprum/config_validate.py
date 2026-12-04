@@ -3,7 +3,7 @@ import math
 
 from .config import AIRFLOW, ENV_ALL, FABS, KINDS, PART_FIELDS, declared_from_dict
 
-TOP = {"environment", "nets", "currents", "parts"}
+TOP = {"environment", "nets", "currents", "parts", "heatsinks"}
 NUM_ENV = {"ambient_c": (-100, None), "air_speed_ms": (0, None), "copper_rise_c": (0, None)}
 
 
@@ -88,7 +88,10 @@ def validate(raw, ctx: Ctx):
             if k == "heatsink":
                 if not isinstance(v, bool):
                     err(f"{p}.heatsink", "Must be true or false")
-            elif k in ("power_w", "theta_jb", "t_max_c"):
+            elif k == "sink":
+                if not isinstance(v, str) or not v.strip():
+                    err(f"{p}.sink", "Must be a heatsink name")
+            elif k in ("power_w", "theta_jb", "theta_jc", "theta_cs", "t_max_c"):
                 if not _num(v) or (k != "t_max_c" and v < 0):
                     err(f"{p}.{k}", "Must be a finite number" + ("" if k == "t_max_c" else " ≥ 0"))
             elif k == "soa":
@@ -96,6 +99,18 @@ def validate(raw, ctx: Ctx):
                     err(f"{p}.soa", "Must be a list of [V, A] pairs ≥ 0")
             else:
                 err(f"{p}.{k}", f"Unknown field: {k}")
+    for name, s in dict_of("heatsinks").items():
+        p = f"heatsinks.{name}"
+        if not name.strip():
+            err(p, "The heatsink needs a name")
+        if not isinstance(s, dict):
+            err(p, "Must be an object")
+            continue
+        for k, v in s.items():
+            if k != "theta_sa":
+                err(f"{p}.{k}", f"Unknown field: {k}")
+            elif not _num(v) or v < 0:
+                err(f"{p}.theta_sa", "Must be a finite number ≥ 0")
     if errs:
         return None, errs
     return declared_from_dict(raw), []

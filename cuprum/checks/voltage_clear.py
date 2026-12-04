@@ -99,6 +99,19 @@ def _prov(ctx, outer):
 def _clearance(ctx):
     vmax = {n["name"]: n["v_max"]["value"] for n in ctx.merged["nets"] if n["v_max"]["value"] is not None}
     findings, rows, checked = [], [], 0
+    for n in ctx.merged["nets"]:
+        low = ctx.v_low(n["name"])
+        if low:                                       # distances are judged with what the circuit can put there
+            findings.append(Finding("warning",
+                f"{n['name']} is declared at {fmt(vmax[n['name']])} V but can reach {fmt(low['value'])} V "
+                f"({low['why']}): distances are judged with {fmt(low['value'])} V",
+                {"net": n["name"]}, [ctx.v_prov(n["name"])]))
+            vmax[n["name"]] = low["value"]
+    missing = [n["name"] for n in ctx.merged["nets"] if n["v_max"]["value"] is None
+               and n["kind"]["value"] in ("power", "switching") and not n["name"].startswith("unconnected-")]
+    for name in missing:
+        findings.append(Finding("warning", f"voltage of {name} is missing: its distances to other nets are not checked",
+                                {"net": name}, [ctx.v_prov(name)]))
     top = max(vmax.values()) - min(vmax.values())
     reach = max(required_mm(top, True), ADJACENT_MM) + 0.05
     unknown_seen = set()
@@ -148,13 +161,18 @@ def _clearance(ctx):
     if fails:
         return Result("fail", f"{len(fails)} net pairs below {PROV}", findings, [], {"rows": rows})
     unknown = [f for f in findings if f.severity == "info"]
+    low = sum(1 for f in findings if f.severity == "warning") - len(missing)
     summary = (f"{checked} net pairs with more than {MIN_DELTA_V:g} V between them are close enough to matter, all meet {PROV}"
                + (f" ({COATING})" if any(r["table"] == "B4" for r in rows) else "")
                + (f"; tightest at {fmt(worst * 100, 3)} % of the requirement" if worst else
                   "; no such pair is within the required distance anywhere"))
     if unknown:
         summary += f"; {len(unknown)} nets without a voltage next to nets above {HIGH_V:g} V"
-    return Result("pass", summary, findings, [], {"rows": rows})
+    if missing:
+        summary += f"; not checked, voltage missing on {', '.join(missing)}"
+    if low:
+        summary += f"; {low} nets declared lower than the circuit allows"
+    return Result("warn" if missing or low else "pass", summary, findings, [], {"rows": rows})
 
 
 def _clearance_without(ctx):

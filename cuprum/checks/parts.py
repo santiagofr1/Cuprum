@@ -25,14 +25,23 @@ def part_nets(ctx, ref):
     return sorted({p["net"] for p in ctx.facts["pads"] if p["ref"] == ref and p["net"]})
 
 
-def volts_across(ctx, ref):
-    """(largest |difference| of v_max between two nets of the part, net a, net b) or None when fewer than two are known."""
-    known = [(net_volts(ctx, n), n) for n in part_nets(ctx, ref)]
-    known = [k for k in known if k[0] is not None]
-    if len(known) < 2:
+def swing(ctx, a, b):
+    """(largest voltage from one net to the other, higher net, lower net): each can be anywhere between its v_min and
+    v_max, unless they are declared to move together. None when a v_max is unknown."""
+    va, vb = net_volts(ctx, a), net_volts(ctx, b)
+    if va is None or vb is None:
         return None
-    hi, lo = max(known), min(known)
-    return hi[0] - lo[0], hi[1], lo[1]
+    if ctx.moves_with(a, b):
+        return (va - vb, a, b) if va >= vb else (vb - va, b, a)
+    ab, ba = va - (ctx.v_min(b) or 0), vb - (ctx.v_min(a) or 0)
+    return (ab, a, b) if ab >= ba else (ba, b, a)
+
+
+def volts_across(ctx, ref):
+    """(largest voltage between two nets of the part, net a, net b) or None when fewer than two are known."""
+    nets = part_nets(ctx, ref)
+    found = [s for i, a in enumerate(nets) for b in nets[i + 1:] if (s := swing(ctx, a, b))]
+    return max(found, key=lambda s: s[0]) if found else None
 
 
 def part_where(ctx, ref):

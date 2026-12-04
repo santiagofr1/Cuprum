@@ -186,7 +186,8 @@ class BoardStore:
             if errors:
                 return None, errors
             with self.toml_lock:
-                declared.checks = load_declared(st.project).checks      # the form does not send [run]
+                old = load_declared(st.project)                         # the form sends neither [run] nor [[accept]]
+                declared.checks, declared.accepted = old.checks, old.accepted
                 save_toml(toml_path(st.project), declared, st.project.name)
             return self._config(st), []
 

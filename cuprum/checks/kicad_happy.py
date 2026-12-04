@@ -1,4 +1,5 @@
 """EMC screening with the kicad-happy analysers, when installed. Everything runs in a temporary copy of the project."""
+import collections
 import json
 import re
 import subprocess
@@ -12,7 +13,8 @@ from .parts import part_where
 
 TIMEOUT_S = 120
 SOURCE = "kicad-happy (heuristic)"
-MAX_FINDINGS = 60
+SLOW_KINDS = {"signal", "analog", "power", "ground"}      # nets where a stitching via by every layer change is not due
+SHUNT_REF = re.compile(r"^(TL|TLV|AZ)43[012]", re.I)      # a capacitor on its cathode can make it oscillate
 
 
 def skills_dir():
@@ -58,6 +60,29 @@ def _where(ctx, item):
     return where
 
 
+def false_positive(ctx, item):
+    """Why a kicad-happy finding does not apply here, or None."""
+    rule, nets = item.get("rule_id"), item.get("nets") or []
+    refs = [c for c in item.get("components") or [] if isinstance(c, str)]
+    if rule == "RP-001" and nets and all(ctx.kind(n) in SLOW_KINDS for n in nets):
+        return "stitching via on a slow net"
+    comps = ctx.netlist.components
+    if rule == "DC-002" and refs and all(r in comps and SHUNT_REF.match(comps[r].value) for r in refs):
+        return "no decoupling capacitor on a TL431"
+    return None
+
+
+def accepted_reason(ctx, item):
+    """The reason of the [[accept]] entry of cuprum.toml that covers a finding, or None. An entry names a rule and,
+    optionally, a part (ref) and a net; it needs a reason."""
+    for a in ctx.declared.accepted:
+        if a.get("rule") == item.get("rule_id") and a.get("reason") \
+                and (not a.get("ref") or a["ref"] in (item.get("components") or [])) \
+                and (not a.get("net") or a["net"] in (item.get("nets") or [])):
+            return str(a["reason"])
+    return None
+
+
 def _kicad_happy(ctx):
     skills = skills_dir()
     if skills is None:
@@ -77,20 +102,31 @@ def _kicad_happy(ctx):
     if emc is None:
         return Result("skipped", "the project has no schematic")
     items = [f for f in emc.get("findings", []) if not f.get("suppressed")]
+    dropped = collections.Counter(why for f in items if (why := false_positive(ctx, f)))
+    items = [f for f in items if not false_positive(ctx, f)]
     order = {"error": 0, "warning": 1}
-    items.sort(key=lambda f: order.get(f.get("severity"), 2))
-    findings = []
-    for f in items[:MAX_FINDINGS]:
-        sev = "warning" if f.get("severity") in ("error", "warning") else "info"
+    items.sort(key=lambda f: (accepted_reason(ctx, f) is not None, order.get(f.get("severity"), 2)))
+    findings, warnings, accepted = [], 0, 0
+    for f in items:
+        reason = accepted_reason(ctx, f)
+        sev = "warning" if f.get("severity") in ("error", "warning") and not reason else "info"
+        warnings += sev == "warning"
+        accepted += reason is not None
         text = f"{f.get('rule_id', '')} {f.get('summary', '')}: {f.get('description', '')}".strip()
-        findings.append(Finding(sev, text, _where(ctx, f), [ctx.prov(f"rule {f.get('rule_id', '?')}", SOURCE)],
-                                {"rule_id": f.get("rule_id"), "nets": f.get("nets", [])}))
-    warnings = sum(1 for f in items if f.get("severity") in ("error", "warning"))
+        prov = [ctx.prov(f"rule {f.get('rule_id', '?')}", SOURCE)]
+        if reason:
+            text = f"accepted ({reason}): {text}"
+            prov.append(ctx.prov("accepted in cuprum.toml", "declared"))
+        findings.append(Finding(sev, text, _where(ctx, f), prov,
+                                {"rule_id": f.get("rule_id"), "nets": f.get("nets", []), "components": f.get("components", [])}))
+    if dropped:
+        findings.append(Finding("info", "left out as not applicable: " +
+                                ", ".join(f"{why} x{n}" for why, n in sorted(dropped.items()))))
     score = (emc.get("summary") or {}).get("emc_risk_score")
-    summary = (f"{len(items)} findings ({warnings} warnings)" + (f", risk score {score}/100" if score is not None else "") +
+    summary = (f"{len(items)} findings ({warnings} warnings" + (f", {accepted} accepted" if accepted else "") + ")" +
+               (f", {sum(dropped.values())} not applicable" if dropped else "") +
+               (f", risk score {score}/100" if score is not None else "") +
                f" from kicad-happy {skills.parent.name}; heuristic, treat as hints")
-    if len(items) > MAX_FINDINGS:
-        findings.append(Finding("info", f"... and {len(items) - MAX_FINDINGS} more findings in the kicad-happy report"))
     return Result("warn" if warnings else "info", summary, findings, [], {"version": skills.parent.name, "total": len(items)})
 
 

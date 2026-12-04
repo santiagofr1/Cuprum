@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List
 
 from .infer_parts import infer_parts
+from .infer_volts import opamp_outputs, resistive
 from .schematic import Netlist, parse_rating, parse_value
 from .values import Value, fmt
 
@@ -98,6 +99,8 @@ class Inferred:
     regulators: Dict[str, Regulator] = field(default_factory=dict)
     fuses: List[dict] = field(default_factory=list)
     parts: Dict[str, object] = field(default_factory=dict)
+    guessed: set = field(default_factory=set)    # nets whose v_max is only the supply of a part on them
+    netlist: object = None
 
     def fault_amps(self, net):
         amps = [f["amps"] for f in self.fuses if net in f["nets"]]
@@ -303,7 +306,8 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         else:
             kinds[n] = ("signal", "no power, analog or fast rule applies")
 
-    _propagate_vmax(netlist, names, kinds, vmax, board)
+    inf.guessed = _propagate_vmax(netlist, names, kinds, vmax, board)
+    inf.netlist = netlist
     for n in names:
         inf.nets[n] = NetInfo(n, Value(kinds[n][0], "inferred", kinds[n][1]) if n in kinds
                               else Value("signal", "default", "no rules"), vmax.get(n, Value()))
@@ -312,7 +316,8 @@ def infer(project, board, netlist: Netlist) -> Inferred:
 
 
 def _propagate_vmax(nl, names, kinds, vmax, board):
-    """v_max of nets without a value: connector rating in its value, series diodes/fuses, supply of the parts on it."""
+    """v_max of nets without a value: connector rating in its value, series diodes/fuses, op-amp outputs, resistors,
+    else the supply of the parts on it. Returns the nets that got only that last guess."""
     known = lambda n: n in vmax and vmax[n].known and vmax[n].value > 0
     for ref, c in nl.components.items():
         m = re.search(r"\b(\d+(?:[.,]\d+)?)\s*V\b", c.value)
@@ -332,6 +337,15 @@ def _propagate_vmax(nl, names, kinds, vmax, board):
             for x, y in ((a, b), (b, a)):
                 if known(x) and y in names and not known(y) and kinds.get(y, ("",))[0] != "ground":
                     vmax[y] = Value(vmax[x].value, "inferred", f"through {ref} from {x}")
+    def values():
+        return {n: v.value for n, v in vmax.items() if v.known}
+
+    analog = lambda text: bool(ANALOG_PART.match(text))
+    for found in (lambda: opamp_outputs(nl, names, values(), analog), lambda: resistive(nl, names, values())):
+        for n, (v, why) in found().items():
+            if not known(n) and kinds.get(n, ("",))[0] != "ground":
+                vmax[n] = Value(v, "inferred", why)
+    guessed = set()
     for n in names:
         if known(n) or n.startswith("unconnected-") or kinds.get(n, ("",))[0] in ("ground",):
             continue
@@ -344,3 +358,5 @@ def _propagate_vmax(nl, names, kinds, vmax, board):
                     best = (vmax[net2].value, node.ref, net2)
         if best:
             vmax[n] = Value(best[0], "inferred", f"supply of {best[1]} ({best[2]}, {fmt(best[0])} V)")
+            guessed.add(n)
+    return guessed

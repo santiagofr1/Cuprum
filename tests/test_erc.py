@@ -87,6 +87,14 @@ def pot(tmp_path_factory):
     return folder, load(folder)
 
 
+def by_type(res):
+    """Violations per type behind the findings of a check: a repeated message is one finding that says how many times."""
+    out = collections.Counter()
+    for f in res.findings:
+        out[f.data["type"]] += f.data.get("times", 1)
+    return out
+
+
 @need_boards
 @need_cli
 @pytest.mark.parametrize("kind", ["erc", "drc"])
@@ -94,7 +102,7 @@ def test_same_findings_as_kicad_cli(pot, tmp_path, kind):
     folder, store = pot
     before = {p: p.read_bytes() for p in folder.parent.rglob("*") if p.is_file()}
     res = run(context(store), f"integrity.{kind}")
-    mine = collections.Counter(f.data["type"] for f in res.findings)
+    mine = by_type(res)
     print(f"\n{kind}: {res.summary}")
     assert mine == direct(folder, tmp_path / "direct", kind)
     assert not mine["footprint_link_issues"] and not mine["lib_symbol_issues"] and not mine["lib_footprint_issues"]
@@ -115,7 +123,7 @@ def test_sheet_outside_the_project_folder(tmp_path):
     root = folder / "Potencia.kicad_sch"
     root.write_text(root.read_text().replace('"Sheetfile" "Cable.kicad_sch"', '"Sheetfile" "../Shared/Cable.kicad_sch"'))
     res = run(context(load(folder)), "integrity.erc")
-    assert collections.Counter(f.data["type"] for f in res.findings) == direct(folder, tmp_path / "direct", "erc")
+    assert by_type(res) == direct(folder, tmp_path / "direct", "erc")
 
 
 @need_boards

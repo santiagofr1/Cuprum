@@ -70,6 +70,12 @@ def validate(raw, ctx: Ctx):
             elif k == "v_max":
                 if not _num(v) or v < 0:
                     err(f"{p}.v_max", "Must be a finite number ≥ 0")
+            elif k == "v_min":
+                if not _num(v) or (_num(s.get("v_max")) and v > s["v_max"]):
+                    err(f"{p}.v_min", "Must be a finite number, not above v_max")
+            elif k == "moves_with":
+                if v not in ctx.net_names or v == name:
+                    err(f"{p}.moves_with", "Must be another net of the board")
             else:
                 err(f"{p}.{k}", f"Unknown field: {k}")
     cases = raw.get("currents", [])
@@ -88,6 +94,9 @@ def validate(raw, ctx: Ctx):
             if k == "heatsink":
                 if not isinstance(v, bool):
                     err(f"{p}.heatsink", "Must be true or false")
+            elif k == "sense_ref":
+                if not isinstance(v, str) or ctx.pad_net(v) is None:
+                    err(f"{p}.sense_ref", "Must be a pad of the board")
             elif k == "sink":
                 if not isinstance(v, str) or not v.strip():
                     err(f"{p}.sink", "Must be a heatsink name")

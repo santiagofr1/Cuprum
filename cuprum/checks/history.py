@@ -15,8 +15,14 @@ SELF = "history.changes"
 
 
 def finding_key(check_id, f):
-    """Identity of a finding between runs: check, message without numbers, position rounded to 1 mm."""
-    w = f.get("where") or {}
+    """Identity of a finding between runs. With a rule id: check, rule, nets and parts (the wording changes with the
+    numbers, as in "major" / "significant"). Otherwise: check, message without numbers, position rounded to 1 mm."""
+    w, data = f.get("where") or {}, f.get("data") or {}
+    if data.get("rule_id"):
+        nets = data.get("nets") or ([w["net"]] if w.get("net") else [])
+        parts = data.get("components") or w.get("refs") or []
+        if nets or parts:
+            return (check_id, data["rule_id"], tuple(sorted(map(str, nets))), tuple(sorted(map(str, parts))))
     pos = lambda v: round(v) if isinstance(v, (int, float)) else None
     return (check_id, re.sub(r"\d+(?:\.\d+)?", "#", f.get("message", "")), pos(w.get("x")), pos(w.get("y")))
 

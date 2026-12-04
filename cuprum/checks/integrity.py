@@ -1,15 +1,21 @@
 """Integrity checks that call kicad-cli: DRC with schematic parity, ERC and the fab rule set."""
 import collections
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from .. import fab_rules
-from . import Check, Finding, Result, register
+from ..geometry import MM
+from . import Check, Finding, Result, fmt, register
+
+sys.path.append("/usr/lib/python3/dist-packages")
+import pcbnew  # noqa: E402
 
 FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
 IGNORE = shutil.ignore_patterns("*-backups", "cuprum-results", ".git", "fp-info-cache", "*.lck", "*.kicad_prl")
@@ -189,15 +195,23 @@ def _erc(ctx):
             raise RuntimeError("kicad-cli erc produced no report")
         report = project_relative(json.loads(out.read_text()), folder)
     prov = [ctx.prov("schematic", "declared")]
-    findings, counts = [], collections.Counter()
+    findings, counts, seen = [], collections.Counter(), {}
     for sheet in report.get("sheets", []):
         for v in sheet.get("violations", []):
             if v.get("severity") not in SEV:
                 continue
             f = _finding(v, prov)
             f.where = _erc_where(ctx, v, sheet.get("path", "/"))
+            key = (v["type"], f.message, f.where.get("sheet"), tuple(f.where.get("refs", [])))
+            if key in seen:                        # a symbol with several units is reported once per unit
+                seen[key].data["times"] = seen[key].data.get("times", 1) + 1
+                continue
+            seen[key] = f
             findings.append(f)
             counts[(v["severity"], v["type"])] += 1
+    for f in findings:
+        if f.data.get("times"):
+            f.message += f" (reported {f.data['times']} times, once per unit of the symbol)"
     errors = sum(n for (s, _), n in counts.items() if s == "error")
     warnings = sum(n for (s, _), n in counts.items() if s == "warning")
     by_type = ", ".join(f"{t} x{n}" for (_, t), n in counts.most_common(6))
@@ -239,8 +253,114 @@ def _fab(ctx):
                   {"fab": fab, "counts": dict(counts), "limits": lim})
 
 
+SQUARE_COS = 0.05          # |cos| below this is a right angle; cos above it, an acute one
+CHAMFER_COS = (0.69, 0.73)   # about 45 degrees: how a branch leaves a straight track when the tee is chamfered
+STRAIGHT_COS = -0.999
+
+
+def _cos(a, b):
+    size = math.hypot(*a) * math.hypot(*b)
+    return (a[0] * b[0] + a[1] * b[1]) / size if size else -1
+
+
+def _joints(tracks):
+    """{(net, layer, x, y): [vector of every leg leaving that point]}. A track that ends on the middle of another one
+    of its net and layer splits it there."""
+    joints, groups = collections.defaultdict(list), collections.defaultdict(list)
+    for t in tracks:
+        a, b = t.GetStart(), t.GetEnd()
+        groups[(t.GetNetname(), t.GetLayer())].append(((a.x, a.y), (b.x, b.y), t.GetWidth() / 2))
+        for p, q in ((a, b), (b, a)):
+            joints[(t.GetNetname(), t.GetLayer(), p.x, p.y)].append((q.x - p.x, q.y - p.y))
+    for (net, layer, x, y), legs in joints.items():
+        for (ax, ay), (bx, by), half in groups[(net, layer)]:
+            dx, dy = bx - ax, by - ay
+            length = math.hypot(dx, dy)
+            if not length:
+                continue
+            along = ((x - ax) * dx + (y - ay) * dy) / length
+            if half < along < length - half and abs((x - ax) * dy - (y - ay) * dx) / length <= half:
+                legs += [(-dx * along / length, -dy * along / length),
+                         (dx * (1 - along / length), dy * (1 - along / length))]
+    return joints
+
+
+def _kinds(legs):
+    """The kinds of corner among the legs of a joint, each once. Legs on top of each other make no angle."""
+    straight = [any(_cos(a, b) < STRAIGHT_COS for b in legs) for a in legs]      # part of a track that goes through
+    slanted = lambda c: CHAMFER_COS[0] < abs(c) < CHAMFER_COS[1]
+    chamfer = [not straight[i] and any(s and slanted(_cos(a, b)) for b, s in zip(legs, straight))
+               for i, a in enumerate(legs)]                                      # leaves a through track at 45 degrees
+    found = set()
+    for i, a in enumerate(legs):
+        for j in range(i + 1, len(legs)):
+            cos = _cos(a, legs[j])
+            if cos <= -SQUARE_COS or cos > -STRAIGHT_COS:
+                continue
+            if cos <= SQUARE_COS:
+                if not (chamfer[i] and chamfer[j]):
+                    found.add("right")
+            elif not (straight[i] != straight[j] and CHAMFER_COS[0] < cos < CHAMFER_COS[1]):
+                found.add("acute")
+    return sorted(found)
+
+
+def track_corners(board):
+    """[(kind "right" | "acute", net name, layer name, x, y)] where straight tracks of one net and layer meet at 90
+    degrees or less, outside pads and vias. A branch at 45 degrees off a track that goes through is not one."""
+    tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
+    vias = {(v.GetPosition().x, v.GetPosition().y) for v in board.GetTracks() if v.GetClass() == "PCB_VIA"}
+    pads = collections.defaultdict(list)
+    for fp in board.GetFootprints():
+        for p in fp.Pads():
+            pads[p.GetNetname()].append(p)
+    out = []
+    for (net, layer, x, y), legs in sorted(_joints(tracks).items()):
+        kinds = _kinds(legs)
+        if not kinds or (x, y) in vias or any(p.IsOnLayer(layer) and p.HitTest(pcbnew.VECTOR2I(x, y)) for p in pads[net]):
+            continue
+        out += [(kind, net, board.GetLayerName(layer), MM(x), MM(y)) for kind in kinds]
+    return out
+
+
+def _angles(ctx):
+    corners = track_corners(ctx.board)
+    findings = [Finding("warning",
+                        f"{'acute angle' if kind == 'acute' else '90 degree corner'} in a track of {net} on {layer} "
+                        f"at ({fmt(x, 5)}, {fmt(y, 5)})",
+                        {"x": round(x, 3), "y": round(y, 3), "layer": layer, "net": net}, [ctx.prov("tracks of the board", "declared")])
+                for kind, net, layer, x, y in corners]
+    right = sum(c[0] == "right" for c in corners)
+    acute = len(corners) - right
+    return Result("warn" if corners else "pass",
+                  f"{right} corners at 90 degrees, {acute} acute angles" if corners else "no corners at 90 degrees or less",
+                  findings, [], {"right": right, "acute": acute})
+
+
+def _stackup(ctx):
+    board_um = ctx.facts["stackup"]["copper_um"]
+    findings = []
+    for name in ctx.stack.names:
+        used, own = ctx.stackup_entry(name), board_um.get(name)
+        if own is None:
+            text = (f"the board file has no stackup for {name}: Cuprum uses {fmt(used['value'])} um ({used['source']}). "
+                    "The fab cannot read it from the project: set it in Board Setup or ask for that copper weight when ordering")
+        elif abs(used["value"] - own) > 0.05 * own:
+            text = (f"{name} is declared as {fmt(used['value'])} um but the board stackup says {fmt(own)} um: "
+                    "correct one of them, and check the copper weight of the order")
+        else:
+            continue
+        findings.append(Finding("warning", text, {"layer": name}, [ctx.copper_prov(name)]))
+    if not findings:
+        return Result("pass", "the board stackup gives the copper thickness used", [])
+    return Result("warn", f"copper thickness missing from the board stackup or different from it on "
+                          f"{len(findings)} layer(s)", findings)
+
+
 register(
     Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_cli"], _drc),
     Check("integrity.erc", "Integrity", "ERC", ["kicad_cli", "schematic"], _erc),
     Check("integrity.fab", "Integrity", "Fab rules", ["kicad_cli"], _fab),
+    Check("integrity.angles", "Integrity", "Track angles", [], _angles),
+    Check("integrity.stackup", "Integrity", "Stackup", [], _stackup),
 )

@@ -8,6 +8,7 @@ const STRINGS = {
   kind: "Kind",
   vmax: "V max",
   none: "No net matches",
+  low: (v) => `can reach ${v} V`,
   kinds: { power: "power", ground: "ground", switching: "switching", analog: "analog",
     highspeed: "high speed", signal: "signal" },
 };
@@ -29,7 +30,8 @@ export function renderNets(form, body) {
     if (!rows.length) tbody.append(h("tr", {}, h("td", { colspan: 3, class: "muted" }, STRINGS.none)));
     for (const n of rows) {
       const tr = h("tr", { class: "pick" + (state.selected === n.name ? " sel" : ""), "data-net": n.name },
-        h("td", { class: "name", title: n.name }, n.name),
+        h("td", { class: "name", title: n.name }, n.name, n.v_low ? h("div", { class: "msg err small v-low", title: n.v_low.why },
+          STRINGS.low(n.v_low.value)) : []),
         h("td", {}, field(form, { type: "select", path: ["nets", n.name, "kind"], state: n.kind,
           errorPath: P.net(n.name, "kind"),
           options: Object.entries(STRINGS.kinds) })),

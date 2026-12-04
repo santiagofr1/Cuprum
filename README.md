@@ -77,9 +77,9 @@ changing the file.
 
 | Group | What it looks at |
 |---|---|
-| Integrity | KiCad DRC with schematic parity, ERC, and the DRC against your fab's rules (generic, JLCPCB, PCBWay) |
+| Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less, and a stackup that is missing or differs from the declared copper |
 | Current | current density of the real copper, vias, thermal reliefs, fusing, and the capacity of each power net |
-| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts, clearance by voltage (IPC-2221B) |
+| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B) |
 | Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |
 | Parts | resistor power, capacitor and semiconductor voltage, safe operating area |
 | Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |
@@ -129,6 +129,25 @@ theta_sa = 0.4               # K/W to ambient with your airflow
 [run]                        # written by the boxes of the Run tab when not every check is selected
 checks = ["integrity.drc", "current.density", "thermal.map"]
 ```
+
+Other keys, written by hand:
+
+```toml
+[nets."/FAN_SW"]
+v_min = 0                    # lowest voltage; rails stay at v_max, other nets default to 0
+moves_with = "+12V"          # rises and falls with that net: parts between them see the difference of their v_max
+
+[parts.R41]
+sense_ref = "R45.2"          # ground pad the low side of the shunt is measured from, when it cannot be inferred
+
+[[accept]]
+rule = "GP-001"              # a kicad-happy finding that is fine here; ref and net narrow it down
+net = "Net-(Q1-G)"
+reason = "the gate is referenced to V_Load"
+```
+
+A `v_max` declared lower than what op-amp outputs or resistors can put on the net is reported, and distances are
+judged with the higher voltage.
 
 ## Symbol fields
 

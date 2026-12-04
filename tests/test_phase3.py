@@ -170,7 +170,7 @@ def test_voltage_checks(env):
         assert needle in text, needle
     print("\n".join(f"  {f.severity}: {f.message}" for f in kel.findings))
     clr = run_check(ctx, "voltage.clearance")
-    assert clr.status in ("pass", "fail")
+    assert clr.status in ("pass", "warn", "fail")
     print("\n".join(f"  {f.severity}: {f.message}" for f in clr.findings))
     print(clr.data["rows"])
 
@@ -185,7 +185,7 @@ def test_without_data(tmp_path):
     by = {c["id"]: c for c in res["checks"]}
     assert by["current.density"]["status"] == "skipped" and "No current cases" in by["current.density"]["summary"]
     assert by["current.capacity"]["status"] == "info" and by["current.capacity"]["findings"]
-    assert by["voltage.clearance"]["status"] in ("pass", "fail", "info")
+    assert by["voltage.clearance"]["status"] in ("warn", "fail", "info")     # voltages are missing: never a pass
     assert (folder / "cuprum-results" / "latest.json").exists()
 
 

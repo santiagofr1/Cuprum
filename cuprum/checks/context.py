@@ -125,6 +125,25 @@ class Context:
         n = self._nets.get(name)
         return n["v_max"]["value"] if n else None
 
+    def v_min(self, name):
+        n = self._nets.get(name)
+        return n["v_min"]["value"] if n else None
+
+    def v_low(self, name):
+        """{value, why} when the circuit can put more on the net than its declared v_max, else None."""
+        n = self._nets.get(name)
+        return n.get("v_low") if n else None
+
+    def moves_with(self, a, b):
+        """Do two nets rise and fall together (declared on either one, directly or through others)?"""
+        def root(n):
+            seen = set()
+            while n not in seen and self._nets.get(n, {}).get("moves_with"):
+                seen.add(n)
+                n = self._nets[n]["moves_with"]
+            return n
+        return root(a) == root(b)
+
     def v_prov(self, name):
         n = self._nets.get(name)
         return self.prov(f"v_max of {name}", n["v_max"]["source"] if n else "missing")

@@ -4,35 +4,41 @@ import math
 import numpy as np
 from scipy import ndimage
 
-RADIUS_LEVELS = (1, 2, 3, 4, 6, 8, 12, 16, 24)
 MIL_MM = 0.0254
 
 
 def local_width(mask, step):
-    """Width (mm) of the conductor at each copper cell: 2 x the largest EDT inside a disk of radius EDT(cell).
+    """(width in mm per copper cell, EDT in cells). The width is the local thickness: 2 x the largest radius among the
+    inscribed disks that contain the cell (a disk centred at c has radius EDT(c) and holds the cells closer than that).
 
-    Disk radii are rounded up to RADIUS_LEVELS (cells); cells farther than the last level from any edge keep
-    2 x their own EDT (they are in a conductor wider than 2 x 24 cells, where the exact value does not matter)."""
+    So a cell on the side of a conductor has the width of the conductor, not of the small disk that fits there. True
+    corners stay narrower: no large inscribed disk reaches into them (a right-angle corner cell gets 6 x step
+    whatever the width of the conductor, and the full width returns about half a width away from the corner)."""
     edt = ndimage.distance_transform_edt(mask)
-    w = 2.0 * edt * step
-    need = mask & (edt < RADIUS_LEVELS[-1])
-    r = np.ceil(edt).astype(int)
-    prev = 0
-    for level in RADIUS_LEVELS:
-        sel = need & (r > prev) & (r <= level)
-        prev = level
-        if not sel.any():
-            continue
-        rows, cols = np.where(sel)
-        r0, r1 = max(rows.min() - level, 0), min(rows.max() + level + 1, mask.shape[0])
-        c0, c1 = max(cols.min() - level, 0), min(cols.max() + level + 1, mask.shape[1])
-        yy, xx = np.ogrid[-level:level + 1, -level:level + 1]
-        mx = ndimage.maximum_filter(edt[r0:r1, c0:c1], footprint=(yy * yy + xx * xx) <= level * level,
-                                    mode="constant", cval=0.0)
-        s = sel[r0:r1, c0:c1]
-        w[r0:r1, c0:c1][s] = 2.0 * mx[s] * step
-    w[~mask] = 0.0
-    return w, edt
+    radius = np.zeros(mask.shape)                       # cells; filled from the largest disks to the smallest
+    left = int(np.count_nonzero(mask))
+    for r in _levels(edt):
+        if not left:
+            break
+        centres = edt >= r
+        reach = int(math.ceil(r))
+        win = tuple(slice(max(k.min() - reach, 0), k.max() + reach + 1) for k in np.nonzero(centres))
+        covered = (ndimage.distance_transform_edt(~centres[win]) < r) & mask[win] & (radius[win] == 0)
+        radius[win][covered] = r
+        left -= int(np.count_nonzero(covered))
+    return 2.0 * radius * step, edt
+
+
+def _levels(edt):
+    """Disk radii (cells) to try, largest first: every distinct EDT value up to 8 cells, above that the values rounded
+    down to half a cell (up to 24), one cell (up to 64) and 3 % steps. A width is low by less than twice that step."""
+    v = edt[edt > 0]
+    if not v.size:
+        return []
+    q = np.where(v <= 8, v, np.where(v <= 24, np.floor(v * 2) / 2, np.floor(v)))
+    wide = v > 64
+    q[wide] = np.floor(64 * 1.03 ** np.floor(np.log(v[wide] / 64) / math.log(1.03)))
+    return np.unique(q)[::-1]
 
 
 def medial_cells(edt):

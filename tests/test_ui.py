@@ -269,6 +269,7 @@ def test_run_tab(page, app):
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f3_resultados.png"))
     page.screenshot(path=str(SHOTS / "cuprum_f4_run.png"))
+    page.click("#view-nav button[data-view='Current']")
     finding = page.locator(".finding", has_text="allowed current").first
     if finding.count() == 0:
         finding = page.locator(".finding").first
@@ -283,7 +284,8 @@ def test_run_tab(page, app):
     assert page.locator("#colorbar .cb-grad").count() == 1
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f3_densidad.png"))
-    pot = next(o for o in options if o.startswith("DC drop") and "B.Cu" in o)
+    page.click("#view-nav button[data-view='Voltage']")
+    pot = next(o for o in page.locator("#map-select option").all_inner_texts() if o.startswith("DC drop") and "B.Cu" in o)
     page.select_option("#map-select", label=pot)
     page.fill("#map-opacity", "60")
     page.screenshot(path=str(SHOTS / "cuprum_f3_potencial.png"))

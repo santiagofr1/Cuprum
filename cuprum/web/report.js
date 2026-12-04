@@ -1,4 +1,4 @@
-// Report page (inlined into report.html by report.py, after the Viewer class). Data comes from the JSON blocks of the page.
+// Report page (inlined into report.html by report.py, after the Viewer class and groups.js). Data comes from the JSON blocks of the page.
 const STRINGS = {
   title: "Cuprum report",
   expandAll: "Expand all",
@@ -198,10 +198,21 @@ function checkBlock(row) {
   return block;
 }
 
+function focusPart(ref) {
+  viewer.clearMarks();
+  viewer.clearSelection();
+  viewer.selectFootprint(ref);
+  document.getElementById("r-board").scrollIntoView({ block: "nearest" });
+}
+
+// `rows`: the checks of the group that ran; the summary also counts the others
 function groupBlock(group, rows) {
   const n = (s) => rows.filter((r) => r.status === s).length;
+  const all = ordered.filter((r) => r.group === group);
   return h("details", { class: "group-block", open: true },
     h("summary", {}, h("span", { class: "gname" }, STRINGS.group[group]), FILTERS.filter(n).map((s) => badge(s, countText(n(s), s)))),
+    h("div", { class: "gbody" }, h("p", { class: "group-sum" }, groupSummary(STRINGS.group[group], all)),
+      group === "Thermal" ? thermalTable(all, focusPart) : null),
     rows.map(checkBlock));
 }
 

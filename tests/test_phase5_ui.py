@@ -96,6 +96,7 @@ def test_run_and_temperature_map(page, app):
     assert rows.count() >= 18
     assert page.locator(".check-row[data-check='thermal.map']").count() == 1
     assert page.locator(".check-row[data-check='parts.resistors']").count() == 1
+    page.click("#view-nav button[data-view='Thermal']")
     options = page.locator("#map-select option").all_inner_texts()
     temp = next(o for o in options if o.startswith("Coupled heat map") and "F.Cu" in o)
     page.select_option("#map-select", label=temp)

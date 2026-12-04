@@ -236,6 +236,7 @@ def test_erc_findings_in_the_app(browser, app):
     page = open_page(browser, app[0])
     page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
     page.locator("#tabs button", has_text="Run").click()
+    page.click("#view-nav button[data-view='Integrity']")
     page.wait_for_selector("#findings .finding")
     exercise(page, page.locator("#findings .finding"), "cuprum_erc_finding.png")
     page.close()

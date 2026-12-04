@@ -36,6 +36,7 @@ function select(i) {
   [...$("tabs").children].forEach((b, k) => b.classList.toggle("active", k === i));
   form.render(i);
   if (i === 4) results.render($("tab-body"));
+  else results.leave();
 }
 
 async function getBoard(url, method) {

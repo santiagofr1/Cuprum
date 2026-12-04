@@ -1,5 +1,7 @@
-// Run tab: missing data, Run button with live progress (SSE), findings grouped by check, result maps.
+// Run tab: an overview (missing data, Run button with live progress over SSE, check list) and one view per group of checks
+// (summary, its maps, part temperatures, findings).
 import { h as build } from "./form_common.js";
+import { checkNote, defaultMap, groupStatus, groupSummary, thermalTable } from "./groups.js";
 
 // children that are null/undefined/false are skipped (form_common.h would print "null")
 const h = (tag, attrs = {}, ...kids) => build(tag, attrs, ...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
@@ -12,6 +14,8 @@ const STRINGS = {
   running: "Running…",
   latest: (t) => `Latest result: ${t}`,
   none: "No results yet. Press Run.",
+  overview: "Overview",
+  views: "Result views",
   findings: "Findings",
   noFindings: "No findings.",
   maps: "Maps",
@@ -40,7 +44,9 @@ const SEV_ORDER = { error: 0, warning: 1, info: 2 };
 const SEV_MARK = { error: "fail", warning: "warn", info: "info" };
 
 // state survives tab switches
-const S = { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", overlay: "", opacity: 0.8,
+const OVERVIEW = "overview";
+const S = { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
+  overlay: null, opacity: 0.8,                                  // overlay: the map chosen in this view; null = its default
   open: new Set(), pending: [], saving: Promise.resolve() };    // pending: selection changes not yet confirmed by the server
 
 export class Results {
@@ -48,13 +54,21 @@ export class Results {
     this.viewer = viewer;
     this.form = form;
     this.goTab = goTab;
+    this.body = null;                                 // the tab body while the Run tab is shown
+    this.seq = 0;
+  }
+
+  // another tab takes the panel: its map goes with the view
+  leave() {
     this.body = null;
+    this.seq++;
+    this.viewer.clearOverlay("results");
   }
 
   // forget the previous project's results
   reset() {
-    Object.assign(S, { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", overlay: "",
-      open: new Set(), pending: [] });
+    Object.assign(S, { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
+      overlay: null, open: new Set(), pending: [] });
     this.viewer.clearOverlay("results");
   }
 
@@ -63,21 +77,92 @@ export class Results {
       const r = await fetch("/api/results/latest");
       if (r.ok) S.results = await r.json();
     } catch (e) { /* no stored result */ }
+    this._rerender();
+  }
+
+  _rerender() {
     if (this.body) this.render(this.body);
   }
 
   async render(body) {
     this.body = body;
+    const seq = ++this.seq;
     body.replaceChildren();
     if (!S.running) {
       try {
         const r = await fetch("/api/checks");
         if (r.ok) S.plan = await r.json();
       } catch (e) { /* keep the previous plan */ }
-      if (this.body !== body) return;
+      if (seq !== this.seq) return;                   // another tab or a newer render meanwhile
     }
-    body.replaceChildren(this._missing(), this._runBar(), h("div", { id: "check-rows" }, this._rows()),
-      this._mapsBox(), h("div", { id: "findings" }, this._findings()));
+    this._paint();
+  }
+
+  _paint() {
+    this.viewer.clearOverlay("results");              // the view brings its own map, if it has one
+    const view = this._view();
+    this.body.replaceChildren(this._nav(), ...(view === OVERVIEW ? this._overview() : this._group(view)).filter(Boolean));
+  }
+
+  // ---- views ----
+  _groups() {
+    return [...new Set(this._list().map((c) => c.group))];
+  }
+
+  // the view on screen; a run is followed in the overview
+  _view() {
+    return !S.running && this._groups().includes(S.view) ? S.view : OVERVIEW;
+  }
+
+  show(view) {
+    if (view !== S.view) S.overlay = null;
+    S.view = view;
+    if (!this.body) return;
+    this._paint();
+    this.body.scrollTop = 0;
+  }
+
+  // the checks of the plan, so unticked and never run ones count too
+  _list() {
+    return S.plan || (S.running ? S.order.map((id) => S.rows.get(id)) : (S.results && S.results.checks) || []);
+  }
+
+  // each of them with its state in the run in progress or in the latest results; without a status when it has none
+  _state(group) {
+    const state = S.running ? S.rows : new Map(((S.results && S.results.checks) || []).map((c) => [c.id, c]));
+    return this._list().filter((c) => !group || c.group === group)
+      .map((c) => state.get(c.id) || { id: c.id, group: c.group, title: c.title, findings: [], overlays: [] });
+  }
+
+  _nav() {
+    const view = this._view();
+    const button = (id, label, rows) => {
+      const status = groupStatus(rows);
+      return h("button", { type: "button", "data-view": id, "data-status": status, "aria-pressed": String(id === view),
+        disabled: S.running && id !== OVERVIEW, onclick: () => this.show(id) }, h("span", { class: `dot st-${status}` }), label);
+    };
+    return h("nav", { id: "view-nav", "aria-label": STRINGS.views }, button(OVERVIEW, STRINGS.overview, this._state()),
+      this._groups().map((g) => button(g, g, this._state(g))));
+  }
+
+  _overview() {
+    return [this._missing(), this._runBar(), h("div", { id: "check-rows" }, this._rows())];
+  }
+
+  _group(group) {
+    const rows = this._state(group);
+    const head = h("div", { id: "group-view", "data-group": group }, h("p", { id: "group-summary", class: "group-sum" }, groupSummary(group, rows)),
+      rows.map((c) => h("div", { class: "group-check", "data-check": c.id, "data-status": c.status || "notrun" },
+        h("span", { class: `dot st-${c.status || "notrun"}` }), h("div", { class: "check-main" }, h("div", { class: "check-title" }, c.title),
+          h("div", { class: "check-sum muted small" }, checkNote(c))))));
+    const parts = group === "Thermal" ? thermalTable(rows, (ref) => this.focusPart(ref)) : null;
+    return [this._runBar(), head, this._mapsBox(group, rows), parts, h("div", { id: "findings" }, this._findings(rows))];
+  }
+
+  focusPart(ref) {
+    this.viewer.clearMarks();
+    this.viewer.clearSelection();
+    this.viewer.selectFootprint(ref);
   }
 
   // ---- missing data ----
@@ -96,7 +181,9 @@ export class Results {
   }
 
   // ---- run ----
+  // in a group view only the button, its message and the report: the selection and the counts are the overview's
   _runBar() {
+    const overview = this._view() === OVERVIEW;
     const nothing = this._selectable().length > 0 && !this._selected().size;
     this.btn = h("button", { type: "button", id: "run-btn", class: "primary", disabled: S.running || nothing, onclick: () => this.start() },
       S.running ? STRINGS.running : STRINGS.run);
@@ -105,8 +192,8 @@ export class Results {
     const report = S.results && !S.running ? h("span", { class: "btns" },
       h("button", { type: "button", id: "report-open", onclick: () => window.open("/api/report", "_blank") }, STRINGS.openReport),
       h("button", { type: "button", id: "report-save", onclick: () => this.saveReport() }, STRINGS.saveReport)) : null;
-    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, this.msg, report, this._selectBar(),
-      h("div", { class: "muted small" }, S.running ? "" : stamp), S.results && !S.running ? this._counts() : null);
+    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, this.msg, report, overview ? this._selectBar() : null,
+      h("div", { class: "muted small" }, S.running ? "" : stamp), overview && S.results && !S.running ? this._counts() : null);
   }
 
   // ---- selection ----
@@ -193,7 +280,7 @@ export class Results {
     S.rows = new Map();
     S.order = [];
     S.message = "";
-    this.render(this.body);
+    this._rerender();
     let id;
     try {
       const r = await fetch("/api/run", { method: "POST" });
@@ -203,7 +290,7 @@ export class Results {
     } catch (e) {
       S.running = false;
       S.message = `${STRINGS.error}: ${e.message}`;
-      return this.render(this.body);
+      return this._rerender();
     }
     const es = new EventSource(`/api/run/${id}/events`);
     es.addEventListener("progress", (e) => this._progress(JSON.parse(e.data)));
@@ -216,9 +303,10 @@ export class Results {
       } catch (e) { /* keep the previous result */ }
       S.running = false;
       S.message = "";
-      this.render(this.body);
+      S.overlay = null;
+      this._rerender();
     });
-    es.onerror = () => { if (es.readyState === 2 && S.running) { S.running = false; S.message = STRINGS.error; this.render(this.body); } };
+    es.onerror = () => { if (es.readyState === 2 && S.running) { S.running = false; S.message = STRINGS.error; this._rerender(); } };
   }
 
   _progress(d) {
@@ -237,17 +325,18 @@ export class Results {
   }
 
   _refresh() {
-    if (!this.body || !this.body.querySelector("#check-rows")) return;
+    if (!this.body || !this.body.querySelector("#run-bar")) return;
     const focus = document.activeElement && document.activeElement.dataset.box;
+    this.body.querySelector("#view-nav").replaceWith(this._nav());
     this.body.querySelector("#run-bar").replaceWith(this._runBar());
-    this.body.querySelector("#check-rows").replaceChildren(...this._rows());
+    this.body.querySelector("#check-rows")?.replaceChildren(...this._rows());
     if (focus) this.body.querySelector(`[data-box="${focus}"]`)?.focus();
   }
 
   // one row per check of the plan (so unticked ones stay in the list), with the status of the run or of the latest results
   _rows() {
     const state = S.running ? S.rows : new Map(((S.results && S.results.checks) || []).map((c) => [c.id, c]));
-    const list = S.plan || (S.running ? S.order.map((id) => S.rows.get(id)) : (S.results && S.results.checks) || []);
+    const list = this._list();
     const on = this._selected();
     const out = [];
     let group = null;
@@ -273,22 +362,22 @@ export class Results {
   }
 
   // ---- findings ----
-  _findings() {
-    if (!S.results || S.running) return [];
+  // of one group, grouped by check: the checks that failed first, in each one the errors first
+  _findings(rows) {
+    if (!S.results) return [];
     const out = [h("h3", {}, STRINGS.findings)];
-    let any = false;
-    for (const c of S.results.checks) {
+    const rank = (c) => (STATUS.indexOf(c.status) + 1) || STATUS.length + 1;
+    for (const c of [...rows].sort((a, b) => rank(a) - rank(b))) {
       const extras = this._extras(c);
       if (!c.findings.length && !extras.length) continue;
-      any = true;
       const fs = [...c.findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
       const shown = S.open.has(c.id) ? fs : fs.slice(0, 12);
       out.push(h("div", { class: "fgroup" }, h("div", { class: "fgroup-title" }, `${c.group} · ${c.title}`,
         h("span", { class: `badge st-${c.status}` }, c.status)), shown.map((f) => this._finding(f)), extras,
-        fs.length > shown.length ? h("button", { type: "button", class: "link", onclick: () => { S.open.add(c.id); this.render(this.body); } },
+        fs.length > shown.length ? h("button", { type: "button", class: "link", onclick: () => { S.open.add(c.id); this._rerender(); } },
           `Show all ${fs.length}`) : null));
     }
-    if (!any) out.push(h("p", { class: "muted" }, STRINGS.noFindings));
+    if (out.length === 1) out.push(h("p", { class: "muted" }, STRINGS.noFindings));
     return out;
   }
 
@@ -323,23 +412,18 @@ export class Results {
   }
 
   // ---- maps ----
-  _overlays() {
-    const out = [];
-    for (const c of (S.results && S.results.checks) || []) for (const o of c.overlays) out.push({ ...o, check: c.title });
-    return out;
-  }
-
-  _mapsBox() {
-    const list = this._overlays();
-    if (!list.length || S.running) return h("div", {});
+  // the maps of one group, with the chosen one (or the group's default) on the board
+  _mapsBox(group, rows) {
+    const list = rows.flatMap((c) => (c.overlays || []).map((o) => ({ ...o, check: c.title })));
+    if (!list.length) return null;
+    const chosen = S.overlay === "" || list.some((o) => o.id === S.overlay) ? S.overlay : defaultMap(group, list).id;
     const sel = h("select", { id: "map-select", class: "wide" }, h("option", { value: "" }, STRINGS.noMap),
-      list.map((o) => h("option", { value: o.id, selected: o.id === S.overlay },
+      list.map((o) => h("option", { value: o.id, selected: o.id === chosen },
         [o.check + (o.id.startsWith("selfheat") ? " (copper self-heating)" : ""), o.case, o.layer].filter(Boolean).join(" · "))));
     const bar = h("div", { id: "colorbar" });
     const slider = h("input", { type: "range", id: "map-opacity", min: 10, max: 100, value: Math.round(S.opacity * 100) });
-    const apply = () => {
-      const o = list.find((x) => x.id === sel.value);
-      S.overlay = sel.value;
+    const apply = (id) => {
+      const o = list.find((x) => x.id === id);
       this.viewer.clearOverlay("results");
       bar.replaceChildren();
       if (!o) return;
@@ -358,12 +442,12 @@ export class Results {
         h("div", { class: "cb-grad", style: `background: linear-gradient(to right, ${grad})` }),
         h("div", { class: "cb-ends small" }, h("span", {}, `${+cb.min.toFixed(3)} ${cb.unit}`), h("span", {}, `${+cb.max.toFixed(3)} ${cb.unit}`)));
     };
-    sel.addEventListener("change", apply);
+    sel.addEventListener("change", () => { S.overlay = sel.value; apply(sel.value); });
     slider.addEventListener("input", () => {
       S.opacity = slider.value / 100;
       this.viewer.gOverlay.style.opacity = S.opacity;
     });
-    queueMicrotask(apply);
+    apply(chosen);
     return h("div", { class: "panel-box", id: "maps" }, h("h3", {}, STRINGS.maps), sel, bar,
       h("label", { class: "inline" }, STRINGS.opacity, slider));
   }

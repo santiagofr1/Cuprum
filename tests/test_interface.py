@@ -115,6 +115,7 @@ def test_layer_panel(page, app):
     # the map of one layer hides with the layer, also when it is mounted while the layer is off
     mouse_click(page, layer_box(page, "B.Cu"))
     tab(page, "Run")
+    page.click("#view-nav button[data-view='Current']")
     page.select_option("#map-select", index=1)
     stored = page.locator("#viewer [data-overlay='results']")
     assert stored.count() == 1 and stored.evaluate("n => n.style.display") == "none"

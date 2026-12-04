@@ -187,6 +187,20 @@ button.link { background: none; border: 0; color: #58a6ff; padding: 2px 4px; cur
 .dot.st-notrun { box-shadow: none; outline: 2px dashed var(--st); }
 .badge.st-notrun { border-style: dashed; }
 .check-title { font-size: 13px; }
+#view-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+#view-nav button { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 9px; }
+#view-nav button[aria-pressed="true"] { border-color: var(--accent); background: #2c2a1c; }
+#view-nav .dot { width: 10px; height: 10px; margin: 0; }
+.group-sum { margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.group-check { display: flex; gap: 10px; padding: 3px 0; align-items: flex-start; }
+#thermal-parts table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#thermal-parts th, #thermal-parts td { text-align: left; padding: 4px 5px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#thermal-parts th { color: var(--muted); font-weight: 500; overflow-wrap: normal; }
+#thermal-parts td.n { font-variant-numeric: tabular-nums; }
+#thermal-parts td .dot { display: inline-block; width: 9px; height: 9px; margin: 0 8px 0 2px; }
+#thermal-parts tbody tr { cursor: pointer; }
+#thermal-parts tbody tr:hover td { background: #262626; }
+#thermal-parts tbody tr.sel td { background: #2c2a1c; }
 .fgroup { margin-bottom: 14px; }
 .fgroup-title { font-weight: 600; font-size: 12px; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
 .finding { display: flex; gap: 10px; padding: 6px 4px; border-top: 1px solid var(--line); cursor: pointer; font-size: 12px; }

@@ -292,7 +292,7 @@ def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
     path.write_text("OLD")
     os.utime(path, (now + 60, now + 60))
     assert store.report_html() == "OLD"
-    names = ["report.py", "report_static.py", "report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js"]
+    names = ["report.py", "report_static.py", "report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"]
     assert sorted(p.name for p in report.SOURCES) == sorted(names) and all(p.exists() for p in report.SOURCES)
     for i, name in enumerate(names):                       # each source in turn is the only file newer than the report
         copy = tmp_path / name

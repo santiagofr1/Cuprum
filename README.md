@@ -58,11 +58,15 @@ changing the file.
 4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
    last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
    missing and still report what they can.
-5. **Read** the maps (current density, potential, temperature, hot loop) and the findings; click
-   a finding to jump to it on the board (ERC findings highlight the parts they name; the ones with nothing on the board
-   are tagged "schematic only").
+5. **Read** one group of checks at a time: the buttons above the results (Overview, Integrity, Current, Voltage,
+   Thermal, ...) carry the worst status of each group. A group view opens with a summary in plain words and why anything
+   did not run, loads its map on the board (temperature, current density, potential, hot loop) and lists its findings;
+   click one to jump to it on the board (ERC findings highlight the parts they name; the ones with nothing on the board
+   are tagged "schematic only"). Thermal also lists every part with its temperature, its limit and the margin between
+   them; click a part to find it.
 6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
-   the checks that ran as collapsible blocks with their findings, the ones that did not run with
+   the checks that ran as collapsible blocks with their findings under a summary of each group (and the part
+   temperatures under Thermal), the ones that did not run with
    the reason, and an appendix of all the inputs; "Save report" downloads it. It is also
    written to `cuprum-results/report.html` after every run (see Results for folders with several projects).
 

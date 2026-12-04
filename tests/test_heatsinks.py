@@ -320,6 +320,7 @@ def test_junction_temperature_in_the_parts_tab(page, app):
     page.click("#run-btn")
     page.wait_for_selector("#counts", timeout=180000)
     page.wait_for_selector(".check-row[data-check='thermal.junction'][data-status='warn']")   # Tj 120 °C, 5 K under the limit
+    page.click("#view-nav button[data-view='Thermal']")
     finding = page.locator("#findings .finding", has_text="Q1 (").filter(has_text="junction 120 °C").first
     finding.click()
     assert page.locator("#viewer [data-mark='finding']").count() == 1

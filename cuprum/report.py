@@ -11,7 +11,7 @@ from .report_static import static_maps
 WEB = Path(__file__).parent / "web"
 REPORT_NAME = "report.html"
 SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # what the page is built from
-           *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js"))]
+           *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"))]
 
 
 def git_commit():
@@ -25,13 +25,15 @@ def git_commit():
 
 
 def viewer_script():
-    """viewer.js + viewer_panel.js as plain script: imports removed, each file in its own function scope."""
+    """viewer.js, viewer_panel.js and groups.js as plain script: imports removed, each file in its own function scope."""
+    groups = re.sub(r"^export ", "", (WEB / "groups.js").read_text(), flags=re.M)
     panel = re.sub(r"^export ", "", (WEB / "viewer_panel.js").read_text(), flags=re.M)
     viewer = re.sub(r"^import .*\n", "", (WEB / "viewer.js").read_text(), flags=re.M)
     viewer = re.sub(r"^export ", "", viewer, flags=re.M)
     viewer = viewer.replace('"http://www.w3.org/2000/svg"', '"http:" + "//www.w3.org/2000/svg"')  # SVG namespace, not a request
     return (f"const {{ buildPanel }} = (() => {{\n{panel}\nreturn {{ buildPanel }};\n}})();\n"
-            f"const {{ Viewer }} = (() => {{\n{viewer}\nreturn {{ Viewer, layerColor }};\n}})();\n")
+            f"const {{ Viewer }} = (() => {{\n{viewer}\nreturn {{ Viewer, layerColor }};\n}})();\n"
+            f"const {{ groupSummary, thermalTable }} = (() => {{\n{groups}\nreturn {{ groupSummary, thermalTable }};\n}})();\n")
 
 
 def _json(obj):

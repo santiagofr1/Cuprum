@@ -26,6 +26,7 @@ body.report { display: block; overflow: auto; height: auto; }
 #r-main .group-block { margin: 0 0 8px; }
 .group-block > summary { background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
 .gname { font-weight: 600; margin-right: auto; }
+.gbody { margin: 0 0 8px 12px; padding: 0 8px; }
 #r-main .check-block { margin-left: 12px; border-bottom: 1px solid var(--line); scroll-margin-top: 8px; }
 #r-main .check-block > summary { flex-wrap: nowrap; align-items: flex-start; }
 .check-block > summary::before { position: relative; top: 5px; }
@@ -68,7 +69,7 @@ figure.static img { width: 100%; max-width: 640px; display: block; }
   #r-head button.badge[aria-pressed="false"] { opacity: 1; text-decoration: none; }
   #r-main { max-width: none; padding: 0 8px; }
   figure.static { display: block; break-inside: avoid; }
-  .finding { cursor: default; break-inside: avoid; }
+  .finding, #thermal-parts tbody tr { cursor: default; break-inside: avoid; }
   #r-main .check-block { break-inside: avoid-page; }
   #r-main summary::before { display: none; }
   details::details-content { content-visibility: visible; }

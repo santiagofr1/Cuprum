@@ -67,7 +67,8 @@ cuprum/
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
-                          form.js with one form_*.js per tab (and form_heatsink.js), results.js, report.js + report.css (inlined into the report; no build step)
+                          form.js with one form_*.js per tab (and form_heatsink.js), results.js, groups.js (one group of checks at a time:
+                          summary, part temperatures, default map), report.js + report.css (report.py inlines these with groups.js; no build step)
 tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
                           ~/Git/cargaelectronica) and skips when they are missing; the comparisons with the old tools
                           run on the board revision their numbers were read on (tests/conftest.py)
@@ -335,15 +336,29 @@ live in a `STRINGS` object per file.
    the heatsink name (placeholder = ref, a chip per existing heatsink) and the θsa of that heatsink, "shared by Q1, Q2"
    when shared. θsa is one value per heatsink; changing the name moves the part to another one. Transistors have
    an SOA button that opens a points editor (V, A rows, add/remove) stored as `soa` in the toml.
-5. **Run** (`results.js`): missing data at the top with links to the tab that fills it, the Run button, the
+5. **Run** (`results.js`): a wrapping row of view buttons (`#view-nav`, `data-view`): "Overview" and one per group that has
+   checks, each with a ring of the group's worst status (fail > warn > pass > info; grey dashed when nothing in it ran).
+   The chosen view survives tab switches and goes back to Overview with another project; a run is followed in Overview
+   (the group buttons are disabled) and the chosen view returns when it ends.
+   **Overview**: missing data at the top with links to the tab that fills it, the Run button, the
    buttons All / None with "N of M checks, about X s" (the sum of the last times of the selected checks, "(some
    unknown)" when some never ran), one row per check of the plan with its box (all ticked by default; one box per
    group, indeterminate when partial; History's is fixed) and its last time "~3.2 s" (CSS spinner while running,
    boxes disabled). Every change is saved at once; when that fails the box goes back and the error is shown. Run is
-   disabled with nothing selected. counts by status, findings grouped by check and sorted
-   error, warning, info (click: `viewer.showFinding`, see "Checks"; each shows its provenance
-   tags), a maps selector (check · case · layer) with colour bar and opacity slider, and the latest stored
-   result loaded on startup. The copper table of the Environment tab is editable (`copper_um`).
+   disabled with nothing selected. Counts by status; the latest stored result is loaded on startup.
+   **Group view**: the Run button and the report buttons; the summary in plain language (`groupSummary`: how many checks
+   failed, warned, passed or did not run, and the most urgent finding: the first error, else the first warning) and a line
+   per check with its ring and summary, or why it did not run; the maps of the group (selector check · case · layer,
+   colour bar, opacity slider), loaded on entering: Thermal the temperature map, Current the current density, Voltage the
+   potential, Switching the hot loop, any other group its first map, each on F.Cu when that scenario or case has it.
+   The map goes away with the view (another group, Overview or another tab) and a choice in the selector lasts until
+   another view is entered. Thermal then lists the parts of the junction check (`#thermal-parts`): temperature, limit,
+   margin and kind ("junction", "board only" without θjb, "heatsink junction"), one row per part with its worst scenario,
+   by margin, with a ring (error below 0 K, warning below 10 K or with a scenario not computed) and the parts not computed
+   at the end (the tooltip says what is missing); a click outlines and frames the footprint. Last, the findings of the
+   group by check (failed checks first), sorted error, warning, info (click: `viewer.showFinding`, see "Checks"; each
+   shows its provenance tags).
+   The copper table of the Environment tab is editable (`copper_um`).
 
 Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref or [refs])`,
 `viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`),
@@ -453,21 +468,22 @@ It runs the stored selection; `--only a,b` replaces it and `--skip a,b` removes 
 is a group name (any case) or a check id. An unknown token (the error lists the valid ones), nothing left to run, or
 either option without `--run` exits 1. The command line never writes the toml.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`) followed by the rules `cuprum/fab_rules.py` builds for the board, written over the project's own `.kicad_dru` in a temporary copy of the project.
-The results tab lists findings by severity; clicking one calls `viewer.zoomTo` and shows its
-marker. Maps (current density, potential, temperature) are overlay images with a colour bar,
-one selector per case and layer.
+The Run tab lists the findings of each group by severity; clicking one calls `viewer.showFinding`. Maps (current density,
+potential, temperature) are overlay images with a colour bar, one selector per case and layer.
 
 ## Report
 
 `cuprum/report.py` builds `cuprum-results/report.html` after every run (also `--run`) and serves it on `GET /api/report`: one file with
 inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
-its own function scope, then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
+its own function scope, and `groups.js`, shared with the Run tab, the same way; then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
 requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.
 Everything below the header is collapsible (`<details>`):
 
 - Header: project, run time, Cuprum git short hash, counts by status and inputs by provenance. The fail, warn, pass and info
   counts are filter toggles (all on at first; a group with nothing left is hidden). A toolbar has "Expand all" and "Collapse all".
-- "Checks that ran": one block per group (open; its line counts the checks by status), one block per check (closed; status
+- "Checks that ran": one block per group (open; its line counts the checks by status; under it the summary of the whole
+  group, as in the Run tab, and under Thermal the table of part temperatures, where a click shows the part on the board;
+  opening or closing a group loads no map), one block per check (closed; status
   ring, title, status, number of findings and summary). Opened: the map selector with its colour bar, simulation output, the
   "Fixed since last run" block and the findings (errors first; past 20, a "Show all" button; click: shown on the board as in
   the app, `viewer.showFinding`).

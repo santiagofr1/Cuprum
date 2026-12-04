@@ -14,7 +14,8 @@ from typing import List
 
 import numpy as np
 import scipy.sparse as sp
-import scipy.sparse.linalg as spl
+
+from .linear import solve_spd
 
 K_CU, K_FR4 = 385.0, 0.3        # W/m.K
 SIGMA = 5.670374419e-8
@@ -138,10 +139,7 @@ def face_h(m: Model, dT_top, dT_bot, radiation=True, h_fixed=None):
 
 
 def _linsolve(A, q):
-    if A.shape[0] > CG_THRESHOLD:
-        x, _ = spl.cg(A, q, rtol=1e-10, maxiter=20000, M=sp.diags(1.0 / A.diagonal()))
-        return x
-    return spl.spsolve(A.tocsc(), q, permc_spec="MMD_AT_PLUS_A")
+    return solve_spd(A, q, CG_THRESHOLD, rtol=1e-10)
 
 
 def solve(m: Model, net: Network = None, iterations=3, dT0=(10.0, 10.0), radiation=True, h_fixed=None, q=None, h_use=None) -> Solution:

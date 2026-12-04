@@ -10,11 +10,11 @@ from typing import Dict, List, Optional
 
 import numpy as np
 import scipy.sparse as sp
-import scipy.sparse.linalg as spl
 from scipy.sparse.csgraph import connected_components
 from shapely.geometry import Point
 
 from ..geometry import MM, Grid, net_copper, pad_geom, via_layer_ids
+from .linear import solve_spd
 
 RHO_CU = 1.72e-8        # ohm * m at 20 C
 ALPHA_CU = 0.00393      # 1/K
@@ -294,13 +294,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     if len(unk):
         Lr = L[unk][:, unk].tocsc()
         rhs = cur[unk]
-        if len(unk) > CG_THRESHOLD:
-            d = Lr.diagonal()
-            M = sp.diags(1.0 / d)
-            x, _info = spl.cg(Lr, rhs, rtol=1e-9, maxiter=20000, M=M)
-        else:
-            x = spl.spsolve(Lr, rhs, permc_spec="MMD_AT_PLUS_A")
-        v[unk] = x
+        v[unk] = solve_spd(Lr, rhs, CG_THRESHOLD, rtol=1e-9)
 
     V = {name: np.where(idx[name] >= 0, v[np.maximum(idx[name], 0)], np.nan) for name in stack.names}
     live = {name: np.isfinite(V[name]) for name in stack.names}

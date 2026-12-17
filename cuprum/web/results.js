@@ -247,7 +247,9 @@ export class Results {
     try {
       const r = await fetch("/api/run-selection", { method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ checks: [...on] }) });
-      if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      this.form.noteRevision(data);
     } catch (e) {
       error = `${STRINGS.saveError}: ${e.message}`;
     }

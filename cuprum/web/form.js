@@ -16,6 +16,7 @@ const STRINGS = {
   saved: (path) => `Saved to ${path}`,
   loadError: "Could not read the settings",
   saveError: "Could not save",
+  conflictReload: "Reload",
   errors: (n) => `${n} ${n === 1 ? "error" : "errors"}`,
 };
 const RENDERERS = [renderEnv, renderNets, renderCurrents, renderParts];
@@ -81,6 +82,11 @@ export class Form {
     this.tab = -1;
     this._pads = null;
     this.body.replaceChildren();
+  }
+
+  // the selection save changed the toml: follow it only when nothing else changed the file before (else the form would hide it)
+  noteRevision({ previous_revision, revision }) {
+    if (this.config && previous_revision === this.config.toml_revision) this.config.toml_revision = revision;
   }
 
   async load() {
@@ -168,8 +174,15 @@ export class Form {
     this.statusEl.className = "";
     try {
       const r = await fetch("/api/config", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(normalize(this.draft)) });
+        body: JSON.stringify({ ...normalize(this.draft), base_revision: this.config.toml_revision }) });
       const data = await r.json();
+      if (r.status === 409 && data.conflict) {
+        this.errors = [];
+        this.statusEl.className = "err";
+        this.statusEl.replaceChildren(h("div", { id: "conflict-msg" }, data.error),
+          h("button", { type: "button", id: "conflict-reload", onclick: () => this.load() }, STRINGS.conflictReload));
+        return;
+      }
       if (r.status === 400) {
         this.errors = data.errors || [];
       } else if (!r.ok) {

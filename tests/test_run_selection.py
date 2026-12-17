@@ -105,7 +105,7 @@ def test_selection_endpoint_and_run(tmp_path):
         held.wait(5)
         t0 = time.time()
         status, body = call(base, "/api/run-selection", "PUT", {"checks": ["assembly.fiducials"]})
-        assert status == 200 and json.loads(body) == {"checks": ["assembly.fiducials"]} and time.time() - t0 < 3
+        assert status == 200 and json.loads(body)["checks"] == ["assembly.fiducials"] and time.time() - t0 < 3
         store.run = types.SimpleNamespace(finished=False)                       # a run is active: refused at once
         status, body = call(base, "/api/run-selection", "PUT", {"checks": None})
         assert status == 409 and "run is in progress" in json.loads(body)["error"]

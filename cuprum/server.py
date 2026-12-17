@@ -9,7 +9,7 @@ from . import picker
 from .checks import all_checks
 from .config_validate import validate_selection
 from .project import ProjectError
-from .store import Busy, BoardStore, State  # noqa: F401  (BoardStore is re-exported)
+from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
 
 WEB = (Path(__file__).parent / "web").resolve()
 mimetypes.add_type("text/javascript", ".js")
@@ -218,7 +218,10 @@ class Handler(BaseHTTPRequestHandler):
                 raw = json.loads(body or b"{}")
             except ValueError:
                 return self._json(400, {"errors": [{"path": "", "message": "Invalid JSON"}]})
-            result, errors = self.store.put_config(raw)
+            try:
+                result, errors = self.store.put_config(raw)
+            except Conflict as e:
+                return self._json(409, {"error": str(e), "conflict": True})
             if errors:
                 self._json(400, {"errors": errors})
             else:
@@ -235,7 +238,8 @@ class Handler(BaseHTTPRequestHandler):
         if error:
             return self._error(400, error)
         try:
-            self._json(200, {"checks": self.store.put_selection(ids)})
+            checks, before, after = self.store.put_selection_revisions(ids)
+            self._json(200, {"checks": checks, "previous_revision": before, "revision": after})
         except Busy as e:
             self._error(409, str(e))
 

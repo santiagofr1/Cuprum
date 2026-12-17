@@ -185,3 +185,108 @@ def test_writers_go_through_write_atomic(tmp_path, monkeypatch):
     names = [c[0] for c in calls]
     assert names.count("cuprum.runner") == 2 and {"cuprum.config", "cuprum.report", "cuprum.picker"} <= set(names)
     assert {c[1].rsplit("/", 1)[1] for c in calls if c[0] == "cuprum.runner"} == {"20250101-000000-000.json", "latest.json"}
+
+
+# ---------------------------------------------------------------- helpers for the project-based tests
+def call(port, method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    status, out = raw(port, method, path, data, JSON if data is not None else None)
+    return status, (json.loads(out) if out else None)
+
+
+@pytest.fixture
+def loaded(served):
+    store, port, folder = served
+    store.open(find_project(folder))
+    return store, port, folder
+
+
+# ---------------------------------------------------------------- #27
+def test_conflict_when_the_toml_changed_outside(loaded):
+    store, port, folder = loaded
+    toml = folder / "cuprum.toml"
+    _, cfg = call(port, "GET", "/api/config")
+    assert cfg["toml_revision"] == ""                                      # no file yet
+    body = {"environment": {"ambient_c": 30}, "base_revision": cfg["toml_revision"]}
+    status, cfg = call(port, "PUT", "/api/config", body)                   # nothing in between: works
+    assert status == 200 and cfg["toml_revision"] and "ambient_c = 30" in toml.read_text()
+    toml.write_text("[environment]\nambient_c = 55\n")                     # outside edit
+    status, out = call(port, "PUT", "/api/config", {"environment": {"ambient_c": 31}, "base_revision": cfg["toml_revision"]})
+    assert status == 409 and out["conflict"] and "changed outside this page" in out["error"]
+    assert toml.read_text() == "[environment]\nambient_c = 55\n"
+    _, fresh = call(port, "GET", "/api/config")
+    status, _ = call(port, "PUT", "/api/config", {"environment": {"ambient_c": 31}, "base_revision": fresh["toml_revision"]})
+    assert status == 200 and "ambient_c = 31" in toml.read_text()
+
+
+def test_put_without_base_revision_behaves_as_before(loaded):
+    store, port, folder = loaded
+    (folder / "cuprum.toml").write_text("[environment]\nambient_c = 55\n")
+    assert call(port, "PUT", "/api/config", {"environment": {"ambient_c": 20}})[0] == 200
+    assert call(port, "PUT", "/api/config", {"base_revision": 5})[0] == 400
+
+
+def test_selection_then_form_save_works_and_reports_revisions(loaded):
+    store, port, folder = loaded
+    _, cfg = call(port, "GET", "/api/config")
+    rev = cfg["toml_revision"]
+    status, sel = call(port, "PUT", "/api/run-selection", {"checks": ["integrity.drc"]})
+    assert status == 200 and sel["previous_revision"] == rev and sel["revision"] != rev
+    status, _ = call(port, "PUT", "/api/config", {"environment": {"ambient_c": 33}, "base_revision": sel["revision"]})
+    assert status == 200
+    assert "integrity.drc" in (folder / "cuprum.toml").read_text()          # the form save kept the selection
+
+
+def test_outside_edit_then_selection_then_form_save_conflicts(loaded):
+    store, port, folder = loaded
+    _, cfg = call(port, "GET", "/api/config")
+    rev0 = cfg["toml_revision"]
+    (folder / "cuprum.toml").write_text("[environment]\nambient_c = 55\n")
+    _, sel = call(port, "PUT", "/api/run-selection", {"checks": ["integrity.drc"]})
+    assert sel["previous_revision"] != rev0                                 # the web sees the file was not the one it knew
+    status, out = call(port, "PUT", "/api/config", {"environment": {"ambient_c": 33}, "base_revision": rev0})
+    assert status == 409 and out["conflict"]
+    assert "ambient_c = 55" in (folder / "cuprum.toml").read_text()
+
+
+def test_file_created_or_deleted_in_between_is_a_change(loaded):
+    store, port, folder = loaded
+    toml = folder / "cuprum.toml"
+    _, cfg = call(port, "GET", "/api/config")
+    toml.write_text("[environment]\nambient_c = 55\n")                     # created
+    assert call(port, "PUT", "/api/config", {"base_revision": cfg["toml_revision"]})[0] == 409
+    _, cfg = call(port, "GET", "/api/config")
+    toml.unlink()                                                          # deleted
+    assert call(port, "PUT", "/api/config", {"base_revision": cfg["toml_revision"]})[0] == 409
+    assert not toml.exists()
+
+
+@pytest.fixture
+def browser_page(loaded):
+    sync_api = pytest.importorskip("playwright.sync_api")
+    _store, port, _folder = loaded
+    with sync_api.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(channel="chrome", headless=True)
+        except Exception:
+            browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1500, "height": 900})
+        page.goto(f"http://127.0.0.1:{port}")
+        page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
+        yield page
+        browser.close()
+
+
+def test_browser_shows_the_conflict_and_reload_clears_it(loaded, browser_page):
+    _store, _port, folder = loaded
+    page = browser_page
+    page.evaluate("window.cuprum.form.setDeclared(['environment', 'ambient_c'], 40)")
+    (folder / "cuprum.toml").write_text("[environment]\nambient_c = 55\n")
+    page.click("#save")
+    page.wait_for_selector("#conflict-reload")
+    assert "changed outside this page" in page.inner_text("#form-status")
+    assert page.evaluate("window.cuprum.form.draft.environment.ambient_c") == 40            # the draft stays
+    assert "ambient_c = 55" in (folder / "cuprum.toml").read_text()
+    page.click("#conflict-reload")
+    page.wait_for_function("window.cuprum.form.draft.environment.ambient_c === 55")
+    assert page.locator("#conflict-reload").count() == 0 or not page.locator("#conflict-reload").is_visible()

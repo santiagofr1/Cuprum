@@ -10,7 +10,7 @@ from shapely.geometry import Point
 from .board import board_facts, load_board
 from .board_json import board_to_json
 from .checks import selection
-from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, validate
+from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, toml_revision, validate
 from .geometry import net_copper
 from .infer import infer
 from .project import find_project
@@ -20,6 +20,13 @@ from .schematic import _stamp, load_netlist
 
 class Busy(Exception):
     """A run is in progress: the project cannot be switched, nor its check selection changed."""
+
+
+class Conflict(Exception):
+    """cuprum.toml changed since the form read it."""
+
+
+CONFLICT = ("cuprum.toml changed outside this page. Reload it to see the changes; what you have not saved is lost.")
 
 
 @dataclass
@@ -167,8 +174,11 @@ class BoardStore:
 
     @staticmethod
     def _config(st):
-        """merged() plus the path Save writes to (not part of the report, which may be shared)."""
-        return dict(merged(st.project, st.facts, st.netlist, st.inferred), toml_path=str(toml_path(st.project)))
+        """merged() plus the path Save writes to and the revision of the toml it read (not part of the report, which may be
+        shared). The revision is taken first: a file that changes meanwhile then reads as changed, never as unchanged."""
+        revision = toml_revision(st.project)
+        return dict(merged(st.project, st.facts, st.netlist, st.inferred), toml_path=str(toml_path(st.project)),
+                    toml_revision=revision)
 
     def infer_json(self):
         self.reload_if_changed()
@@ -176,7 +186,12 @@ class BoardStore:
             return inferred_json(self.state.inferred)
 
     def put_config(self, raw):
-        """Validate and save declared values. Returns (merged or None, errors)."""
+        """Validate and save declared values. Returns (merged or None, errors). `base_revision` (optional) is the
+        toml_revision the form was read at: raises Conflict when the file is different now, writing nothing."""
+        raw = dict(raw) if isinstance(raw, dict) else raw
+        base = raw.pop("base_revision", None) if isinstance(raw, dict) else None
+        if base is not None and not isinstance(base, str):
+            return None, [{"path": "base_revision", "message": "Must be a string"}]
         self.reload_if_changed()
         with self.lock:
             st = self.state
@@ -186,6 +201,8 @@ class BoardStore:
             if errors:
                 return None, errors
             with self.toml_lock:
+                if base is not None and toml_revision(st.project) != base:
+                    raise Conflict(CONFLICT)
                 old = load_declared(st.project)                         # the form sends neither [run] nor [[accept]]
                 declared.checks, declared.accepted = old.checks, old.accepted
                 save_toml(toml_path(st.project), declared, st.project.name)
@@ -194,13 +211,19 @@ class BoardStore:
     def put_selection(self, ids):
         """Save which checks to run (validated ids; None = all), keeping every other declared value. Returns the stored
         list, None when it selects everything. Needs no board, so it never waits; raises Busy during a run."""
+        return self.put_selection_revisions(ids)[0]
+
+    def put_selection_revisions(self, ids):
+        """put_selection returning (stored list, toml revision before, toml revision after). It merges into the file it has
+        just read, so an outside change is no conflict, but the form must know the file changed (see the web)."""
         with self.toml_lock:
             self._check_idle("changing the selection")
             project = self.state.project
             every = selection(None)
             checks = None if ids is None or set(every) <= set(ids) else selection(ids)
+            before = toml_revision(project)
             declared = load_declared(project)
             if checks != declared.checks:
                 declared.checks = checks
                 save_toml(toml_path(project), declared, project.name)
-            return checks
+            return checks, before, toml_revision(project)

@@ -257,6 +257,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/reload":
                 self.store.reload_if_changed()
                 self._board()
+            elif path.startswith("/api/run/") and path.endswith("/cancel"):
+                run_id = path.split("/")[3]
+                state = self.store.cancel_run(run_id)
+                if state is None:
+                    self._error(404, "unknown run")
+                elif state is False:
+                    self._error(409, "the run already finished")
+                else:
+                    self._json(200, {"id": run_id, "cancelling": True})
             elif path == "/api/run":
                 try:
                     run = self.store.start_run()

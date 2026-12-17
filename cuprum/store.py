@@ -147,6 +147,16 @@ class BoardStore:
             self.run.start()
             return self.run
 
+    def cancel_run(self, run_id):
+        """Ask the run `run_id` to stop. True when asked, False when it already finished, None when it is not the current run."""
+        run = self.run
+        if run is None or run.id != run_id:
+            return None
+        if run.finished:
+            return False
+        run.cancel.set()
+        return True
+
     def plan_json(self):
         """The check plan from cached state: never waits for a run and never touches pcbnew."""
         self.reload_if_changed(wait=False)

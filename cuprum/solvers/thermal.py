@@ -138,11 +138,12 @@ def face_h(m: Model, dT_top, dT_bot, radiation=True, h_fixed=None):
     return {"model": model, "conv_top": ct, "conv_bottom": cb, "rad_top": rad(dT_top), "rad_bottom": rad(dT_bot)}
 
 
-def _linsolve(A, q):
-    return solve_spd(A, q, CG_THRESHOLD, rtol=1e-10)
+def _linsolve(A, q, stop=None):
+    return solve_spd(A, q, CG_THRESHOLD, rtol=1e-10, stop=stop)
 
 
-def solve(m: Model, net: Network = None, iterations=3, dT0=(10.0, 10.0), radiation=True, h_fixed=None, q=None, h_use=None) -> Solution:
+def solve(m: Model, net: Network = None, iterations=3, dT0=(10.0, 10.0), radiation=True, h_fixed=None, q=None, h_use=None,
+          stop=None) -> Solution:
     """Solve the temperature field. The face coefficients depend on the face temperature: they are updated
     `iterations` times (natural convection only; forced and fixed h converge in one solve)."""
     net = net or Network(m)
@@ -152,13 +153,15 @@ def solve(m: Model, net: Network = None, iterations=3, dT0=(10.0, 10.0), radiati
     if h_use or h_fixed is not None or (m.airflow == "forced" and m.speed_ms > 0):
         iterations = 1
     for it in range(iterations):
+        if stop:
+            stop()
         h = dict(h_use) if h_use else face_h(m, dT[0], dT[1], radiation, h_fixed)
         hA = np.zeros(net.n)
         tot_top = (h["conv_top"] + h["rad_top"]) * net.cell_area
         tot_bot = (h["conv_bottom"] + h["rad_bottom"]) * net.cell_area
         hA[net.top] += tot_top
         hA[net.bottom] += tot_bot                # one layer: both faces end up on the same nodes
-        rise = _linsolve(net.lap + sp.diags(hA), qv)
+        rise = _linsolve(net.lap + sp.diags(hA), qv, stop)
         top_rise, bot_rise = rise[net.top], rise[net.bottom]
         dT = (float(top_rise.mean()), float(bot_rise.mean()))
     q_out = float(tot_top * top_rise.sum() + tot_bot * bot_rise.sum())

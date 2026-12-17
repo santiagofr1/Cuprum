@@ -98,6 +98,9 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     ctx.cases()
     ctx.cache["rows"], ctx.cache["run_id"] = out, stamp      # the history check reads them
     for c in checks:
+        if cancel is not None and cancel.is_set():
+            emit("done", {"id": stamp, "cancelled": True})
+            return None
         t = time.time()
         if c.selectable and c.id not in chosen:
             res = Result("notrun", NOT_SELECTED)
@@ -126,6 +129,9 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     counts = {s: sum(1 for r in out if r["status"] == s) for s in STATUS_LABEL}
     results = {"id": stamp, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
                "elapsed_s": round(time.time() - t0, 2), "counts": counts, "checks": out}
+    if cancel is not None and cancel.is_set():          # cancelled during the last check: nothing is written
+        emit("done", {"id": stamp, "cancelled": True})
+        return None
     save(project, results)
     write_report(project, results, config, ctx.merged)
     emit("done", {"id": stamp, "counts": counts, "elapsed_s": results["elapsed_s"]})

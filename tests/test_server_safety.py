@@ -290,3 +290,158 @@ def test_browser_shows_the_conflict_and_reload_clears_it(loaded, browser_page):
     page.click("#conflict-reload")
     page.wait_for_function("window.cuprum.form.draft.environment.ambient_c === 55")
     assert page.locator("#conflict-reload").count() == 0 or not page.locator("#conflict-reload").is_visible()
+
+
+# ---------------------------------------------------------------- #24 cancel a run
+def wait_for(cond, seconds=5.0):
+    import time
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+@pytest.fixture
+def slow(loaded, monkeypatch):
+    """The project with two made-up checks: `fake.slow` works for up to 20 s (calling ctx.progress, or `fake.body` when set)
+    until cancelled, `fake.quick` returns at once. Only `fake.active` decides which of them is the selected one."""
+    import types
+    from cuprum.checks import Check, Result, all_checks
+    store, port, folder = loaded
+    state = types.SimpleNamespace(started=threading.Event(), mode="slow", body=None)
+
+    def run_slow(ctx):
+        if state.mode == "slow":
+            state.started.set()
+            for _ in range(400):
+                import time
+                time.sleep(0.05)
+                if state.body:
+                    state.body(ctx)
+                else:
+                    ctx.progress("working")
+        return Result("pass", "done")
+    checks = [Check("assembly.slow", "Assembly", "Slow", [], run_slow)] + [c for c in all_checks() if c.id == "history.changes"]
+    for module in ("cuprum.runner", "cuprum.checks", "cuprum.server"):
+        monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
+    return types.SimpleNamespace(store=store, port=port, folder=folder, state=state)
+
+
+def start(fake):
+    status, run = call(fake.port, "POST", "/api/run")
+    assert status == 200
+    return run["id"]
+
+
+def results_files(store):
+    from cuprum.config import results_dir
+    folder = results_dir(store.project)
+    return sorted(p.name for p in folder.glob("*.json")) if folder.exists() else []
+
+
+def test_cancel_in_the_middle_of_a_check(slow):
+    import time
+    run_id = start(slow)
+    assert slow.state.started.wait(5)
+    t0 = time.time()
+    assert call(slow.port, "POST", f"/api/run/{run_id}/cancel") == (200, {"id": run_id, "cancelling": True})
+    assert wait_for(lambda: slow.store.run.finished, 3) and time.time() - t0 < 3
+    assert results_files(slow.store) == []                                         # neither latest.json nor <id>.json
+    assert slow.store.state.results is None
+    assert call(slow.port, "POST", f"/api/run/{run_id}/cancel")[0] == 409           # finished
+    slow.state.mode = "quick"                                                       # a new run starts afterwards
+    second = start(slow)
+    assert wait_for(lambda: slow.store.run.finished, 10) and second
+    assert "latest.json" in results_files(slow.store)
+
+
+def test_cancel_unknown_run_is_404(slow):
+    assert call(slow.port, "POST", "/api/run/20000101-000000/cancel")[0] == 404
+    start(slow)
+    assert call(slow.port, "POST", "/api/run/nope/cancel")[0] == 404
+    run_id = slow.store.run.id
+    call(slow.port, "POST", f"/api/run/{run_id}/cancel")
+    assert wait_for(lambda: slow.store.run.finished, 3)
+
+
+def test_cancel_kills_the_child_process(slow, tmp_path):
+    import os
+    pidfile = tmp_path / "pid"
+    slow.state.body = lambda ctx: ctx.run_process(["sh", "-c", f"echo $$ > {pidfile}; sleep 30"], 60)
+    run_id = start(slow)
+    assert wait_for(pidfile.exists, 5)
+    assert wait_for(lambda: pidfile.read_text().strip(), 2)
+    pid = int(pidfile.read_text())
+    os.kill(pid, 0)                                                                 # alive
+    call(slow.port, "POST", f"/api/run/{run_id}/cancel")
+    assert wait_for(lambda: slow.store.run.finished, 3)
+
+    def gone():
+        try:
+            os.kill(pid, 0)
+            return False
+        except ProcessLookupError:
+            return True
+    assert wait_for(gone, 3)
+
+
+def test_run_process_times_out_and_does_not_deadlock_on_full_pipes(loaded):
+    import subprocess
+    import threading as th
+    from cuprum.runner import make_context
+    store, _port, _folder = loaded
+    ctx = make_context(store.project, store.state.run_input())
+    p = ctx.run_process(["sh", "-c", "head -c 2000000 /dev/zero; head -c 2000000 /dev/zero >&2"], 20)
+    assert p.returncode == 0 and len(p.stdout) == 2000000 and len(p.stderr) == 2000000
+    with pytest.raises(subprocess.TimeoutExpired):
+        ctx.run_process(["sleep", "30"], 0.3)
+    ctx.cancel = th.Event()
+    ctx.cancel.set()
+    from cuprum.checks.context import Cancelled
+    with pytest.raises(Cancelled):
+        ctx.run_process(["sleep", "30"], 30)
+
+
+def test_cancel_inside_conjugate_gradients():
+    import numpy as np
+    import scipy.sparse as sp
+    from cuprum.checks.context import Cancelled
+    from cuprum.solvers.linear import solve_spd
+    n = 40
+    one = sp.diags([-np.ones(n - 1), 2 * np.ones(n), -np.ones(n - 1)], [-1, 0, 1])
+    A = (sp.kronsum(one, one).tocsr() + 0.01 * sp.identity(n * n)).tocsr()
+    b = np.ones(n * n)
+    calls = []
+
+    def stop():
+        calls.append(1)
+        if len(calls) > 3:
+            raise Cancelled()
+    with pytest.raises(Cancelled):
+        solve_spd(A, b, 0, 1e-12, stop=stop)                  # threshold 0: conjugate gradients
+    assert len(calls) == 4
+    calls.clear()
+    solve_spd(A, b, 10 ** 9, 1e-12, stop=lambda: calls.append(1))   # direct: called once before it
+    assert calls == [1]
+
+
+def test_browser_cancel_button(slow, browser_page):
+    page = browser_page
+    slow.state.mode = "quick"
+    page.locator("#tabs button", has_text="Run").click()
+    page.click("#run-btn")
+    page.wait_for_selector("#report-open")                                          # a first result to keep
+    first = page.evaluate("fetch('/api/results/latest').then(r => r.json()).then(j => j.id)")
+    slow.state.mode = "slow"
+    slow.state.started.clear()
+    page.click("#run-btn")
+    page.wait_for_selector("#cancel-btn:not([disabled])")                              # enabled once the run id is known
+    assert slow.state.started.wait(5)
+    page.click("#cancel-btn")
+    assert page.locator("#cancel-btn").is_disabled() or page.locator("#cancel-btn").count() == 0
+    page.wait_for_function("document.querySelector('#run-msg') && document.querySelector('#run-msg').textContent === 'Run cancelled'")
+    assert page.locator("#cancel-btn").count() == 0
+    assert page.locator("#report-open").count() == 1                                # the previous results stay
+    assert page.evaluate("fetch('/api/results/latest').then(r => r.json()).then(j => j.id)") == first

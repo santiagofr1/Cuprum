@@ -95,6 +95,10 @@ Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:
 `http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
 `Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
 
+Cancelling: `Context.run_process` replaces `subprocess.run` in the checks (own session, polled every 0.1 s, the process group is killed on
+cancel or timeout); `Context.progress`/`stop` raise `Cancelled`, and the conjugate gradient and thermal loops call `stop` too, so a run
+ends within about a second.
+
 Every file Cuprum writes (`cuprum.toml`, `latest.json` and `<id>.json`, `report.html`, `recent.json`) goes through `files.write_atomic`: the
 data is written to a temp file in the same folder, fsynced and renamed over the old one, so a crash leaves either the old or the new file.
 A symlink stays a link, the mode of an existing file is kept.
@@ -115,7 +119,8 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/infer` | inference results only |
 | PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active; never waits for the board lock |
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; 400 when nothing is selected; 409 while one is active |
-| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
+| POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
+| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |

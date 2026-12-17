@@ -12,6 +12,9 @@ const STRINGS = {
   goTo: (name) => `Go to ${name}`,
   run: "Run",
   running: "Running…",
+  cancel: "Cancel",
+  cancelling: "Cancelling…",
+  cancelled: "Run cancelled",
   latest: (t) => `Latest result: ${t}`,
   none: "No results yet. Press Run.",
   overview: "Overview",
@@ -45,7 +48,7 @@ const SEV_MARK = { error: "fail", warning: "warn", info: "info" };
 
 // state survives tab switches
 const OVERVIEW = "overview";
-const S = { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
+const S = { plan: null, results: null, running: false, runId: null, cancelling: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
   overlay: null, opacity: 0.8,                                  // overlay: the map chosen in this view; null = its default
   open: new Set(), pending: [], saving: Promise.resolve() };    // pending: selection changes not yet confirmed by the server
 
@@ -67,7 +70,7 @@ export class Results {
 
   // forget the previous project's results
   reset() {
-    Object.assign(S, { plan: null, results: null, running: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
+    Object.assign(S, { plan: null, results: null, running: false, runId: null, cancelling: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
       overlay: null, open: new Set(), pending: [] });
     this.viewer.clearOverlay("results");
   }
@@ -187,12 +190,14 @@ export class Results {
     const nothing = this._selectable().length > 0 && !this._selected().size;
     this.btn = h("button", { type: "button", id: "run-btn", class: "primary", disabled: S.running || nothing, onclick: () => this.start() },
       S.running ? STRINGS.running : STRINGS.run);
+    const cancel = S.running ? h("button", { type: "button", id: "cancel-btn", disabled: S.cancelling || !S.runId, onclick: () => this.cancel() },
+      S.cancelling ? STRINGS.cancelling : STRINGS.cancel) : null;
     this.msg = h("span", { class: "muted", id: "run-msg" }, S.message);
     const stamp = S.results ? STRINGS.latest(S.results.started.replace("T", " ")) : STRINGS.none;
     const report = S.results && !S.running ? h("span", { class: "btns" },
       h("button", { type: "button", id: "report-open", onclick: () => window.open("/api/report", "_blank") }, STRINGS.openReport),
       h("button", { type: "button", id: "report-save", onclick: () => this.saveReport() }, STRINGS.saveReport)) : null;
-    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, this.msg, report, overview ? this._selectBar() : null,
+    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, cancel, this.msg, report, overview ? this._selectBar() : null,
       h("div", { class: "muted small" }, S.running ? "" : stamp), overview && S.results && !S.running ? this._counts() : null);
   }
 
@@ -272,6 +277,19 @@ export class Results {
     a.remove();
   }
 
+  async cancel() {
+    S.cancelling = true;
+    this._refresh();
+    try {
+      const r = await fetch(`/api/run/${S.runId}/cancel`, { method: "POST" });
+      if (!r.ok && r.status !== 409) throw new Error((await r.json()).error || r.statusText);   // 409: it finished on its own
+    } catch (e) {
+      S.cancelling = false;
+      S.message = `${STRINGS.error}: ${e.message}`;
+      this._refresh();
+    }
+  }
+
   async start() {
     if (S.pending.length) {                           // the run uses the stored selection: let the saves land first
       this.btn.disabled = true;
@@ -282,6 +300,8 @@ export class Results {
     S.rows = new Map();
     S.order = [];
     S.message = "";
+    S.cancelling = false;
+    S.runId = null;                                   // known when the server answers; Cancel waits for it
     this._rerender();
     let id;
     try {
@@ -289,6 +309,8 @@ export class Results {
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || r.statusText);
       id = data.id;
+      S.runId = id;
+      this._refresh();
     } catch (e) {
       S.running = false;
       S.message = `${STRINGS.error}: ${e.message}`;
@@ -297,14 +319,16 @@ export class Results {
     const es = new EventSource(`/api/run/${id}/events`);
     es.addEventListener("progress", (e) => this._progress(JSON.parse(e.data)));
     es.addEventListener("check", (e) => this._check(JSON.parse(e.data)));
-    es.addEventListener("done", async () => {
+    es.addEventListener("done", async (e) => {
       es.close();
+      const cancelled = JSON.parse(e.data).cancelled;
       try {
-        const r = await fetch("/api/results/latest");
-        if (r.ok) S.results = await r.json();
-      } catch (e) { /* keep the previous result */ }
+        const r = cancelled ? null : await fetch("/api/results/latest");   // a cancelled run wrote nothing: keep the previous results
+        if (r && r.ok) S.results = await r.json();
+      } catch (err) { /* keep the previous result */ }
       S.running = false;
-      S.message = "";
+      S.cancelling = false;
+      S.message = cancelled ? STRINGS.cancelled : "";
       S.overlay = null;
       this._rerender();
     });

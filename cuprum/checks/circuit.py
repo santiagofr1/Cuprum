@@ -101,13 +101,12 @@ def _op(ctx):
     ctx.progress("SPICE operating point")
     with tempfile.TemporaryDirectory() as tmp:
         net = Path(tmp) / "net.cir"
-        subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "spice", "-o", str(net), str(ctx.project.sch)],
-                       check=True, capture_output=True, timeout=120)
+        ctx.run_process(["kicad-cli", "sch", "export", "netlist", "--format", "spice", "-o", str(net), str(ctx.project.sch)], 120,
+                        check=True)
         deck = spice_deck(net.read_text(), missing)
         (Path(tmp) / "deck.cir").write_text(deck)
         try:
-            p = subprocess.run(["ngspice", "-b", str(Path(tmp) / "deck.cir")], capture_output=True, text=True,
-                               timeout=OP_TIMEOUT_S, cwd=tmp)
+            p = ctx.run_process(["ngspice", "-b", str(Path(tmp) / "deck.cir")], OP_TIMEOUT_S, cwd=tmp)
         except subprocess.TimeoutExpired:
             return Result("skipped", f"ngspice did not finish within {OP_TIMEOUT_S} s")
     volts, amps = parse_op(p.stdout)
@@ -142,11 +141,14 @@ def _op_result(ctx, deck, volts, amps, missing):
 
 
 # ---- user simulations ----
-def run_sim(path, folder):
-    """{name, status, exit, output} of one user simulation file."""
+def run_sim(path, folder, run_process=None):
+    """{name, status, exit, output} of one user simulation file. `run_process(cmd, timeout, **kw)` (ctx.run_process) lets a
+    cancelled run stop it."""
+    run_process = run_process or (lambda cmd, timeout, **kw:
+                                  subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw))
     cmd = [sys.executable, str(path)] if path.suffix == ".py" else ["ngspice", "-b", str(path)]
     try:
-        p = subprocess.run(cmd, cwd=folder, capture_output=True, text=True, timeout=SIM_TIMEOUT_S)
+        p = run_process(cmd, SIM_TIMEOUT_S, cwd=folder)
         text, code = (p.stdout + p.stderr).strip(), p.returncode
     except subprocess.TimeoutExpired:
         text, code = f"timed out after {SIM_TIMEOUT_S} s", -1
@@ -167,7 +169,7 @@ def _sims(ctx):
     rows, findings = [], []
     for f in files:
         ctx.progress(f"Simulation {f.name}")
-        row = run_sim(f, folder)
+        row = run_sim(f, folder, ctx.run_process)
         rows.append(row)
         if row["status"] == "fail":
             lines = [x for x in row["output"].splitlines() if x.strip()]

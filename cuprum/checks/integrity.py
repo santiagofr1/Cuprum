@@ -74,8 +74,8 @@ def project_relative(value, folder):
     return value
 
 
-def _run(cmd):
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+def _run(ctx, cmd):
+    p = ctx.run_process(cmd, 600)
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
@@ -83,7 +83,7 @@ def _drc_json(ctx, folder, parity, out):
     cmd = ["kicad-cli", "pcb", "drc", "--severity-all", "--refill-zones", "--format", "json", "-o", str(out)]
     if parity:
         cmd.append("--schematic-parity")
-    code, text = _run(cmd + [str(folder / ctx.project.pcb.name)])
+    code, text = _run(ctx, cmd + [str(folder / ctx.project.pcb.name)])
     if not out.exists():
         raise RuntimeError(f"kicad-cli drc failed: {project_relative(text, folder)[-300:]}")
     return project_relative(json.loads(out.read_text()), folder)
@@ -189,7 +189,7 @@ def _erc(ctx):
     with tempfile.TemporaryDirectory() as tmp:
         folder = _copy(ctx.project, tmp)
         out = Path(tmp) / "erc.json"
-        _run(["kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "-o", str(out),
+        _run(ctx, ["kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "-o", str(out),
               str(folder / ctx.project.sch.name)])
         if not out.exists():
             raise RuntimeError("kicad-cli erc produced no report")

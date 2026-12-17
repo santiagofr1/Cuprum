@@ -1,5 +1,6 @@
 """Self-contained HTML report: the viewer drawing code, the board and the results inline, no external requests."""
 import json
+import os
 import re
 import subprocess
 from datetime import datetime
@@ -16,7 +17,9 @@ SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # w
 
 
 def git_commit():
-    """Short hash of the Cuprum checkout, or 'unknown' (not a git checkout)."""
+    """Short hash of the Cuprum checkout (CUPRUM_COMMIT when set, as in the image), or 'unknown' (not a git checkout)."""
+    if os.environ.get("CUPRUM_COMMIT"):
+        return os.environ["CUPRUM_COMMIT"]
     try:
         p = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
                            capture_output=True, text=True, timeout=5)

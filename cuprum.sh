@@ -1,7 +1,93 @@
 #!/usr/bin/env bash
 set -euo pipefail
 REPO="$(dirname "$(readlink -f "$0")")"
+CALLER="$PWD"            # relative project paths are relative to where the person is
 cd "$REPO"
+
+# ---- --docker: run in the image (KiCad 10 included); needs only docker ----
+args=()
+use_docker=0
+for a in "$@"; do
+  if [ "$a" = "--docker" ]; then use_docker=1; else args+=("$a"); fi
+done
+if [ "$use_docker" = 1 ]; then
+  set -- "${args[@]+"${args[@]}"}"
+  command -v docker >/dev/null 2>&1 || { echo "Cuprum: docker not found." >&2; exit 1; }
+  project="" port=8765 run=0 browser=1 prev="" passed=()
+  for a in "$@"; do
+    case "$prev" in
+      --port) port="$a"; prev=""; continue ;;                          # chosen again below, once a free one is known
+      --only|--skip) passed+=("$a"); prev=""; continue ;;
+    esac
+    case "$a" in
+      --port|--only|--skip) prev="$a"; [ "$a" = "--port" ] || passed+=("$a") ;;
+      --run) run=1; passed+=("$a") ;;
+      --no-browser) browser=0 ;;
+      -*) passed+=("$a") ;;
+      *) if [ -z "$project" ]; then
+           project="$(cd "$CALLER" && readlink -f "$a")"
+           [ -e "$project" ] || { echo "Cuprum: does not exist: $a" >&2; exit 1; }
+           passed+=("$project")
+         else passed+=("$a"); fi ;;
+    esac
+  done
+  set -- "${passed[@]+"${passed[@]}"}"
+  home_dir="$(readlink -f "$HOME")"
+  shared="${CUPRUM_PROJECTS:-}"
+  if [ -n "$shared" ]; then
+    shared="$(readlink -f "$shared")"
+    if [ "$shared" = "$home_dir" ] || [ "$shared" = "/" ]; then
+      echo "Cuprum: CUPRUM_PROJECTS must not be your home folder or /; point it at the folder that holds your projects." >&2
+      exit 1
+    fi
+  fi
+  if [ -n "$shared" ] && { [ -z "$project" ] || [ "$project" = "$shared" ] || [[ "$project" == "$shared"/* ]]; }; then
+    mount="$shared"
+  elif [ -n "$project" ]; then
+    folder="$project"
+    [ -d "$folder" ] || folder="$(dirname "$folder")"
+    mount="$(dirname "$folder")"
+    if [ "$mount" = "$home_dir" ] || [ "$mount" = "/" ]; then mount="$folder"; fi
+  else
+    echo "Cuprum: give a project, or set CUPRUM_PROJECTS to the folder that holds your projects." >&2
+    exit 1
+  fi
+  commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  dirty="$(git status --porcelain 2>/dev/null | head -c1)"
+  have="$(docker image inspect cuprum:local --format '{{index .Config.Labels "cuprum.commit"}}' 2>/dev/null || true)"
+  if [ -n "$dirty" ] || [ "$have" != "$commit" ]; then
+    docker build -q --target runtime -t cuprum:local --build-arg CUPRUM_COMMIT="$commit" . >/dev/null
+  fi
+  recents="$HOME/.config/cuprum-docker"
+  mkdir -p "$recents"
+  tty=()
+  [ -t 0 ] && [ -t 1 ] && tty=(-it)
+  publish=()
+  if [ "$run" = 0 ]; then
+    for _ in $(seq 20); do
+      if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then break; fi
+      port=$((port + 1))
+    done
+    publish=(-p "127.0.0.1:$port:$port")
+    set -- "$@" --no-browser --port "$port"
+    url="http://127.0.0.1:$port"
+    if [ "$browser" = 1 ]; then
+      (
+        for _ in $(seq 100); do
+          if curl -fs -o /dev/null "$url/api/state" 2>/dev/null; then
+            if command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1
+            elif command -v open >/dev/null 2>&1; then open "$url" >/dev/null 2>&1; fi
+            break
+          fi
+          sleep 0.3
+        done
+      ) &
+    fi
+  fi
+  exec docker run --rm --init "${tty[@]+"${tty[@]}"}" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+    --memory "${CUPRUM_MEMORY:-6g}" "${publish[@]+"${publish[@]}"}" -e CUPRUM_ROOTS="$mount" \
+    -v "$mount:$mount" -v "$recents:/home/cuprum/.config/cuprum" cuprum:local "$@"
+fi
 
 if ! command -v kicad-cli >/dev/null 2>&1; then
   echo "Cuprum: 'kicad-cli' not found. Install KiCad 10 and try again." >&2
@@ -21,4 +107,5 @@ if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
   touch .venv/.installed
 fi
 
-exec .venv/bin/python -m cuprum "$@"
+cd "$CALLER"
+PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" exec "$REPO/.venv/bin/python" -P -m cuprum "$@"

@@ -46,6 +46,18 @@ the recent ones and browses folders. `--run` prints one line per check
 selected in `cuprum.toml` (all by default); `--only` replaces that selection and `--skip` removes from it, without
 changing the file.
 
+## Docker
+
+No KiCad on the machine? `./cuprum.sh --docker [project]` runs Cuprum in an image based on `kicad/kicad:10.0` (it only needs docker; the first
+build takes a few minutes). It accepts the same options as above. The container sees only the folder that holds the project (and so the
+libraries beside it): set `CUPRUM_PROJECTS` to your projects folder to share that one instead (never your home folder). It runs as your user,
+without privileges, listens on `127.0.0.1` only and is limited to 6 GB of memory (`CUPRUM_MEMORY=8g` to change it). Results are written
+next to the project as usual. Without bash (Windows, macOS):
+
+```
+CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open http://127.0.0.1:8765
+```
+
 ## Workflow
 
 1. **Open** the project. Cuprum loads the board and the schematic and infers what it can.

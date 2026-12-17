@@ -1,6 +1,7 @@
 """stdlib HTTP server: static web/ files and the board API. Bound to 127.0.0.1 only."""
 import json
 import mimetypes
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -9,6 +10,7 @@ from . import picker
 from .checks import all_checks
 from .config_validate import validate_selection
 from .project import ProjectError
+from .roots import OutsideRoots
 from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
 
 WEB = (Path(__file__).parent / "web").resolve()
@@ -172,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             project = self.store.open_path(path)
         except Busy as e:
             return self._error(409, str(e))
+        except OutsideRoots as e:
+            return self._error(403, str(e))
         except ProjectError as e:
             return self._error(400, str(e))
         except Exception as e:  # pcbnew raises plain RuntimeError/IOError
@@ -283,11 +287,15 @@ class Handler(BaseHTTPRequestHandler):
             self._error(500, str(e))
 
 
-def make_server(store, port, tries=21):
+def make_server(store, port, tries=21, host=None):
+    """Bind on `host`, else CUPRUM_BIND, else 127.0.0.1. In a container (CUPRUM_BIND) the port is the published one: no other is tried."""
+    host = host or os.environ.get("CUPRUM_BIND") or "127.0.0.1"
+    if os.environ.get("CUPRUM_BIND"):
+        tries = 1
     handler = type("BoundHandler", (Handler,), {"store": store})
     for p in range(port, port + tries):
         try:
-            return ThreadingHTTPServer(("127.0.0.1", p), handler)
+            return ThreadingHTTPServer((host, p), handler)
         except OSError:
             continue
     raise OSError(f"No free port between {port} and {port + tries - 1}")

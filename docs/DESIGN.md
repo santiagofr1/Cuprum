@@ -36,7 +36,9 @@ draws the results on the board.
 cuprum.sh                 launcher: creates .venv (python3 -m venv --system-site-packages, so
                           pcbnew from KiCad is importable), installs requirements.txt once,
                           runs python -m cuprum "$@"
+                          `--docker` (anywhere in the arguments) runs the same in the image instead, see "Docker"
 requirements.txt          numpy scipy shapely pillow
+Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
   __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
                           --no-browser, --run (needs a project) with --only / --skip
@@ -138,6 +140,27 @@ Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, n
 request handlers directly (handlers read cached data). Without a loaded project every project
 endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
 (`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
+
+## Docker
+
+`Dockerfile` has two targets on `kicad/kicad:10.0` (Debian, KiCad 10, Python 3.13 with pcbnew, ngspice): `runtime` (uv venv on the system
+python with `--system-site-packages`, requirements in their own layer, code in `/opt/cuprum`, user 1000, entrypoint `python -m cuprum`) and
+`test` (adds `requirements-dev.txt`, Chromium for Playwright and `tests/`; entrypoint pytest). Environment variables:
+
+- `CUPRUM_BIND`: address the server binds (default `127.0.0.1`; the image sets `0.0.0.0`). When set, a busy port is an error (no next
+  port is tried), because the container listens on the port number that is published. The Host and Origin rules do not change: the browser
+  still says `127.0.0.1:<port>`.
+- `CUPRUM_ROOTS`: folders (os.pathsep separated) the container shares. `roots.py`: browse, search, `/api/open` and the project of the
+  command line must resolve (symlinks, `..`) inside one of them, else 403 "Outside the folders shared with the container"; browse without
+  a folder starts at the first root and offers no parent above a root. Unset: no limit.
+- `CUPRUM_COMMIT`: the commit shown in the report (the image label `cuprum.commit` too).
+
+`cuprum.sh --docker [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
+tree), mounts at the same absolute path as on the host `$CUPRUM_PROJECTS` (when the project is inside it or none is given) or else the
+parent of the project folder (the folder itself when that parent is `$HOME` or `/`; `$HOME` and `/` are never mounted), keeps recent projects
+in `~/.config/cuprum-docker`, and runs with `--user $(id -u):$(id -g) --cap-drop ALL --no-new-privileges --memory ${CUPRUM_MEMORY:-6g}`,
+publishing `127.0.0.1:<port>` only (none with `--run`). `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
+for the `test` service any value will do). MCP over stdio from the container is future work (#21).
 
 ## Project picker (web/picker.js)
 

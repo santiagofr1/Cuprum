@@ -218,7 +218,6 @@ def test_history_new_and_fixed_and_report(tmp_path, subset):
                all(p["drill"] == 0 and p["ref"][0] in "RCUQD" for p in inp.facts["pads"] if p["net"] == n.name) and
                any(p["net"] == n.name for p in inp.facts["pads"]))
     (project.dir / "cuprum.toml").write_text(TOML5 + f'\n[nets."+5VA"]\nkind = "signal"\n\n[nets."{smd}"]\nkind = "power"\n')
-    time.sleep(1.2)
     second = run_all(project, inp)
     hist = next(r for r in second["checks"] if r["id"] == "history.changes")
     print("\n" + hist["summary"])

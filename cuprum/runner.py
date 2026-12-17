@@ -4,7 +4,8 @@ import threading
 import time
 import traceback
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 
@@ -38,6 +39,26 @@ def _default(o):
     if isinstance(o, np.ndarray):
         return o.tolist()
     raise TypeError(f"not serializable: {type(o)}")
+
+
+_ids_lock = threading.Lock()
+_last_id = ""
+
+
+def new_run_id(folder):
+    """Name of a run: "YYYYmmdd-HHMMSS-mmm" (milliseconds). It never repeats in this process, always sorts after the one given
+    before, and skips a name whose <id>.json already exists in `folder`."""
+    global _last_id
+    with _ids_lock:
+        moment = datetime.now()
+        if _last_id:
+            moment = max(moment, datetime.strptime(_last_id, "%Y%m%d-%H%M%S-%f") + timedelta(milliseconds=1))
+        while True:
+            candidate = moment.strftime("%Y%m%d-%H%M%S-") + f"{moment.microsecond // 1000:03d}"
+            if candidate > _last_id and not (Path(folder) / f"{candidate}.json").exists():
+                _last_id = candidate
+                return candidate
+            moment += timedelta(milliseconds=1)
 
 
 def make_context(project, inp, progress=None, cancel=None):
@@ -78,12 +99,12 @@ def _run_one(check, ctx):
     return check.run(ctx)
 
 
-def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None):
+def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None, run_id=None):
     """Run the checks of `selected` (ids; None = the selection stored in the project's toml, all by default), the others
     get a 'notrun' row. on_event(kind, data) gets 'progress', 'check' and 'done'. Returns the results dict.
-    Raises ValueError when nothing is selected."""
+    `run_id` is the name of the run (see new_run_id), made here when not given. Raises ValueError when nothing is selected."""
     emit = on_event or (lambda kind, data: None)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = run_id or new_run_id(results_dir(project))
     t0 = time.time()
     current = {"id": None}
     ctx = make_context(project, config, lambda msg: emit("progress", {"check": current["id"], "message": msg}), cancel)
@@ -170,7 +191,7 @@ class RunState:
 
     def __init__(self, store, selected=None):
         self.selected = selected
-        self.id = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.id = new_run_id(results_dir(store.state.project))
         self.store = store
         self.events = []
         self.cond = threading.Condition()
@@ -199,7 +220,7 @@ class RunState:
                     if kind == "done":  # results are on disk by now; cache them before announcing
                         st.results = latest(st.project)
                     self.emit(kind, data)
-                run_all(st.project, st.run_input(), emit, self.cancel, self.selected)
+                run_all(st.project, st.run_input(), emit, self.cancel, self.selected, self.id)
         except Exception as e:
             self.emit("done", {"id": self.id, "error": str(e)})
         finally:

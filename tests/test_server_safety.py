@@ -539,3 +539,74 @@ def test_a_free_point_with_cached_copper_is_checked_during_a_run(busy):
                                                               {"x": 20, "y": 15, "layer": "F.Cu", "amps": -1}])]}
     status, out = timed(lambda: call(busy.port, "PUT", "/api/config", bad))
     assert status == 400 and out["errors"]
+
+
+# ---------------------------------------------------------------- #29 run ids
+def test_new_run_id_never_repeats_and_always_sorts_after(tmp_path):
+    from cuprum import runner
+    ids = [runner.new_run_id(tmp_path) for _ in range(300)]
+    assert len(set(ids)) == 300 and ids == sorted(ids)
+    assert all(len(i) == len("20260101-120000-123") and i[8] == "-" and i[15] == "-" for i in ids)
+
+
+def test_new_run_id_skips_a_name_that_exists(tmp_path, monkeypatch):
+    from datetime import datetime
+    from cuprum import runner
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2030, 1, 1, 12, 0, 0, 5000)
+    monkeypatch.setattr(runner, "datetime", Frozen)
+    monkeypatch.setattr(runner, "_last_id", "")
+    (tmp_path / "20300101-120000-005.json").write_text("{}")
+    (tmp_path / "20300101-120000-006.json").write_text("{}")
+    assert runner.new_run_id(tmp_path) == "20300101-120000-007"
+    assert runner.new_run_id(tmp_path) == "20300101-120000-008"          # the clock has not moved: still after the last one
+
+
+def test_two_runs_in_one_second_make_two_files_and_history_compares_them(slow):
+    import json
+    from cuprum.config import results_dir
+    slow.state.mode = "quick"
+    first = start(slow)
+    assert wait_for(lambda: slow.store.run.finished, 20)
+    second = start(slow)
+    assert wait_for(lambda: slow.store.run.finished and slow.store.run.id == second, 20)
+    assert first != second and first[:15] <= second[:15]
+    folder = results_dir(slow.store.project)
+    assert (folder / f"{first}.json").exists() and (folder / f"{second}.json").exists()
+    latest = json.loads((folder / "latest.json").read_bytes())
+    assert latest["id"] == second == json.loads((folder / f"{second}.json").read_text())["id"]
+    history = next(r for r in latest["checks"] if r["id"] == "history.changes")
+    assert history["data"]["previous"] == first
+
+
+def test_history_reads_old_and_new_names(slow):
+    import json
+    from cuprum.config import results_dir
+    from cuprum.runner import run_all
+    slow.state.mode = "quick"
+    store = slow.store
+    folder = results_dir(store.project)
+    folder.mkdir(parents=True, exist_ok=True)
+    row = {"id": "assembly.slow", "group": "Assembly", "title": "Slow", "status": "pass", "elapsed_s": 1.0, "findings": []}
+    for name in ("20260101-120000", "20260101-120000-500", "20260101-120001"):
+        (folder / f"{name}.json").write_text(json.dumps({"id": name, "checks": [row]}))
+    res = run_all(store.project, store.state.run_input())
+    history = next(r for r in res["checks"] if r["id"] == "history.changes")
+    assert history["data"]["previous"] == "20260101-120001"               # old names sort before newer ones, in order
+    assert "2026-01-01 12:00:01" in history["summary"]
+    from cuprum.checks.history import last_ran
+    assert last_ran(store.project, ["assembly.slow"], "20260101-120000-500")["assembly.slow"][0] == "20260101-120000"
+
+
+def test_run_state_id_is_the_file_name(slow):
+    import json
+    from cuprum.config import results_dir
+    slow.state.mode = "quick"
+    run_id = start(slow)
+    assert slow.store.run.id == run_id
+    assert wait_for(lambda: slow.store.run.finished, 20)
+    folder = results_dir(slow.store.project)
+    assert json.loads((folder / "latest.json").read_bytes())["id"] == run_id and (folder / f"{run_id}.json").exists()

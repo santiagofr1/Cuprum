@@ -100,6 +100,10 @@ use the cached state (board facts, inference, results JSON) and the toml lock. O
 pcbnew, unless the copper of its net and layer is already cached; during a run that save answers 409 ("A free point cannot be checked
 while a run is in progress; wait for it to finish or cancel it") and works afterwards.
 
+Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
+process, skipping a name whose file exists). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
+and the SSE events. Older names without milliseconds still sort before newer ones and show the same date in History.
+
 Cancelling: `Context.run_process` replaces `subprocess.run` in the checks (own session, polled every 0.1 s, the process group is killed on
 cancel or timeout); `Context.progress`/`stop` raise `Cancelled`, and the conjugate gradient and thermal loops call `stop` too, so a run
 ends within about a second.
@@ -491,7 +495,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 
 ## Results
 
-`cuprum-results/<timestamp>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and `report.html`.
+`cuprum-results/<id>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and `report.html`.
 Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`
 (`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
 and have no colour bar; the viewer mounts the string with `setOverlay`.

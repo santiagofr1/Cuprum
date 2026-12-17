@@ -145,7 +145,6 @@ def fake(tmp_path, monkeypatch):
     store = opened(make_project(tmp_path / "p", "A"))
 
     def go(selected=None, **kw):
-        time.sleep(1.05)                                    # one result file per second
         res = run_all(store.project, store.state.run_input(), selected=selected, **kw)
         return res, {r["id"]: r for r in res["checks"]}
     return types.SimpleNamespace(store=store, problems=problems, calls=calls, go=go,
@@ -246,7 +245,6 @@ def test_cli_exit_code_only_counts_checks_that_ran(tmp_path, capsys, monkeypatch
         monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
     pro = make_project(tmp_path / "p", "A")
     assert cli(capsys, pro, "--run", "--skip", "assembly.bad")[0] == 0
-    time.sleep(1.05)
     assert cli(capsys, pro, "--run")[0] == 1
 
 
@@ -261,7 +259,6 @@ def comparable(row):
 
 def rows_of(project, inp, *selected):
     from cuprum.runner import _default
-    time.sleep(1.05)
     res = json.loads(json.dumps(run_all(project, inp, selected=list(selected)), default=_default))
     return {r["id"]: r for r in res["checks"]}
 

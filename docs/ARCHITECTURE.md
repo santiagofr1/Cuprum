@@ -17,8 +17,10 @@ today; [ROADMAP.md](ROADMAP.md) lists the phases and issues that take it from on
    the KiCad plugin are thin layers over one Python API (`Session`).
 5. **Reproducible and testable without KiCad.** A board can be saved as a snapshot and checked on a
    machine without KiCad; the test suite runs on boards that live in this repository.
-6. **Local and private.** The server binds to 127.0.0.1, nothing leaves the machine.
-7. Code, identifiers, documentation and the user interface are in English. Decimal separator is `.`.
+6. **Reproducible environment.** A Docker image (KiCad 10, ngspice, Python) is the official way to run and
+   test Cuprum; running natively stays supported.
+7. **Local and private.** The server binds to 127.0.0.1, nothing leaves the machine.
+8. Code, identifiers, documentation and the user interface are in English. Decimal separator is `.`.
 
 ## 2. Layers
 
@@ -260,6 +262,19 @@ cuprum plugin install
 - Cross-probing: "Show in KiCad" on a finding selects and zooms to its objects in the editor.
 - The plugin only launches and cross-probes; it never computes.
 
+### Running in Docker
+
+- `Dockerfile` on `kicad/kicad:10.0` (kicad-cli and, until F1 ends, the `pcbnew` module), ngspice, the
+  Python dependencies installed with uv; a non-root user with the host's UID so written files keep
+  their owner.
+- `compose.yaml`: the port published on `127.0.0.1:8765` only (the server listens on `0.0.0.0`
+  inside); a projects folder mounted where `cuprum.toml` and `cuprum-results/` are written; a memory
+  limit.
+- The project picker only shows mounted folders when running in a container.
+- `./cuprum.sh --docker [PROJECT]` builds or pulls the image, mounts and maps host paths.
+- MCP: `docker run -i --rm … cuprum mcp` over stdio.
+- The KiCad plugin stays native (it talks to the host's KiCad) and launches or reaches the container.
+
 ## 10. Frontend (`frontend/` → `cuprum/web/dist/`)
 
 - Svelte 5 + TypeScript + Vite. The built files are committed in `cuprum/web/dist/` so running from
@@ -308,7 +323,8 @@ cuprum plugin install
 | Plots | uPlot | Light, fast |
 | Tests | pytest, hypothesis, Playwright, Vitest | Units, solver properties, interface |
 | Environment | uv + pyproject.toml | Reproducible, `uv tool install cuprum` |
-| CI | GitHub Actions with `kicad/kicad:10` | Real kicad-cli in CI |
+| Container | Docker image on `kicad/kicad:10.0`, `compose.yaml` | Same KiCad, ngspice and Python everywhere |
+| CI | GitHub Actions on the Cuprum image | The image people run is the one tested |
 
 ## 12. Package layout (target)
 
@@ -329,6 +345,7 @@ cuprum/
   web/dist/     built frontend (committed)
 frontend/       Svelte + TypeScript sources
 kicad_plugin/   IPC API plugin
+Dockerfile, compose.yaml
 tests/
   boards/<name>/   small KiCad projects made for testing, with cuprum.toml, snapshot and expected values
 docs/

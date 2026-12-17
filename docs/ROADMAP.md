@@ -33,9 +33,10 @@ Fix what the review found and give the suite its own boards, so the restructurin
 | 6 | #25 Forms hang during a run | — |
 | 7 | #29 Two runs in the same second | — |
 | 8 | #54 Energy balance of the thermal solve in the report | — |
-| 9 | #36 CI with KiCad in a container | #22 |
+| 9 | #90 Run Cuprum in Docker: image, compose, the same image in CI | — |
+| 10 | #36 CI with KiCad in a container | #22, #90 |
 
-Exit: the suite runs without `~/Git/cargaelectronica`, CI is green on every push.
+Exit: the suite runs without `~/Git/cargaelectronica`, inside the Docker image too, and CI is green on every push.
 
 ## F1 · Board model
 

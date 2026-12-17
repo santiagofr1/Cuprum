@@ -86,3 +86,13 @@ person confirms them.
 until the new one covers it.
 **Why.** The current code works and finds real problems on real boards; it is the reference the new
 parts are checked against.
+
+## D13 · Docker from the start (2026-12-17)
+
+**Context.** Cuprum needs KiCad 10 (kicad-cli, and pcbnew until F1 ends), ngspice and a given Python;
+the suite only ran on one machine.
+**Decision.** A Docker image on `kicad/kicad:10.0` is the official way to run and test Cuprum from
+F0, and CI uses the same image. Native runs stay supported; the KiCad plugin stays native.
+**Why.** One environment for development, tests, CI and users; pinned versions; a memory limit.
+Costs: only mounted folders are visible, the image is several GB, and the server must be published
+on 127.0.0.1 only.

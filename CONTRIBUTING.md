@@ -31,6 +31,7 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
    ```
    .venv/bin/python -m pytest -q
    ```
+   and, once #90 is closed, inside the image as well (`docker compose run --rm cuprum pytest -q`).
 4. Nothing outside `cuprum/ingest/` imports `pcbnew` or the KiCad IPC client (from F1 on).
 5. `DESIGN.md` describes the code as merged; `ROADMAP.md` and `ARCHITECTURE.md` are updated when the
    plan changes; a changed decision adds an entry to `DECISIONS.md`.

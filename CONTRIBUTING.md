@@ -39,6 +39,10 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
 6. Commit messages say what changed and why, in English, and name the issue (`(#60)`).
 7. The pull request closes its issue (`Closes #60`).
 
+## License
+
+Cuprum is GPL-3.0; contributions are accepted under the same license.
+
 ## Rules that do not change
 
 - Every input value carries its provenance; nothing is guessed silently.

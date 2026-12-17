@@ -175,3 +175,7 @@ project's `.gitignore`. See `docs/DESIGN.md` for the full design.
 ## Development
 
 How the code works today: [docs/DESIGN.md](docs/DESIGN.md). Where it is going: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROADMAP.md). How to work on an issue: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).

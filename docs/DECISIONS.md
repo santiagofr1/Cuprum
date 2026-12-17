@@ -96,3 +96,22 @@ F0, and CI uses the same image. Native runs stay supported; the KiCad plugin sta
 **Why.** One environment for development, tests, CI and users; pinned versions; a memory limit.
 Costs: only mounted folders are visible, the image is several GB, and the server must be published
 on 127.0.0.1 only.
+
+## D14 · License GPL-3.0 (2026-12-17)
+
+**Decision.** Cuprum is licensed under the GNU General Public License v3.0 (`LICENSE`).
+**Why.** The same family as KiCad; improvements stay open; code from GPL-compatible tools can be reused.
+
+## D15 · Platforms through Docker; KiCad 10 now (2026-12-17)
+
+**Decision.** Linux, Windows and macOS are supported through the Docker image; native runs are
+developed and tested on Linux; the KiCad plugin is native on each system. KiCad 10 only for now; when
+KiCad 11 comes out CI runs both while both are supported.
+**Why.** One image instead of three native installs of KiCad, ngspice and Python.
+
+## D16 · Accuracy measured against other tools (2026-12-17)
+
+**Decision.** The solvers are compared automatically, in CI, with padne, KiPI, kicad-irdrop, Elmer FEM
+and closed-form cases on the same generated test boards; each check has a tolerance and the accuracy
+table is published with every release.
+**Why.** Numbers a designer can trust need a measured error, not only tests that the code runs.

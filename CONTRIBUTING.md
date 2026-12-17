@@ -5,6 +5,7 @@
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): where the code is going.
 - [docs/ROADMAP.md](docs/ROADMAP.md): phases, issues in working order, dependencies.
 - [docs/DECISIONS.md](docs/DECISIONS.md): why each choice was made.
+- [docs/UI.md](docs/UI.md): how the new interface looks and behaves.
 - [docs/DESIGN.md](docs/DESIGN.md): how the code works today.
 
 ## Picking an issue

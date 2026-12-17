@@ -277,6 +277,8 @@ cuprum plugin install
 
 ## 10. Frontend (`frontend/` → `cuprum/web/dist/`)
 
+Screens, layout, visual language and interaction: [UI.md](UI.md).
+
 - Svelte 5 + TypeScript + Vite. The built files are committed in `cuprum/web/dist/` so running from
   git needs no Node; CI checks they are up to date.
 - API client generated from the OpenAPI schema.

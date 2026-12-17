@@ -115,6 +115,8 @@ Exit: web, CLI, MCP and plugin share `Session`; no logic lives in a client.
 | 13 | #95 Two results side by side | #73 |
 | 14 | #78 Report as a single-file build of the same components | #73 |
 
+The screens follow [UI.md](UI.md).
+
 Exit: the old `cuprum/web/*.js` and `report.js` are deleted.
 
 ## F6 · New checks

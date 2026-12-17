@@ -290,9 +290,28 @@ cuprum plugin install
   - `ReviewPanel`: groups with status rings, the board with the check's map, an inspector with the
     finding, its inputs and their provenance, "Accept with reason" and "Show in KiCad".
   - `CompareView`: new, fixed and remaining findings against an earlier run.
+  - `DataGrid`: spreadsheet-style editing of nets, parts, loads and heatsinks (cell editing, ranges,
+    copy and paste with spreadsheets, provenance chip per cell), next to the forms.
+  - `Probe`: click any point of the board for voltage, current density, temperature, layer and net;
+    pinned probes compare points.
+  - `ColorScale`: manual or automatic range, saturation, linear or log, colour-blind safe palettes
+    (viridis, cividis); the legend and the report keep the scale used.
+  - `StackupView`: cross-section drawn to scale with thickness, material, εr and conductivity of
+    every layer and their provenance; the stackup what-if is edited here.
+  - `SplitView`: two maps side by side with synchronized zoom and pan (nominal against worst case,
+    before against after, two scenarios or layers).
+  - Later: a 3D view of layers, vias and current.
 - The HTML report is a single-file build of the same components with the data embedded
   (`vite-plugin-singlefile`): no second viewer to maintain.
 - Strings live in one place per component; the interface is English.
+
+### What professional tools do and Cuprum keeps
+
+The layout (workflow steps on the left, the board in the centre, properties on the right), the
+findings list that jumps to the board, pass/fail tables per load and via, a graphical power tree and
+accepted findings with a reason are the same as in HyperLynx, SIwave, PowerDC, Altium's PDN Analyzer
+and KiPI. Cuprum differs on purpose in showing the provenance of every value, summarizing in words,
+running on save and being a local web page.
 
 ### Usage flow
 

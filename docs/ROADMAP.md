@@ -108,7 +108,12 @@ Exit: web, CLI, MCP and plugin share `Session`; no logic lives in a client.
 | 6 | #43 Current arrows and vias ranked by current | #73 |
 | 7 | #44 Stackup what-if | #73 |
 | 8 | #59 CSV export and a thumbnail per finding | #66 |
-| 9 | #78 Report as a single-file build of the same components | #73 |
+| 9 | #91 Spreadsheet-style tables | #73, #74 |
+| 10 | #92 Probe values at any point of the board | #73, #66 |
+| 11 | #93 Adjustable colour scale | #73 |
+| 12 | #94 Stackup cross-section to scale | #73 |
+| 13 | #95 Two results side by side | #73 |
+| 14 | #78 Report as a single-file build of the same components | #73 |
 
 Exit: the old `cuprum/web/*.js` and `report.js` are deleted.
 
@@ -141,6 +146,7 @@ Exit: the old `cuprum/web/*.js` and `report.js` are deleted.
 | #45 PDN impedance (AC) with target impedance | the largest item |
 | #86 Loop stability from the schematic | |
 | #87 Signal integrity: controlled impedance | |
+| #96 3D view of layers, vias and current | after all of F5 |
 
 ## F8 · Distribution
 

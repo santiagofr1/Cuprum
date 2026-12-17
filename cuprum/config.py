@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .files import write_atomic
 from .infer import KIND_ORDER, infer, name_voltage
 from .infer_currents import propose_pads
 from .infer_parts import part_power
@@ -202,7 +203,7 @@ def toml_text(declared: Declared, project_name="") -> str:
 
 
 def save_toml(path, declared: Declared, project_name=""):
-    Path(path).write_text(toml_text(declared, project_name), encoding="utf-8")
+    write_atomic(path, toml_text(declared, project_name))
 
 
 # ---- merge for the form ----

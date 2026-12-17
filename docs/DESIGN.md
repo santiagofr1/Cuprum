@@ -95,6 +95,10 @@ Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:
 `http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
 `Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
 
+Every file Cuprum writes (`cuprum.toml`, `latest.json` and `<id>.json`, `report.html`, `recent.json`) goes through `files.write_atomic`: the
+data is written to a temp file in the same folder, fsynced and renamed over the old one, so a crash leaves either the old or the new file.
+A symlink stays a link, the mode of an existing file is kept.
+
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/` and `/static/*` | `web/` files |

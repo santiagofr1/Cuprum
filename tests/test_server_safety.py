@@ -117,3 +117,71 @@ def test_page_and_static_still_work(served):
     assert raw(port, "GET", "/")[0] == 200
     assert raw(port, "GET", "/static/viewer.js")[0] == 200
     assert raw(port, "HEAD", "/")[0] == 200
+
+
+# ---------------------------------------------------------------- #26
+def test_write_atomic_content_and_mode(tmp_path):
+    from cuprum.files import write_atomic
+    f = tmp_path / "a.txt"
+    write_atomic(f, "uno\r\ndos\n")
+    assert f.read_bytes() == b"uno\r\ndos\n"                  # no newline translation
+    f.chmod(0o640)
+    write_atomic(f, b"\x00\x01")
+    assert f.read_bytes() == b"\x00\x01" and f.stat().st_mode & 0o777 == 0o640
+    assert [p.name for p in tmp_path.iterdir()] == ["a.txt"]
+
+
+def test_write_atomic_new_file_uses_the_umask(tmp_path):
+    import os
+    from cuprum.files import write_atomic
+    old = os.umask(0o027)
+    try:
+        write_atomic(tmp_path / "n.txt", "x")
+    finally:
+        os.umask(old)
+    assert (tmp_path / "n.txt").stat().st_mode & 0o777 == 0o640
+
+
+def test_write_atomic_keeps_a_symlink(tmp_path):
+    from cuprum.files import write_atomic
+    real = tmp_path / "real" / "cuprum.toml"
+    real.parent.mkdir()
+    real.write_text("old")
+    link = tmp_path / "cuprum.toml"
+    link.symlink_to(real)
+    write_atomic(link, "new")
+    assert link.is_symlink() and real.read_text() == "new" and not real.is_symlink()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cuprum.toml", "real"]
+    assert [p.name for p in real.parent.iterdir()] == ["cuprum.toml"]
+
+
+def test_write_atomic_failure_keeps_the_old_file(tmp_path, monkeypatch):
+    import os
+    from cuprum import files
+    f = tmp_path / "a.txt"
+    f.write_text("old")
+
+    def boom(src, dst):
+        raise OSError("disk on fire")
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        files.write_atomic(f, "new")
+    assert f.read_text() == "old" and [p.name for p in tmp_path.iterdir()] == ["a.txt"]
+
+
+def test_writers_go_through_write_atomic(tmp_path, monkeypatch):
+    from cuprum import config, picker, report, runner
+    from cuprum.config import Declared
+    project = find_project(write_mini(tmp_path / "Mini"))
+    calls = []
+    for mod in (config, runner, report, picker):
+        monkeypatch.setattr(mod, "write_atomic", lambda path, data, _m=mod: calls.append((_m.__name__, str(path))))
+    config.save_toml(tmp_path / "x.toml", Declared(), "Mini")
+    runner.save(project, {"id": "20250101-000000-000"})
+    monkeypatch.setattr(report, "build", lambda *a, **k: "<html>")
+    report.write(project, {}, {}, {})
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    picker.recent_add("Mini", project.pro, project.dir)
+    names = [c[0] for c in calls]
+    assert names.count("cuprum.runner") == 2 and {"cuprum.config", "cuprum.report", "cuprum.picker"} <= set(names)
+    assert {c[1].rsplit("/", 1)[1] for c in calls if c[0] == "cuprum.runner"} == {"20250101-000000-000.json", "latest.json"}

@@ -4,6 +4,8 @@ import os
 import time
 from pathlib import Path
 
+from .files import write_atomic
+
 MAX_RECENT = 15
 MAX_DEPTH = 8
 MAX_RESULTS = 200
@@ -32,9 +34,7 @@ def _read():
 def _write(items):
     f = _recent_file()
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(items[:MAX_RECENT], indent=1), encoding="utf-8")
-    os.replace(tmp, f)
+    write_atomic(f, json.dumps(items[:MAX_RECENT], indent=1))
 
 
 def recent_list():

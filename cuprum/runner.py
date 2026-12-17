@@ -13,6 +13,7 @@ from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .checks.history import last_ran
 from .config import load_declared, merged, results_dir
+from .files import write_atomic
 
 STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP", "notrun": "NRUN"}
 NOT_SELECTED = "Not selected"
@@ -145,8 +146,8 @@ def save(project, results):
     folder = results_dir(project)
     folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps(results, default=_default, separators=(",", ":"))
-    (folder / f"{results['id']}.json").write_text(text)
-    (folder / "latest.json").write_text(text)
+    write_atomic(folder / f"{results['id']}.json", text)
+    write_atomic(folder / "latest.json", text)
 
 
 def latest(project):

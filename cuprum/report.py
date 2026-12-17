@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import results_dir
+from .files import write_atomic
 from .report_static import static_maps
 
 WEB = Path(__file__).parent / "web"
@@ -64,6 +65,7 @@ def build(project_name, results, board, config, commit=None):
 def write(project, results, board, config):
     """Write report.html in the results folder and return its path."""
     path = results_dir(project) / REPORT_NAME
+    text = build(project.name, results, board, config)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(build(project.name, results, board, config), encoding="utf-8")
+    write_atomic(path, text)
     return path

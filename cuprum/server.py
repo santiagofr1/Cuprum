@@ -36,8 +36,35 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _error(self, status, msg):
-        self._send(status, json.dumps({"error": msg}).encode(), "application/json")
+    def _error(self, status, msg, extra=None):
+        self._send(status, json.dumps({"error": msg}).encode(), "application/json", extra)
+
+    def _refuse(self, status, msg):
+        """Refuse a request before reading its body: the connection is closed so the unread body is not taken as a request."""
+        self.close_connection = True
+        self._error(status, msg, {"Connection": "close"})
+        return False
+
+    def _allowed(self):
+        """Host and Origin must be this server on loopback (a page of another site, or a rebound DNS name, is refused); a
+        body must be JSON. Sends the refusal and returns False when the request is not allowed."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if (self.headers.get("Host") or "").lower() not in hosts:
+            return self._refuse(403, "Host not allowed")
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() not in {"http://" + h for h in hosts}:
+            return self._refuse(403, "Origin not allowed")
+        if self.command in ("POST", "PUT"):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                return self._refuse(400, "Invalid Content-Length")
+            if n > 0 and self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+                return self._refuse(415, "Content-Type must be application/json")
+        return True
 
     def _json(self, status, obj):
         self._send(status, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
@@ -63,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), ctype)
 
     def do_GET(self):
+        if not self._allowed():
+            return
         path = self.path.split("?", 1)[0]
         try:
             if path == "/":
@@ -123,6 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(e.status, str(e))
 
     def do_DELETE(self):
+        if not self._allowed():
+            return
         if urlsplit(self.path).path != "/api/recent":
             return self._error(404, "not found")
         try:
@@ -171,6 +202,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_PUT(self):
+        if not self._allowed():
+            return
         path = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -207,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(409, str(e))
 
     def do_POST(self):
+        if not self._allowed():
+            return
         path = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""

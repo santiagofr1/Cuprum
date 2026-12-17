@@ -91,6 +91,10 @@ docs/DESIGN.md            this file
 
 ## API (server.py)
 
+Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else, or none: 403), an `Origin` header must be
+`http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
+`Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
+
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/` and `/static/*` | `web/` files |

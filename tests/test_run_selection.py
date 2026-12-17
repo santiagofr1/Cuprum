@@ -44,7 +44,8 @@ def serve(store, port):
 def call(base, path, method="GET", body=None):
     data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(base + path, data, method=method), timeout=60) as r:
+        req = urllib.request.Request(base + path, data, method=method, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()

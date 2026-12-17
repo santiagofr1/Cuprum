@@ -445,3 +445,97 @@ def test_browser_cancel_button(slow, browser_page):
     assert page.locator("#cancel-btn").count() == 0
     assert page.locator("#report-open").count() == 1                                # the previous results stay
     assert page.evaluate("fetch('/api/results/latest').then(r => r.json()).then(j => j.id)") == first
+
+
+# ---------------------------------------------------------------- #25 forms during a run
+@pytest.fixture
+def busy(loaded):
+    """The project after one quick run (so there is a report), with the store lock held by another thread and a run active."""
+    import types
+    store, port, folder = loaded
+    assert call(port, "POST", "/api/run")[0] == 200
+    assert wait_for(lambda: store.run.finished, 60)
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with store.lock:
+            held.set()
+            release.wait(60)
+    t = threading.Thread(target=hold)
+    t.start()
+    assert held.wait(5)
+    real = store.run
+    store.run = types.SimpleNamespace(finished=False, id="x")
+    yield types.SimpleNamespace(store=store, port=port, folder=folder, release=release)
+    store.run = real
+    release.set()
+    t.join()
+
+
+FREE = {"currents": [{"name": "c", "net": "/A", "fault_amps": 0,
+                      "injections": [{"pad": "J1.1", "amps": 1}, {"x": 20, "y": 8, "layer": "F.Cu", "amps": -1}]}]}
+
+
+def timed(fn):
+    import time
+    t0 = time.time()
+    out = fn()
+    assert time.time() - t0 < 1
+    return out
+
+
+def test_forms_answer_while_a_run_holds_the_lock(busy):
+    port, folder = busy.port, busy.folder
+    status, cfg = timed(lambda: call(port, "GET", "/api/config"))
+    assert status == 200 and "toml_revision" in cfg
+    assert timed(lambda: call(port, "GET", "/api/infer"))[0] == 200
+    assert timed(lambda: raw(port, "GET", "/api/report"))[0] == 200
+    status, _ = timed(lambda: call(port, "PUT", "/api/config", {"environment": {"ambient_c": 41}}))
+    assert status == 200 and "ambient_c = 41" in (folder / "cuprum.toml").read_text()
+    pads = {"currents": [{"name": "p", "net": "/A", "fault_amps": 0,
+                          "injections": [{"pad": "J1.1", "amps": 1}, {"pad": "R1.1", "amps": -1}]}]}
+    assert timed(lambda: call(port, "PUT", "/api/config", pads))[0] == 200          # pads need no pcbnew
+
+
+def test_a_free_point_needs_the_board_and_waits_for_the_run(busy):
+    status, out = timed(lambda: call(busy.port, "PUT", "/api/config", FREE))
+    assert status == 409 and "free point cannot be checked while a run is in progress" in out["error"]
+    assert not (busy.folder / "cuprum.toml").exists() or "currents" not in (busy.folder / "cuprum.toml").read_text()
+    busy.release.set()
+    busy.store.run = None
+    assert wait_for(lambda: call(busy.port, "PUT", "/api/config", FREE)[0] == 200, 10)
+
+
+def test_without_a_run_the_form_waits_for_the_board_to_be_reloaded(busy):
+    busy.store.run = None                                                      # another request is reloading the board
+    out = []
+    t = threading.Thread(target=lambda: out.append(call(busy.port, "GET", "/api/config")[0]))
+    t.start()
+    t.join(0.5)
+    assert t.is_alive() and not out
+    busy.release.set()
+    t.join(10)
+    assert out == [200]
+
+
+def test_report_is_built_from_the_results_on_disk(busy):
+    """A run that is ending has written latest.json before the state knows: the report must not go back to the old results."""
+    folder = busy.folder / "cuprum-results"
+    newer = json.loads((folder / "latest.json").read_text())
+    newer["id"] = "20990101-000000-000"
+    (folder / "latest.json").write_text(json.dumps(newer))
+    (folder / "report.html").unlink()
+    assert newer["id"] not in busy.store.state.results.decode()
+    busy.store.report_html()
+    assert newer["id"] in (folder / "report.html").read_text()
+
+
+def test_a_free_point_with_cached_copper_is_checked_during_a_run(busy):
+    st = busy.store.state
+    from shapely.geometry import box
+    st.copper[("/A", "F.Cu")] = box(10, 7, 30, 9)                  # as if computed before
+    assert timed(lambda: call(busy.port, "PUT", "/api/config", FREE))[0] == 200
+    bad = {"currents": [dict(FREE["currents"][0], injections=[{"pad": "J1.1", "amps": 1},
+                                                              {"x": 20, "y": 15, "layer": "F.Cu", "amps": -1}])]}
+    status, out = timed(lambda: call(busy.port, "PUT", "/api/config", bad))
+    assert status == 400 and out["errors"]

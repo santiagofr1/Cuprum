@@ -222,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
                 result, errors = self.store.put_config(raw)
             except Conflict as e:
                 return self._json(409, {"error": str(e), "conflict": True})
+            except Busy as e:
+                return self._error(409, str(e))
             if errors:
                 self._json(400, {"errors": errors})
             else:

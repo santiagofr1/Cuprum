@@ -95,6 +95,11 @@ Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:
 `http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
 `Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
 
+Forms during a run: `GET /api/config`, `GET /api/infer`, `GET /api/report` and `PUT /api/config` never take the board lock a run holds. They
+use the cached state (board facts, inference, results JSON) and the toml lock. Only a free point (`x, y, layer`) of a current case needs
+pcbnew, unless the copper of its net and layer is already cached; during a run that save answers 409 ("A free point cannot be checked
+while a run is in progress; wait for it to finish or cancel it") and works afterwards.
+
 Cancelling: `Context.run_process` replaces `subprocess.run` in the checks (own session, polled every 0.1 s, the process group is killed on
 cancel or timeout); `Context.progress`/`stop` raise `Cancelled`, and the conjugate gradient and thermal loops call `stop` too, so a run
 ends within about a second.

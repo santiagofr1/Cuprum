@@ -1,5 +1,7 @@
 # Cuprum — design
 
+> This document describes the code as it is today. Where it is going: [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md) and [DECISIONS.md](DECISIONS.md).
+
 Cuprum checks a KiCad 10 project the way a bench test would, before the board is made.
 You point it at a project folder; it opens the board in the browser, asks for the
 electrical data it cannot infer (currents, voltages, power per part), runs every check and

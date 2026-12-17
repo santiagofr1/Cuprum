@@ -171,3 +171,7 @@ prints no line starting with `FAIL`, `FALLA` or `ERROR`; the last 40 lines of ou
 `cuprum-results/` next to the project holds one JSON per run, `latest.json` and `report.html`
 (`cuprum-results/<name>/` for each project of a folder that holds several). It is safe to add `cuprum-results/` to the
 project's `.gitignore`. See `docs/DESIGN.md` for the full design.
+
+## Development
+
+How the code works today: [docs/DESIGN.md](docs/DESIGN.md). Where it is going: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROADMAP.md). How to work on an issue: [CONTRIBUTING.md](CONTRIBUTING.md).

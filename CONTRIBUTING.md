@@ -1,0 +1,45 @@
+# Working on Cuprum
+
+## Where things are
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): where the code is going.
+- [docs/ROADMAP.md](docs/ROADMAP.md): phases, issues in working order, dependencies.
+- [docs/DECISIONS.md](docs/DECISIONS.md): why each choice was made.
+- [docs/DESIGN.md](docs/DESIGN.md): how the code works today.
+
+## Picking an issue
+
+Take the first open issue of the current phase in [ROADMAP.md](docs/ROADMAP.md) whose dependencies are
+closed. Issues carry the milestone of their phase (`F0 · Estabilizar` …, named in Spanish like the issues) and an area label
+(`área: núcleo`, `área: solver`, `área: chequeos`, `área: web`, `área: api`, `área: kicad`,
+`área: tests`, `área: docs`). Issues are written in Spanish; code, docs and interface in English.
+
+## One issue, one branch
+
+```
+git switch main && git pull
+git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
+```
+
+## Definition of done
+
+1. A bug first gets a test board or case that reproduces it (`tests/boards/<name>/`, see
+   `tests/boards/README.md` once #22 is closed), then the fix.
+2. New behaviour has tests; solver changes also check a property (conservation, symmetry, energy
+   balance) or a value computed by hand.
+3. The full suite passes:
+   ```
+   .venv/bin/python -m pytest -q
+   ```
+4. Nothing outside `cuprum/ingest/` imports `pcbnew` or the KiCad IPC client (from F1 on).
+5. `DESIGN.md` describes the code as merged; `ROADMAP.md` and `ARCHITECTURE.md` are updated when the
+   plan changes; a changed decision adds an entry to `DECISIONS.md`.
+6. Commit messages say what changed and why, in English, and name the issue (`(#60)`).
+7. The pull request closes its issue (`Closes #60`).
+
+## Rules that do not change
+
+- Every input value carries its provenance; nothing is guessed silently.
+- Millimetres, KiCad orientation, `.` as decimal separator.
+- The server binds to 127.0.0.1 only.
+- No personal data, local paths or private board names in the repository, tests or screenshots.

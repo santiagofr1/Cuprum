@@ -37,7 +37,7 @@ def viewer_script():
     viewer = viewer.replace('"http://www.w3.org/2000/svg"', '"http:" + "//www.w3.org/2000/svg"')  # SVG namespace, not a request
     return (f"const {{ buildPanel }} = (() => {{\n{panel}\nreturn {{ buildPanel }};\n}})();\n"
             f"const {{ Viewer }} = (() => {{\n{viewer}\nreturn {{ Viewer, layerColor }};\n}})();\n"
-            f"const {{ groupSummary, thermalTable }} = (() => {{\n{groups}\nreturn {{ groupSummary, thermalTable }};\n}})();\n")
+            f"const {{ balanceTable, groupSummary, thermalTable }} = (() => {{\n{groups}\nreturn {{ balanceTable, groupSummary, thermalTable }};\n}})();\n")
 
 
 def _json(obj):

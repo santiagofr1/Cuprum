@@ -70,6 +70,8 @@ class Solution:
     balance_err: float
     iterations: int
     n_nodes: int
+    q_top_w: float = 0.0              # heat leaving through the top face (convection + radiation); with one layer both faces
+    q_bottom_w: float = 0.0           # share the nodes, each loses through its own coefficients
 
 
 class Network:
@@ -164,7 +166,8 @@ def solve(m: Model, net: Network = None, iterations=3, dT0=(10.0, 10.0), radiati
         rise = _linsolve(net.lap + sp.diags(hA), qv, stop)
         top_rise, bot_rise = rise[net.top], rise[net.bottom]
         dT = (float(top_rise.mean()), float(bot_rise.mean()))
-    q_out = float(tot_top * top_rise.sum() + tot_bot * bot_rise.sum())
+    q_top, q_bot = float(tot_top * top_rise.sum()), float(tot_bot * bot_rise.sum())
+    q_out = q_top + q_bot
     q_in = float(qv.sum())
     T = []
     for k in range(L):
@@ -173,4 +176,4 @@ def solve(m: Model, net: Network = None, iterations=3, dT0=(10.0, 10.0), radiati
         T.append(t)
     h = dict(h, area_m2=m.area_m2, perimeter_m=m.perimeter_m, length_m=m.length_m,
              top=h["conv_top"] + h["rad_top"], bottom=h["conv_bottom"] + h["rad_bottom"])
-    return Solution(T, h, dT, q_in, q_out, abs(q_out - q_in) / q_in if q_in > 0 else 0.0, iterations, net.n)
+    return Solution(T, h, dT, q_in, q_out, abs(q_out - q_in) / q_in if q_in > 0 else 0.0, iterations, net.n, q_top, q_bot)

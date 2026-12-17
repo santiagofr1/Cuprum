@@ -114,6 +114,7 @@ def outcome(ctx, scenario, **knobs) -> Outcome:
         out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, board_mm, sources, ctx.scenarios().get(scenario, []),
                                      ctx.dc, env, progress=ctx.progress, stop=ctx.stop, **knobs)
         out.seconds = out.result.seconds
+        out.result.heatsinks = list(excluded)
     except (ValueError, ArithmeticError) as e:
         out.error = str(e)
     if not knobs:

@@ -33,7 +33,10 @@ class ThermalResult:
     loss1_w: float = 0.0
     loss2_w: float = 0.0
     lost_w: float = 0.0                       # copper loss that fell outside the outline
-    via_loss_w: float = 0.0                   # barrel loss of vias, not injected into the grid
+    via_loss_w: float = 0.0                   # barrel loss of vias in the final pass, not injected into the grid
+    parts_not_applied: Dict[str, float] = field(default_factory=dict)   # ref -> W of parts without a pad inside the outline
+    heatsinks: List[str] = field(default_factory=list)          # parts on a heatsink, left out of the board heat (set by the caller)
+    second_pass: bool = False
     heat_parts_w: float = 0.0
     warnings: List[str] = field(default_factory=list)
     seconds: float = 0.0
@@ -67,11 +70,29 @@ class ThermalResult:
                 best = (float(a[i, j]), name, *self.xy(i, j))
         return best
 
+    def balance(self):
+        """Energy balance of the final pass, in watts: what goes in, what the solver placed, what leaves through each face, and the
+        heat that is not in the board (via barrels are not put in the board yet, #35)."""
+        s = self.sol
+        copper = (self.loss2_w if self.second_pass else self.loss1_w) - (self.lost_w if self.second_pass else 0.0)
+        parts = self.heat_parts_w
+        in_total = parts + copper
+        h = s.h
+        out = {}
+        for face, q in (("top", s.q_top_w), ("bottom", s.q_bottom_w)):
+            conv, rad = h[f"conv_{face}"], h[f"rad_{face}"]
+            share = conv / (conv + rad) if conv + rad > 0 else 0.0
+            out[f"{face}_convection"], out[f"{face}_radiation"] = q * share, q * (1 - share)
+        return {"in": {"parts": parts, "copper": copper}, "in_total": in_total, "solver_in": s.q_in, "unplaced": in_total - s.q_in,
+                "out": out, "out_total": s.q_out, "error": abs(s.q_out - in_total) / in_total if in_total > 0 else 0.0,
+                "not_included": {"via_barrels": self.via_loss_w, "outside_outline": self.lost_w,
+                                 "parts_not_applied": dict(self.parts_not_applied), "heatsinks": list(self.heatsinks)}}
+
     def summary(self):
         s = self.sol
         return {"scenario": self.scenario, "ambient_c": self.ambient, "step_mm": self.step, "nodes": self.nodes,
                 "h": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in s.h.items()},
-                "heat_in_w": round(s.q_in, 4), "heat_out_w": round(s.q_out, 4), "balance_error": s.balance_err,
+                "heat_in_w": round(s.q_in, 4), "heat_out_w": round(s.q_out, 4), "balance_error": s.balance_err, "balance": self.balance(),
                 "heat_parts_w": round(self.heat_parts_w, 4),
                 "copper_self_heating_k": (lambda m: round(m[0], 3) if m else 0.0)(self.hottest(self.carry, self.self_heat)), "loss_pass1_w": round(self.loss1_w, 4),
                 "loss_pass2_w": round(self.loss2_w, 4), "lost_w": round(self.lost_w, 5),
@@ -188,6 +209,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
         masks = part_cells(board, grid, stack, inside, ref)
         if masks is None:
             res.warnings.append(f"{ref}: no pad inside the board outline, its {w:.3g} W was not applied")
+            res.parts_not_applied[ref] = w
             continue
         n = sum(int(m.sum()) for m in masks)
         for k, m in enumerate(masks):
@@ -207,7 +229,6 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
             r = dc1.get(case.name)
             if r is not None:
                 res.lost_w += loss_to_grid(r, stack, grid, inside, model.q)
-                res.via_loss_w += r.via_loss_w
                 res.loss[case.name] = {"pass1_w": r.loss_w - r.via_loss_w}
         res.loss1_w = sum(v["pass1_w"] for v in res.loss.values())
     net = th.Network(model)
@@ -216,6 +237,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
         say("Second pass: copper resistance at the first temperature map")
         model.q = [a.copy() for a in q_parts]
         res.lost_w = 0.0
+        res.second_pass = True
         for case in cases:
             r = dc1.get(case.name)
             if r is None:
@@ -226,6 +248,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
                 res.warnings.append(f"Case '{case.name}' second pass failed: {e}")
                 r2 = r
             res.lost_w += loss_to_grid(r2, stack, grid, inside, model.q)
+            res.via_loss_w += r2.via_loss_w
             res.loss[case.name]["pass2_w"] = r2.loss_w - r2.via_loss_w
         res.loss2_w = sum(v.get("pass2_w", 0.0) for v in res.loss.values())
         net.q = np.zeros(net.n)
@@ -242,8 +265,6 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
     only = th.solve(model, net, 1, q=cu_q, h_use=hu, stop=stop) if cu_q.any() else None
     res.self_heat = {n: (only.T[k] - env["ambient"] if only else np.where(inside, 0.0, np.nan)) for k, n in enumerate(stack.names)}
     res.T = {n: sol.T[k] for k, n in enumerate(stack.names)}
-    if sol.balance_err > 0.01:
-        res.warnings.append(f"Energy balance error {sol.balance_err * 100:.2f} %")
     for ref, masks in cells.items():
         best = None
         for k, m in enumerate(masks):

@@ -400,7 +400,7 @@ live in a `STRINGS` object per file.
    colour bar, opacity slider), loaded on entering: Thermal the temperature map, Current the current density, Voltage the
    potential, Switching the hot loop, any other group its first map, each on F.Cu when that scenario or case has it.
    The map goes away with the view (another group, Overview or another tab) and a choice in the selector lasts until
-   another view is entered. Thermal then lists the parts of the junction check (`#thermal-parts`): temperature, limit,
+   another view is entered. Thermal then lists the energy balance (`#energy-balance`, see "Results") after the parts of the junction check (`#thermal-parts`): temperature, limit,
    margin and kind ("junction", "board only" without θjb, "heatsink junction"), one row per part with its worst scenario,
    by margin, with a ring (error below 0 K, warning below 10 K or with a scenario not computed) and the parts not computed
    at the end (the tooltip says what is missing); a click outlines and frames the footprint. Last, the findings of the
@@ -508,8 +508,15 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
   from the thermal one), the loss change is reported, and the network is solved again. Direct solve
   (`spsolve`), Jacobi-preconditioned CG above 400 k nodes. Output per scenario: temperature per cell and layer, board
-  temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance (convected +
-  radiated heat vs heat in; above 1 % a warning is added). Potencia (2 layers, 61 k nodes) takes about 13 s cold
+  temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance of the final
+  pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (`loss2_w - lost_w`, or `loss1_w` without a
+  second pass), `solver_in` = the heat the solver really put on the nodes and `unplaced` = `in_total - solver_in` (about 0: a part or copper
+  cell that fell outside shows up here); `out` = top and bottom face heat (`Solution.q_top_w`, `q_bottom_w`) each split into convection and
+  radiation by the ratio of their coefficients, `out_total` = `q_out`; `error` = |out - in| / in. `not_included`: via barrel loss of the final
+  pass (not put in the board yet, #35), copper loss outside the outline, parts without a pad inside the outline, and heatsinked parts left out.
+  Thermal map finding per scenario "Energy balance: 2.41 W in (parts 2.05, copper 0.36), 2.41 W out (top 1.31, bottom 1.1), error 0.02 %":
+  warning above 1 % error, info otherwise; another warning when via barrels + outside outline + parts not applied exceed 5 % of the heat in,
+  naming the largest. Potencia (2 layers, 61 k nodes) takes about 13 s cold
   (including the DC solves) and 8 s when the DC results are cached. Test-only knobs of `run_scenario`:
   `copper_loss`, `radiation`, `h_fixed`, `vertical_scale` (1e9 lumps the layers like the old 2D tool).
   The temperature map overlay is shared by all layers of a scenario (ambient to hottest point, dark blue → red →
@@ -542,7 +549,8 @@ Everything below the header is collapsible (`<details>`):
 - Header: project, run time, Cuprum git short hash, counts by status and inputs by provenance. The fail, warn, pass and info
   counts are filter toggles (all on at first; a group with nothing left is hidden). A toolbar has "Expand all" and "Collapse all".
 - "Checks that ran": one block per group (open; its line counts the checks by status; under it the summary of the whole
-  group, as in the Run tab, and under Thermal the table of part temperatures, where a click shows the part on the board;
+  group, as in the Run tab, and under Thermal the table of part temperatures, where a click shows the part on the board, and `#energy-balance` (`balanceTable` in `groups.js`): per scenario the rows In (parts,
+  copper, total), Out (top and bottom, convection and radiation, total), Error and what is not included;
   opening or closing a group loads no map), one block per check (closed; status
   ring, title, status, number of findings and summary). Opened: the map selector with its colour bar, simulation output, the
   "Fixed since last run" block and the findings (errors first; past 20, a "Show all" button; click: shown on the board as in

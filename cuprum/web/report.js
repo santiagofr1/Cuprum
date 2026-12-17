@@ -212,7 +212,7 @@ function groupBlock(group, rows) {
   return h("details", { class: "group-block", open: true },
     h("summary", {}, h("span", { class: "gname" }, STRINGS.group[group]), FILTERS.filter(n).map((s) => badge(s, countText(n(s), s)))),
     h("div", { class: "gbody" }, h("p", { class: "group-sum" }, groupSummary(STRINGS.group[group], all)),
-      group === "Thermal" ? thermalTable(all, focusPart) : null),
+      group === "Thermal" ? [thermalTable(all, focusPart), balanceTable(all)] : null),
     rows.map(checkBlock));
 }
 

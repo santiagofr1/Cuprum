@@ -35,9 +35,10 @@ Fix what the review found and give the suite its own boards, so the restructurin
 | 8 | #54 Energy balance of the thermal solve in the report | — |
 | 9 | #90 Run Cuprum in Docker: image, compose, the same image in CI | — |
 | 10 | #36 CI with KiCad in a container | #22, #90 |
-| 11 | #100 Versions, CHANGELOG and releases | — |
+| 11 | #97 Automatic validation against other tools and closed-form cases, before the solvers change | #22, #90 |
+| 12 | #100 Versions, CHANGELOG and releases | — |
 
-Exit: the suite runs without `~/Git/cargaelectronica`, inside the Docker image too, and CI is green on every push.
+Exit: the suite runs only on the boards of `tests/boards/`, with no test skipped for a missing board, inside the Docker image too, and CI is green on every push.
 
 ## F1 · Board model
 
@@ -65,10 +66,9 @@ with only `kicad-cli` installed.
 | 4 | #30 Multigrid solver and warm start | — |
 | 5 | #56 Adaptive triangular mesh (includes the diagonal track case of #28) | #61 |
 | 6 | #67 Worst case corners | #64 |
-| 7 | #97 Automatic validation against other tools and closed-form cases | #22, #90 |
-| 8 | #98 Performance budgets per board | #22, #64 |
+| 7 | #98 Performance budgets per board | #22, #64 |
 
-Exit: a second run without changes takes under a second; Potencia's full run is faster than today's
+Exit: a second run without changes takes under a second; the full run of the `Load` test board is faster than today's
 sequential run; cancelling takes under 2 s.
 
 ## F3 · Settings and circuit model
@@ -83,7 +83,7 @@ sequential run; cancelling takes under 2 s.
 | 6 | #57 `AGENTS.md`: guide to `cuprum.toml` for agents | #68 |
 | 7 | #58 Import a KiPI setup | #39, #40 |
 
-Exit: Potencia and Control are described by a power tree and their current cases come from it.
+Exit: the `Load` test board is described by a power tree and its current cases come from it.
 
 ## F4 · API and clients
 

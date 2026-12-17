@@ -11,7 +11,9 @@ RUN uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt && rm 
 COPY cuprum /opt/cuprum/cuprum
 RUN mkdir -p /home/cuprum && chmod 1777 /home/cuprum
 ARG CUPRUM_COMMIT=unknown
-LABEL cuprum.commit=$CUPRUM_COMMIT
+ARG CUPRUM_VERSION=unknown
+LABEL cuprum.commit=$CUPRUM_COMMIT \
+      org.opencontainers.image.version=$CUPRUM_VERSION
 ENV HOME=/home/cuprum \
     CUPRUM_BIND=0.0.0.0 \
     CUPRUM_COMMIT=$CUPRUM_COMMIT \

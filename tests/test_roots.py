@@ -105,6 +105,9 @@ def test_bind_address(monkeypatch):
 
 def test_commit_variable(monkeypatch):
     monkeypatch.setenv("CUPRUM_COMMIT", "abc1234")
+    report.git_commit.cache_clear()
     assert report.git_commit() == "abc1234"
     monkeypatch.delenv("CUPRUM_COMMIT")
+    report.git_commit.cache_clear()
     assert report.git_commit() != "abc1234"
+    report.git_commit.cache_clear()

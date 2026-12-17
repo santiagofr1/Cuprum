@@ -20,6 +20,7 @@ body {
 }
 .brand { font-weight: 600; letter-spacing: .04em; color: var(--accent); }
 #project-name { color: var(--muted); }
+#version { color: var(--muted); font-size: 11px; margin-left: -6px; }
 .spacer { flex: 1; }
 #status { color: var(--muted); font-size: 12px; }
 button {

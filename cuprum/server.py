@@ -6,12 +6,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import picker
+from . import __version__, picker
 from .checks import all_checks
 from .config_validate import validate_selection
 from .project import ProjectError
 from .roots import OutsideRoots
 from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
+from .version import git_commit
 
 WEB = (Path(__file__).parent / "web").resolve()
 mimetypes.add_type("text/javascript", ".js")
@@ -102,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._static(path[len("/static/"):])
             elif path == "/api/state":
                 st = self.store.state
-                self._json(200, {"project": st.info() if st else None})
+                self._json(200, {"project": st.info() if st else None, "version": __version__, "commit": git_commit()})
             elif path == "/api/recent":
                 self._json(200, picker.recent_list())
             elif path in ("/api/browse", "/api/search"):

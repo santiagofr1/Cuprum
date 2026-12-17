@@ -70,7 +70,9 @@ async function adopt(data) {
 }
 
 async function load() {
-  const { project } = await (await fetch("/api/state")).json();
+  const { project, version, commit } = await (await fetch("/api/state")).json();
+  $("version").textContent = version ? `v${version}` : "";
+  $("version").title = commit ? `Cuprum ${version} (${commit})` : "";
   setProject(project);
   if (!project) {
     $("status").textContent = STRINGS.noProject;

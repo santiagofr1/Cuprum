@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import __version__
+
 from .board_json import board_to_json
 from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
@@ -148,7 +150,7 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
         emit("check", {k: row[k] for k in ("id", "group", "title", "status", "summary", "elapsed_s")} |
              {"findings": len(row["findings"]), "overlays": len(row["overlays"])})
     counts = {s: sum(1 for r in out if r["status"] == s) for s in STATUS_LABEL}
-    results = {"id": stamp, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
+    results = {"id": stamp, "version": __version__, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
                "elapsed_s": round(time.time() - t0, 2), "counts": counts, "checks": out}
     if cancel is not None and cancel.is_set():          # cancelled during the last check: nothing is written
         emit("done", {"id": stamp, "cancelled": True})

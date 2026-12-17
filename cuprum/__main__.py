@@ -4,6 +4,7 @@ import sys
 import webbrowser
 
 from .project import ProjectError, find_project
+from .version import version_line
 
 
 def select_checks(project, only=None, skip=None):
@@ -61,6 +62,7 @@ def run_headless(project, only=None, skip=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
+    ap.add_argument("--version", action="version", version=version_line())
     ap.add_argument("project", nargs="?", help="project folder, or a .kicad_pro / .kicad_pcb (omit to pick one in the browser)")
     ap.add_argument("--port", type=int, default=8765, help="port (if busy, the next 20 are tried)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")

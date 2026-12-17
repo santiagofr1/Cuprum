@@ -1,31 +1,19 @@
 """Self-contained HTML report: the viewer drawing code, the board and the results inline, no external requests."""
 import json
-import os
 import re
-import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from . import __version__
 from .config import results_dir
 from .files import write_atomic
 from .report_static import static_maps
+from .version import git_commit
 
 WEB = Path(__file__).parent / "web"
 REPORT_NAME = "report.html"
 SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # what the page is built from
            *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"))]
-
-
-def git_commit():
-    """Short hash of the Cuprum checkout (CUPRUM_COMMIT when set, as in the image), or 'unknown' (not a git checkout)."""
-    if os.environ.get("CUPRUM_COMMIT"):
-        return os.environ["CUPRUM_COMMIT"]
-    try:
-        p = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
-                           capture_output=True, text=True, timeout=5)
-        return p.stdout.strip() or "unknown"
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
 
 
 def viewer_script():
@@ -53,7 +41,7 @@ def stale(path, results_path):
 
 def build(project_name, results, board, config, commit=None):
     """The report as one HTML string. `board` is the board JSON dict, `results` the results dict, `config` the merged config."""
-    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(),
+    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(), "version": __version__,
             "static": static_maps(board, results)}
     css = (WEB / "app.css").read_text() + "\n" + (WEB / "report.css").read_text()
     data = "".join(f'<script type="application/json" id="{i}-data">{_json(o)}</script>\n'

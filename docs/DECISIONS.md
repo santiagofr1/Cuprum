@@ -1,0 +1,117 @@
+# Cuprum — decisions
+
+Short records of the choices behind [ARCHITECTURE.md](ARCHITECTURE.md). A decision is changed by
+adding a new entry that supersedes it, not by editing the old one.
+
+## D1 · Python stays the language of the core (2026-12-17)
+
+**Context.** The solvers, checks and inference are written and tested in Python on numpy, scipy and
+shapely.
+**Decision.** Keep Python. Rust (PyO3 + maturin) only for loops that profiling proves hot.
+**Why.** The numeric ecosystem (sparse solvers, multigrid, FEM, geometry) has no equal; a rewrite
+would cost months and gain little where scipy already runs native code.
+
+## D2 · Leave pcbnew before KiCad 11 (2026-12-17)
+
+**Context.** The SWIG `pcbnew` bindings are deprecated since KiCad 9 and removed in KiCad 11. Cuprum
+calls them about 220 times, mostly in `geometry.py`, `board_json.py` and `board.py`. pcbnew is not
+thread safe, which forces a global lock during runs.
+**Decision.** A plain-data `BoardModel` that only the ingest layer fills.
+**Why.** Survives KiCad 11, removes the lock, makes snapshots and parallel workers possible.
+
+## D3 · Own .kicad_pcb reader plus kicad-cli (2026-12-17)
+
+**Context.** The IPC API needs a running KiCad; Cuprum must also run headless (CI, MCP).
+**Decision.** Read the s-expression files directly; refill zones with
+`kicad-cli pcb drc --refill-zones --save-board` on a temporary copy (available in KiCad 10.0.9).
+**Why.** Works without a KiCad window, in containers and after KiCad 11. Risk: pad shapes and mask
+expansion must be reproduced exactly; the parity test against pcbnew covers it while both exist.
+
+## D4 · KiCad plugin over the IPC API, only to launch and cross-probe (2026-12-17)
+
+**Decision.** A `kicad-python` plugin with a "Check with Cuprum" button and "Show in KiCad".
+**Why.** The supported plugin interface; computation stays in the engine so the plugin is small.
+
+## D5 · FastAPI for HTTP (2026-12-17)
+
+**Context.** Today's server is `http.server` with hand-written routing, no Host or Origin checks.
+**Decision.** FastAPI / Starlette on uvicorn, bound to 127.0.0.1, trusted hosts, Origin check, session
+token.
+**Why.** Validation and OpenAPI from the same pydantic models, SSE support, security middleware.
+
+## D6 · Svelte 5 + TypeScript for the interface (2026-12-17)
+
+**Context.** About 2 000 lines of framework-free JavaScript, a duplicated viewer for the report, and
+coming screens (power tree editor, inspector) that need components and state.
+**Decision.** Svelte 5, TypeScript, Vite; built files committed in `cuprum/web/dist/`; the report is a
+single-file build of the same components.
+**Why.** Small runtime, compiled components, one code base for the app and the report, typed API
+client generated from OpenAPI. Node is needed only to develop the frontend.
+
+## D7 · pydantic + tomlkit for settings, with schema versions (2026-12-17)
+
+**Decision.** One pydantic schema; tomlkit to write; `schema = N` with migrations.
+**Why.** One source for validation, forms, MCP tools and docs; comments written by hand survive a
+save; older files keep opening.
+
+## D8 · Engine with declared inputs, cache and worker processes (2026-12-17)
+
+**Decision.** Checks declare inputs, outputs and cost; shared results are artifacts cached by input
+hash; checks run in processes that load the board from a snapshot.
+**Why.** Re-running without changes is instant, watch mode becomes cheap, cancelling is reliable and
+the web never waits for a lock.
+
+## D9 · Stable finding ids (2026-12-17)
+
+**Decision.** A finding's id is a hash of check, rule, refs, nets and rounded location.
+**Why.** History, accepting a finding and comparing runs need to recognize the same problem across
+runs.
+
+## D10 · The power tree is the main electrical input (2026-12-17)
+
+**Decision.** Sources, regulators, loads and series links describe the circuit; current cases are
+derived from them, hand-made cases stay for what the tree cannot express.
+**Why.** Fewer numbers typed by hand, regulator input currents computed, and a voltage budget per
+load becomes possible.
+
+## D11 · `proposed` provenance for values not written by the person (2026-12-17)
+
+**Decision.** Values written by an agent or taken from a datasheet lookup are `proposed` until the
+person confirms them.
+**Why.** An assumed value must never look like the person's own data.
+
+## D12 · Incremental migration (2026-12-17)
+
+**Decision.** No rewrite: phase by phase, the suite green after every merge, the old interface alive
+until the new one covers it.
+**Why.** The current code works and finds real problems on real boards; it is the reference the new
+parts are checked against.
+
+## D13 · Docker from the start (2026-12-17)
+
+**Context.** Cuprum needs KiCad 10 (kicad-cli, and pcbnew until F1 ends), ngspice and a given Python;
+the suite only ran on one machine.
+**Decision.** A Docker image on `kicad/kicad:10.0` is the official way to run and test Cuprum from
+F0, and CI uses the same image. Native runs stay supported; the KiCad plugin stays native.
+**Why.** One environment for development, tests, CI and users; pinned versions; a memory limit.
+Costs: only mounted folders are visible, the image is several GB, and the server must be published
+on 127.0.0.1 only.
+
+## D14 · License GPL-3.0 (2026-12-17)
+
+**Decision.** Cuprum is licensed under the GNU General Public License v3.0 (`LICENSE`).
+**Why.** The same family as KiCad; improvements stay open; code from GPL-compatible tools can be reused.
+
+## D15 · Platforms through Docker; KiCad 10 now (2026-12-17)
+
+**Decision.** Linux, Windows and macOS are supported through the Docker image; native runs are
+developed and tested on Linux; the KiCad plugin is native on each system. KiCad 10 only for now; when
+KiCad 11 comes out CI runs both while both are supported.
+**Why.** One image instead of three native installs of KiCad, ngspice and Python.
+
+## D16 · Accuracy measured against other tools (2026-12-17)
+
+**Decision.** The solvers are compared automatically, in CI, with padne, KiPI, kicad-irdrop, Elmer FEM
+and closed-form cases on the same generated test boards; each check has a tolerance and the accuracy
+table is published with every release.
+**Why.** Numbers a designer can trust need a measured error, not only tests that the code runs.

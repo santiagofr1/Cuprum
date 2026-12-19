@@ -1,0 +1,47 @@
+{
+ "speed_s": 0.42,
+ "boards": {
+  "Load": {
+   "quick": {
+    "total_s": 3.88,
+    "memory_mb": 383,
+    "checks": {}
+   },
+   "full": {
+    "total_s": 23.79,
+    "memory_mb": 818,
+    "checks": {
+     "current.density": 7.22,
+     "integrity.drc": 2.1,
+     "integrity.fab": 2.44,
+     "thermal.map": 9.12
+    }
+   },
+   "unchanged": {
+    "total_s": 0.94,
+    "memory_mb": 99,
+    "checks": {}
+   }
+  },
+  "flyback": {
+   "quick": {
+    "total_s": 0.98,
+    "memory_mb": 316,
+    "checks": {}
+   },
+   "full": {
+    "total_s": 2.76,
+    "memory_mb": 539,
+    "checks": {
+     "integrity.drc": 0.98,
+     "integrity.fab": 0.85
+    }
+   },
+   "unchanged": {
+    "total_s": 0.61,
+    "memory_mb": 85,
+    "checks": {}
+   }
+  }
+ }
+}

@@ -62,6 +62,8 @@ with only `kicad-cli` installed.
 
 ## F2 · Engine
 
+Closed on 2026-12-19. On `Load`, 12 threads: 10.3 s in four processes, 16.2 s in one, 0.5 s when nothing changed; cancelling takes under a second.
+
 | Order | Issue | Depends on |
 |---|---|---|
 | 1 | #64 Checks with declared inputs and outputs, graph and cache | #61 |

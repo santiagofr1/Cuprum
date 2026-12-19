@@ -6,8 +6,10 @@ USER root
 COPY --from=uv /uv /usr/local/bin/uv
 RUN uv venv --python /usr/bin/python3 /opt/venv
 COPY requirements.txt /tmp/requirements.txt
-RUN uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt && rm /tmp/requirements.txt
+RUN uv pip install --compile-bytecode --python /opt/venv/bin/python -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY cuprum /opt/cuprum/cuprum
+# nothing is compiled when it runs (PYTHONDONTWRITEBYTECODE, and the user cannot write here): each start would compile it all again
+RUN /opt/venv/bin/python -m compileall -q /opt/cuprum/cuprum
 RUN mkdir -p /home/cuprum && chmod 1777 /home/cuprum
 ARG CUPRUM_COMMIT=unknown
 ARG CUPRUM_VERSION=unknown
@@ -34,7 +36,7 @@ FROM runtime AS test
 USER root
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY requirements-dev.txt /tmp/requirements-dev.txt
-RUN uv pip install --python /opt/venv/bin/python -r /tmp/requirements-dev.txt && rm /tmp/requirements-dev.txt \
+RUN uv pip install --compile-bytecode --python /opt/venv/bin/python -r /tmp/requirements-dev.txt && rm /tmp/requirements-dev.txt \
     && /opt/venv/bin/playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 COPY tests /opt/cuprum/tests
 COPY CHANGELOG.md /opt/cuprum/

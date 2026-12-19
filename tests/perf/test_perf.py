@@ -1,4 +1,4 @@
-"""Runs stay within their budget of time and memory (measure.py). Only with CUPRUM_PERF=1, and alone: CI does it in a step of its own.
+"""Runs stay within their budget of time and memory (measure.py). Only in the Docker image with CUPRUM_PERF=1, and alone: CI does it in a step of its own.
 
 CUPRUM_PERF_OUT=<folder> keeps what was measured there, as perf.json, to follow it over time."""
 import json
@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import measure  # noqa: E402
 
 BUDGETS = json.loads(measure.BUDGETS.read_text())
-alone = pytest.mark.skipif(os.environ.get("CUPRUM_PERF") != "1", reason="times are measured with CUPRUM_PERF=1 and nothing else running")
+alone = pytest.mark.skipif(os.environ.get("CUPRUM_PERF") != "1" or not measure.IN_IMAGE,
+                           reason="times are measured in the Docker image, with CUPRUM_PERF=1 and nothing else running")
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +46,7 @@ def test_within_budget(board, here, slower):
 def test_going_over_is_a_problem():
     budget = {"total_s": 10.0, "memory_mb": 1000, "checks": {"a.b": 4.0}}
     got = lambda **kw: {"total_s": 11.9, "memory_mb": 1190, "checks": {"a.b": 4.9, "c.d": 0.5}} | kw
-    over = lambda slower=1.0, mode="full", **kw: measure.problems("X", mode, got(**kw), budget, slower, memory=True)
+    over = lambda slower=1.0, mode="full", **kw: measure.problems("X", mode, got(**kw), budget, slower)
     assert over() == []
     assert len(over(total_s=12.1)) == len(over(memory_mb=1210)) == len(over(checks={"a.b": 5.2})) == len(over(checks={"new": 1.0})) == 1
     assert over(slower=1.5, total_s=17) == [] and len(over(slower=1.5, memory_mb=1210)) == 1          # a slow computer does not need more memory

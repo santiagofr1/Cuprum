@@ -218,7 +218,7 @@ follow them. The checks of the files themselves (DRC, stackup, fab) have no wors
 `tests/perf/test_perf.py` fails when one goes over by more than 20 %, or when a quick run takes over 5 s or an unchanged one over 1 s. CI runs it alone,
 on pull requests, main and daily, and keeps the times of each run for 90 days (artifact `perf`). The budgets are measured in CI itself, and a
 slower computer gets more time, in proportion to a fixed job timed on both. `python tests/perf/measure.py --write perf.json`, with those artifacts, makes new ones.
-Memory is compared only in the Docker image: outside it kicad-cli can take 1.5 GB more.
+Nothing is compared outside the Docker image, where kicad-cli can take seconds and 1.5 GB more.
 
 `Load` with four current cases, 12 threads: 16.2 s in one process, 10.3 s with four workers, 0.5 s when nothing changed (the run itself; reading the board and starting add 3 s the first time).
 

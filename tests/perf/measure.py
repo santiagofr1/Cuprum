@@ -6,7 +6,7 @@
 Budgets are seconds of the CI computer, which is where they count: one measured elsewhere says little of heavy solves side by side. `speed()` times a fixed job there and here, and a slower computer gets more time in
 proportion (a faster one does not get less). Run it with nothing else going on.
 
-Memory is that of the Docker image, where CI measures: outside it kicad-cli can take 1.5 GB more, so there memory is shown and not compared."""
+They are also those of the Docker image: outside it kicad-cli can take seconds and 1.5 GB more. There everything is shown and nothing compared."""
 import argparse
 import json
 import os
@@ -118,7 +118,7 @@ def measure(board, times=2):
     return best
 
 
-def problems(board, mode, got, budget, slower, memory=IN_IMAGE):
+def problems(board, mode, got, budget, slower):
     """What went over, in words. `slower`: how many times slower than the computer of the budgets this one is (1 at least)."""
     out = []
 
@@ -128,8 +128,7 @@ def problems(board, mode, got, budget, slower, memory=IN_IMAGE):
     check("total", got["total_s"], max(budget["total_s"] * OVER, budget["total_s"] + SLACK_S) * slower, "s")
     if mode in LIMITS:
         check("total", got["total_s"], LIMITS[mode] * slower, "s")
-    if memory:
-        check("memory", got["memory_mb"], max(budget["memory_mb"] * OVER, budget["memory_mb"] + SLACK_MB), "MB")
+    check("memory", got["memory_mb"], max(budget["memory_mb"] * OVER, budget["memory_mb"] + SLACK_MB), "MB")
     for i, seconds in got["checks"].items():
         check(i, seconds, max(budget["checks"].get(i, SLOW_CHECK_S) * OVER, SLOW_CHECK_S) * slower + SLACK_S, "s")
     return out
@@ -161,7 +160,8 @@ def main():
     for b, modes in results.items():
         for m, r in modes.items():
             print(f"{b:10}{m:11}{r['total_s']:7.2f} s  {r['memory_mb']:6} MB  (budget {budgets['boards'][b][m]['total_s']:.2f} s, {budgets['boards'][b][m]['memory_mb']} MB)")
-            bad += problems(b, m, r, budgets["boards"][b][m], slower)
+            if IN_IMAGE:
+                bad += problems(b, m, r, budgets["boards"][b][m], slower)
     print("\n".join(bad))
     return 1 if bad else 0
 

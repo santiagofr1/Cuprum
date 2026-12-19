@@ -44,6 +44,8 @@ Exit: the suite runs only on the boards of `tests/boards/`, with no test skipped
 
 ## F1 · Board model
 
+Closed on 2026-12-19.
+
 Cuprum stops depending on `pcbnew` (removed in KiCad 11).
 
 | Order | Issue | Depends on |
@@ -65,10 +67,11 @@ with only `kicad-cli` installed.
 | 1 | #64 Checks with declared inputs and outputs, graph and cache | #61 |
 | 2 | #66 Results per run with stable finding ids (also closes #32) | #64 |
 | 3 | #65 Worker processes with progress and cancellation | #64, #55 |
-| 4 | #30 Multigrid solver and warm start | — |
+| 4 | #30 Multigrid solver (done during F1) | — |
 | 5 | #56 Adaptive triangular mesh (includes the diagonal track case of #28) | #61 |
 | 6 | #67 Worst case corners | #64 |
 | 7 | #98 Performance budgets per board | #22, #64 |
+| 8 | #109 Copper drawn as a graphic counts as copper | #62 |
 
 Exit: a second run without changes takes under a second; the full run of the `Load` test board is faster than today's
 sequential run; cancelling takes under 2 s.

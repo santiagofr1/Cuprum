@@ -10,6 +10,12 @@ from cuprum.ingest.kicad_files.sexpr import child, flag, number, parse
 from pcb_text import edges, track, write_board
 
 
+@pytest.fixture(autouse=True)
+def nothing_kept(monkeypatch):
+    """Other tests of the same process may have read the same boards."""
+    monkeypatch.setattr(kicad_cli, "_filled", {})
+
+
 def test_syntax():
     root = parse('(a "two words" (b 1.5) (c yes) (d no) (e) bare (f "say \\"hi\\" \\\\ there\\nnext (not a list)"))')
     assert root[:2] == ["a", "two words"] and number(root, "b") == 1.5 and number(root, "x", 7) == 7

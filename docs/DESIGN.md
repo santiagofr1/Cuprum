@@ -33,8 +33,7 @@ draws the results on the board.
 ## Layout
 
 ```
-cuprum.sh                 launcher: creates .venv (python3 -m venv --system-site-packages, so
-                          pcbnew from KiCad is importable), installs requirements.txt once,
+cuprum.sh                 launcher: creates .venv (on its own, python3 3.11 or newer), installs requirements.txt once,
                           runs python -m cuprum "$@"
                           `--docker` (anywhere in the arguments) runs the same in the image instead, see "Docker"
 requirements.txt          numpy scipy shapely pillow
@@ -50,8 +49,9 @@ cuprum/
   model/board.py          BoardModel and its parts (layers, tracks, vias, zones, pads, footprints): plain data in mm, the only
                           board the rest of the program sees; copper(net, layer) and mask_openings(layer), worked out once
   model/encode.py         BoardModel to bytes and back (JSON + WKB), also the base of BoardModel.content_hash
-  ingest/                 readers that make a BoardModel: load_board(path); snapshot.py (see "Snapshots"); pcbnew_adapter.py (fills the zones and converts the
-                          KiCad board) and stackup.py (from the .kicad_pcb s-expression). No other module touches KiCad objects
+  ingest/                 readers that make a BoardModel: load_board(path); snapshot.py (see "Snapshots"); kicad_files/, the reader of
+                          .kicad_pcb (see "Reading a board"): sexpr.py (syntax), kicad_cli.py (filled zones), pcb.py (items),
+                          shapes.py (polygons of pads and drawings, outlines), stackup.py
   board.py                board_facts(): pads/nets/tracks summary for the inference
   geometry.py             Grid rasterizer (cells whose centre is in the copper; parts under 1.5 cells are widened to that, so
                           tracks stay whole)
@@ -94,11 +94,27 @@ docs/DESIGN.md            this file
 - Copper layers in stack order, each with the name the user gave it and its standard name (`F.Cu`, `In1.Cu`… `B.Cu`).
 - Copper thickness and dielectric thickness per layer: parsed from `(setup (stackup (layer …)))`
   in the `.kicad_pcb` file. When missing: 35 µm, 1.6 mm board, `default` provenance.
-- Zones are filled again by KiCad before reading.
 - Geometry per (net, layer) = union of filled zone polygons + tracks (segment buffered by
   width/2; arcs approximated) + pads on that layer. Vias join the layers they span.
 - Coordinates: millimetres, KiCad orientation (y grows down). No origin offset anywhere:
   points the user clicks are stored in board coordinates as KiCad shows them.
+
+### Reading a board
+
+1. `kicad_cli.py` copies the board, its project and its rules to a temporary folder and runs `kicad-cli pcb drc --refill-zones --save-board`
+   there, with every DRC test off (half the time, the same zones). That also converts files of older versions and renews the teardrops. The
+   last four texts are kept in memory. A KiCad 10 file without zones is read as it is.
+2. `sexpr.py` turns the text into nested lists (85 MB take about 8 s with the next step).
+3. `pcb.py` builds the model. Items name their layers by KiCad's own names; pads and drawings of a footprint are written from its origin before
+   turning it, with absolute angles, and the back side needs no mirror. Mask expansion: pad, else footprint, else board; nothing for a pad
+   without copper. Vias: their own tenting, else the one of the board.
+4. `shapes.py` draws curves with at most 0.001 mm of error.
+
+Known limits: a text on a solder mask layer counts as a solid box around it (more open copper than real, never less), and copper drawn as a
+graphic (not track, zone or pad) is not copper for the model.
+
+`tests/test_reader_parity.py` compares the result with KiCad's own library, where it is installed, on every test board and on boards with all the
+pad shapes, rotations, sides and kinds of via: the copper of each net and layer differs by less than 0.1 %.
 
 ## Snapshots
 
@@ -150,15 +166,15 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
-Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
+Bind to 127.0.0.1 only. Boards are loaded in the loader/runner thread, never in
 request handlers directly (handlers read cached data). Without a loaded project every project
 endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
 (`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
 
 ## Docker
 
-`Dockerfile` has two targets on `kicad/kicad:10.0` (Debian, KiCad 10, Python 3.13 with pcbnew, ngspice): `runtime` (uv venv on the system
-python with `--system-site-packages`, requirements in their own layer, code in `/opt/cuprum`, user 1000, entrypoint `python -m cuprum`) and
+`Dockerfile` has two targets on `kicad/kicad:10.0` (Debian, KiCad 10, Python 3.13, ngspice): `runtime` (uv venv on the system
+python, requirements in their own layer, code in `/opt/cuprum`, user 1000, entrypoint `python -m cuprum`) and
 `test` (adds `requirements-dev.txt`, Chromium for Playwright and `tests/`; entrypoint pytest). Environment variables:
 
 - `CUPRUM_BIND`: address the server binds (default `127.0.0.1`; the image sets `0.0.0.0`). When set, a busy port is an error (no next

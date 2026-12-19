@@ -44,9 +44,9 @@ today; [ROADMAP.md](ROADMAP.md) lists the phases and issues that take it from on
      │                   │
      └─────────► BoardModel (plain data)  §3
                          ▲
-        ┌────────────────┼──────────────────┐
-   .kicad_pcb reader   snapshot file    pcbnew adapter      §4
-   + kicad-cli         (.cuprum)        (until KiCad 11)
+        ┌────────────────┤
+   .kicad_pcb reader   snapshot file                        §4
+   + kicad-cli         (.cuprum)
 ```
 
 Dependencies only point downwards. A module never imports from a layer above it, and nothing outside
@@ -82,19 +82,18 @@ exactly the same polygons.
 
 ## 4. Ingest (`cuprum/ingest/`)
 
-Three adapters produce the same `BoardModel`:
+Two adapters produce the same `BoardModel`:
 
 | Adapter | When | How |
 |---|---|---|
 | `kicad_files/` | default | Own s-expression reader for `.kicad_pcb` (and `.kicad_sch` where needed). Zones are refilled on a temporary copy with `kicad-cli pcb drc --refill-zones --save-board`, then read from their `filled_polygon` entries. `shapes.py` turns every pad shape (circle, rect, oval, roundrect, chamfered, trapezoid, custom primitives) into a polygon and applies the solder mask expansion hierarchy (board, footprint, pad). |
 | `snapshot.py` | tests, CI, sharing a case, worker processes | A zip with `model.json` (everything but geometry), `geometry.bin` (shapely WKB) and a format version. No KiCad needed to read it. |
-| `pcbnew_adapter.py` | until the reader reaches parity, never after KiCad 11 | Today's code from `board.py` and `geometry.py`, moved behind the model. |
 
 Other KiCad tools are reached through `kicad_cli.py`: schematic netlist (`kicadxml` and `spice`), DRC
 and ERC as JSON. They run on temporary copies with timeouts and their temporary paths never reach a
 message.
 
-**Parity test.** While both readers exist, every test board is read by both and compared per net and
+**Parity test.** Where KiCad still has its Python library, every test board is read with it too and compared per net and
 layer (symmetric difference of copper area below 0.1 %, same pads, vias and stackup).
 
 ## 5. Settings and circuit model
@@ -266,7 +265,7 @@ cuprum plugin install
 
 ### Running in Docker
 
-- `Dockerfile` on `kicad/kicad:10.0` (kicad-cli and, until F1 ends, the `pcbnew` module), ngspice, the
+- `Dockerfile` on `kicad/kicad:10.0` (kicad-cli), ngspice, the
   Python dependencies installed with uv; a non-root user with the host's UID so written files keep
   their owner.
 - `compose.yaml`: the port published on `127.0.0.1:8765` only (the server listens on `0.0.0.0`
@@ -354,7 +353,7 @@ running on save and being a local web page.
 ```
 cuprum/
   model/        board.py  circuit.py  settings.py  values.py
-  ingest/       kicad_files/{sexpr,pcb,sch,shapes,outline}.py  kicad_cli.py  snapshot.py  pcbnew_adapter.py
+  ingest/       kicad_files/{sexpr,pcb,sch,shapes,outline}.py  kicad_cli.py  snapshot.py
   infer/        nets.py  regulators.py  parts.py  power_tree.py
   geometry/     ops.py  raster.py  mesh.py
   solvers/      linear.py  dc.py  sections.py  thermal.py  thermal_board.py
@@ -381,7 +380,7 @@ docs/
 | Unit | model, readers, settings, findings ids | `tests/unit/` |
 | Solver properties | conservation of current, symmetry, energy balance, refinement convergence (hypothesis) | `tests/solvers/` |
 | Golden boards | each test board with values computable by hand; a healthy twin for every defect | `tests/boards/` |
-| Reader parity | own reader against pcbnew while both exist | `tests/ingest/` |
+| Reader parity | own reader against pcbnew, where it is installed | `tests/test_reader_parity.py` |
 | Validation | the same test boards through padne, KiPI, kicad-irdrop, Elmer FEM and closed-form cases; an accuracy table per check; tolerances fail CI (own Docker image `cuprum-validation`) | `tests/validation/` |
 | Interface | Playwright on the built frontend; Vitest for components | `tests/ui/`, `frontend/` |
 | Performance | time and memory budgets per board for quick and full runs | `tests/perf/` |

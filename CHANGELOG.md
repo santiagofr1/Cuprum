@@ -6,6 +6,12 @@
 
 - A project can be saved as one `.cuprum` file (`--snapshot`) that opens and runs without KiCad, to share a board or a problem.
 
+### Changed
+
+- Cuprum reads the board files itself: it no longer needs the Python library of KiCad, which KiCad 11 removes, only `kicad-cli`. Opening a
+  board with zones takes about one second more.
+- Needs Python 3.11 or newer. The first start after updating makes the `.venv` again.
+
 ### Fixed
 
 - Large boards are solved instead of ending in "the solver did not converge".

@@ -65,9 +65,9 @@ def dc_formulas(tmp):
 
 
 def _reference_board(folder, ends):
-    """The board of `folder` for kicad-irdrop, which reads it with pcbnew. It joins the layers only at vias: give it one in every plated hole of the other
-    parts, which also conduct. Not in the `ends` of the cases: there it already feeds the pad on every layer."""
-    import pcbnew
+    """The board of `folder` for kicad-irdrop, which reads it with pcbnew. It joins the layers only at vias: give it one in every
+    plated hole of the other parts, which also conduct. Not in the `ends` of the cases: there it already feeds the pad on every layer."""
+    from pcbnew_reference import pcbnew
     board = pcbnew.LoadBoard(str(next(folder.glob("*.kicad_pcb"))))
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     for pad in [p for fp in board.GetFootprints() if fp.GetReference() not in ends for p in fp.Pads()
@@ -83,6 +83,7 @@ def _reference_board(folder, ends):
 
 def dc_irdrop(tmp):
     """The power nets of Load against kicad-irdrop, with Cuprum's resistivity and via plating."""
+    import pcbnew_reference  # noqa: F401  (it finds pcbnew for kicad-irdrop)
     from kicad_irdrop import solver, stackup
 
     from cuprum.solvers import dc

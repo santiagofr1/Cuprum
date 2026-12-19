@@ -34,7 +34,8 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
    ```
    only the quick ones, under a minute: `-m "not slow"`;
    and inside the image as well (`docker compose run --rm test -q`; the real docker tests: `CUPRUM_DOCKER_TESTS=1 .venv/bin/python -m pytest tests/test_docker.py`).
-4. Nothing outside `cuprum/ingest/` imports `pcbnew` or the KiCad IPC client (from F1 on).
+4. Nothing in `cuprum/` imports `pcbnew`, and only `cuprum/ingest/` knows the KiCad board format. `tests/pcbnew_reference.py` reads
+   a board with `pcbnew` to check the reader; those tests are skipped where KiCad has no Python library.
 5. `DESIGN.md` describes the code as merged; `ROADMAP.md` and `ARCHITECTURE.md` are updated when the
    plan changes; a changed decision adds an entry to `DECISIONS.md`.
 6. Commit messages say what changed and why, in English, and name the issue (`(#60)`).

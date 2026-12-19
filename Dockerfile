@@ -1,11 +1,10 @@
-# Cuprum on top of the official KiCad 10 image (kicad-cli, pcbnew, ngspice). Targets: runtime (default), test.
+# Cuprum on top of the official KiCad 10 image (kicad-cli, ngspice). Targets: runtime (default), test.
 FROM ghcr.io/astral-sh/uv:0.9.5 AS uv
 
 FROM kicad/kicad:10.0 AS runtime
 USER root
 COPY --from=uv /uv /usr/local/bin/uv
-# the system python (it has pcbnew); numpy and the rest go into a venv that sees it
-RUN uv venv --system-site-packages /opt/venv
+RUN uv venv --python /usr/bin/python3 /opt/venv
 COPY requirements.txt /tmp/requirements.txt
 RUN uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY cuprum /opt/cuprum/cuprum

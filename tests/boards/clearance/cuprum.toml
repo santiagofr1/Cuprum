@@ -1,0 +1,5 @@
+[environment]
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }
+
+[nets."/A"]
+v_max = 60.0

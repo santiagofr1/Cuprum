@@ -105,7 +105,7 @@ def _history(ctx):
     changes = _changes(ran, prev)
     stamps = {stamp for stamp, _path, _t in found.values()}
     stamp = max(stamps)
-    since = datetime.strptime(stamp, "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M:%S") if len(stamps) == 1 else "each check last ran"
+    since = datetime.strptime(stamp[:15], "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M:%S") if len(stamps) == 1 else "each check last ran"
     findings = [Finding("info", f"{c['group']} · {c['title']}: {c['before']} to {c['after']} ({c['change']})")
                 for c in changes if c["change"] != "same"]
     data = {"previous": stamp, "new": len(new), "still": len(still), "fixed_count": len(fixed), "checks": changes,

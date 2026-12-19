@@ -20,6 +20,7 @@ body {
 }
 .brand { font-weight: 600; letter-spacing: .04em; color: var(--accent); }
 #project-name { color: var(--muted); }
+#version { color: var(--muted); font-size: 11px; margin-left: -6px; }
 .spacer { flex: 1; }
 #status { color: var(--muted); font-size: 12px; }
 button {
@@ -193,10 +194,15 @@ button.link { background: none; border: 0; color: #58a6ff; padding: 2px 4px; cur
 #view-nav .dot { width: 10px; height: 10px; margin: 0; }
 .group-sum { margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 .group-check { display: flex; gap: 10px; padding: 3px 0; align-items: flex-start; }
-#thermal-parts table { width: 100%; border-collapse: collapse; font-size: 12px; }
-#thermal-parts th, #thermal-parts td { text-align: left; padding: 4px 5px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-#thermal-parts th { color: var(--muted); font-weight: 500; overflow-wrap: normal; }
-#thermal-parts td.n { font-variant-numeric: tabular-nums; }
+#thermal-parts table, #energy-balance table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#thermal-parts th, #thermal-parts td, #energy-balance th, #energy-balance td { text-align: left; padding: 4px 5px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#thermal-parts th, #energy-balance th { color: var(--muted); font-weight: 500; overflow-wrap: normal; }
+#thermal-parts td.n, #energy-balance .n { font-variant-numeric: tabular-nums; }
+#energy-balance .n { text-align: right; }
+#energy-balance tr.sec th { padding-top: 8px; }
+#energy-balance tr.total td { font-weight: 600; }
+#energy-balance tr.bad td { color: var(--warn, #e0a030); }
+#energy-balance h4 { margin: 8px 0 2px; font-size: 12px; color: var(--muted); font-weight: 500; }
 #thermal-parts td .dot { display: inline-block; width: 9px; height: 9px; margin: 0 8px 0 2px; }
 #thermal-parts tbody tr { cursor: pointer; }
 #thermal-parts tbody tr:hover td { background: #262626; }

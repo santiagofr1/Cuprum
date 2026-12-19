@@ -1,10 +1,12 @@
 """cuprum.toml: declared values only, one file per project next to it (see toml_path). merged() combines them with the inferred ones for the form."""
+import hashlib
 import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .files import write_atomic
 from .infer import KIND_ORDER, infer, name_voltage
 from .infer_currents import propose_pads
 from .infer_parts import part_power
@@ -113,10 +115,23 @@ def results_dir(project):
     return own if own.is_dir() or _own_toml(project).exists() or _shared_folder(project) else base
 
 
+def _read_path(project):
+    """The file the declared values are read from: the one toml_path names, or cuprum.toml while that does not exist yet."""
+    path = toml_path(project)
+    return path if path.exists() else project.dir / TOML_NAME
+
+
 def load_declared(project):
     """The declared values of a project. A shared folder without <name>.cuprum.toml yet reads cuprum.toml."""
-    path = toml_path(project)
-    return load_toml(path if path.exists() else project.dir / TOML_NAME)
+    return load_toml(_read_path(project))
+
+
+def toml_revision(project):
+    """sha256 (hex) of the bytes of the file the declared values are read from; "" when there is none."""
+    try:
+        return hashlib.sha256(_read_path(project).read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return ""
 
 
 def declared_from_dict(d: dict) -> Declared:
@@ -202,7 +217,7 @@ def toml_text(declared: Declared, project_name="") -> str:
 
 
 def save_toml(path, declared: Declared, project_name=""):
-    Path(path).write_text(toml_text(declared, project_name), encoding="utf-8")
+    write_atomic(path, toml_text(declared, project_name))
 
 
 # ---- merge for the form ----

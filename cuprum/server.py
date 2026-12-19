@@ -1,15 +1,18 @@
 """stdlib HTTP server: static web/ files and the board API. Bound to 127.0.0.1 only."""
 import json
 import mimetypes
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import picker
+from . import __version__, picker
 from .checks import all_checks
 from .config_validate import validate_selection
 from .project import ProjectError
-from .store import Busy, BoardStore, State  # noqa: F401  (BoardStore is re-exported)
+from .roots import OutsideRoots
+from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
+from .version import git_commit
 
 WEB = (Path(__file__).parent / "web").resolve()
 mimetypes.add_type("text/javascript", ".js")
@@ -36,8 +39,35 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _error(self, status, msg):
-        self._send(status, json.dumps({"error": msg}).encode(), "application/json")
+    def _error(self, status, msg, extra=None):
+        self._send(status, json.dumps({"error": msg}).encode(), "application/json", extra)
+
+    def _refuse(self, status, msg):
+        """Refuse a request before reading its body: the connection is closed so the unread body is not taken as a request."""
+        self.close_connection = True
+        self._error(status, msg, {"Connection": "close"})
+        return False
+
+    def _allowed(self):
+        """Host and Origin must be this server on loopback (a page of another site, or a rebound DNS name, is refused); a
+        body must be JSON. Sends the refusal and returns False when the request is not allowed."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if (self.headers.get("Host") or "").lower() not in hosts:
+            return self._refuse(403, "Host not allowed")
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() not in {"http://" + h for h in hosts}:
+            return self._refuse(403, "Origin not allowed")
+        if self.command in ("POST", "PUT"):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                return self._refuse(400, "Invalid Content-Length")
+            if n > 0 and self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+                return self._refuse(415, "Content-Type must be application/json")
+        return True
 
     def _json(self, status, obj):
         self._send(status, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
@@ -63,6 +93,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), ctype)
 
     def do_GET(self):
+        if not self._allowed():
+            return
         path = self.path.split("?", 1)[0]
         try:
             if path == "/":
@@ -71,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._static(path[len("/static/"):])
             elif path == "/api/state":
                 st = self.store.state
-                self._json(200, {"project": st.info() if st else None})
+                self._json(200, {"project": st.info() if st else None, "version": __version__, "commit": git_commit()})
             elif path == "/api/recent":
                 self._json(200, picker.recent_list())
             elif path in ("/api/browse", "/api/search"):
@@ -123,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(e.status, str(e))
 
     def do_DELETE(self):
+        if not self._allowed():
+            return
         if urlsplit(self.path).path != "/api/recent":
             return self._error(404, "not found")
         try:
@@ -141,6 +175,8 @@ class Handler(BaseHTTPRequestHandler):
             project = self.store.open_path(path)
         except Busy as e:
             return self._error(409, str(e))
+        except OutsideRoots as e:
+            return self._error(403, str(e))
         except ProjectError as e:
             return self._error(400, str(e))
         except Exception as e:  # pcbnew raises plain RuntimeError/IOError
@@ -171,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_PUT(self):
+        if not self._allowed():
+            return
         path = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -185,7 +223,12 @@ class Handler(BaseHTTPRequestHandler):
                 raw = json.loads(body or b"{}")
             except ValueError:
                 return self._json(400, {"errors": [{"path": "", "message": "Invalid JSON"}]})
-            result, errors = self.store.put_config(raw)
+            try:
+                result, errors = self.store.put_config(raw)
+            except Conflict as e:
+                return self._json(409, {"error": str(e), "conflict": True})
+            except Busy as e:
+                return self._error(409, str(e))
             if errors:
                 self._json(400, {"errors": errors})
             else:
@@ -202,11 +245,14 @@ class Handler(BaseHTTPRequestHandler):
         if error:
             return self._error(400, error)
         try:
-            self._json(200, {"checks": self.store.put_selection(ids)})
+            checks, before, after = self.store.put_selection_revisions(ids)
+            self._json(200, {"checks": checks, "previous_revision": before, "revision": after})
         except Busy as e:
             self._error(409, str(e))
 
     def do_POST(self):
+        if not self._allowed():
+            return
         path = self.path.split("?", 1)[0]
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -218,6 +264,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/reload":
                 self.store.reload_if_changed()
                 self._board()
+            elif path.startswith("/api/run/") and path.endswith("/cancel"):
+                run_id = path.split("/")[3]
+                state = self.store.cancel_run(run_id)
+                if state is None:
+                    self._error(404, "unknown run")
+                elif state is False:
+                    self._error(409, "the run already finished")
+                else:
+                    self._json(200, {"id": run_id, "cancelling": True})
             elif path == "/api/run":
                 try:
                     run = self.store.start_run()
@@ -233,11 +288,15 @@ class Handler(BaseHTTPRequestHandler):
             self._error(500, str(e))
 
 
-def make_server(store, port, tries=21):
+def make_server(store, port, tries=21, host=None):
+    """Bind on `host`, else CUPRUM_BIND, else 127.0.0.1. In a container (CUPRUM_BIND) the port is the published one: no other is tried."""
+    host = host or os.environ.get("CUPRUM_BIND") or "127.0.0.1"
+    if os.environ.get("CUPRUM_BIND"):
+        tries = 1
     handler = type("BoundHandler", (Handler,), {"store": store})
     for p in range(port, port + tries):
         try:
-            return ThreadingHTTPServer(("127.0.0.1", p), handler)
+            return ThreadingHTTPServer((host, p), handler)
         except OSError:
             continue
     raise OSError(f"No free port between {port} and {port + tries - 1}")

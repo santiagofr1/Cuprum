@@ -112,8 +112,9 @@ def outcome(ctx, scenario, **knobs) -> Outcome:
     ctx.progress(f"Thermal solve of scenario '{scenario}'")
     try:
         out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, board_mm, sources, ctx.scenarios().get(scenario, []),
-                                     ctx.dc, env, progress=ctx.progress, **knobs)
+                                     ctx.dc, env, progress=ctx.progress, stop=ctx.stop, **knobs)
         out.seconds = out.result.seconds
+        out.result.heatsinks = list(excluded)
     except (ValueError, ArithmeticError) as e:
         out.error = str(e)
     if not knobs:

@@ -84,6 +84,33 @@ def _overlays(res):
     return out
 
 
+BALANCE_WARN = 0.01            # energy balance error above this is a warning
+NOT_INCLUDED_WARN = 0.05       # heat that is not in the board, as a share of what goes in
+
+
+def _balance_findings(findings, tag, b, status):
+    """The energy balance finding of a scenario (info, warning above 1 % error) and, when the heat left out of the board is more than
+    5 % of what goes in, a warning that names the largest. Returns the new status."""
+    out = b["out"]
+    top, bottom = out["top_convection"] + out["top_radiation"], out["bottom_convection"] + out["bottom_radiation"]
+    sev = "warning" if b["error"] > BALANCE_WARN else "info"
+    findings.append(Finding(sev, f"{tag}Energy balance: {fmt(b['in_total'])} W in (parts {fmt(b['in']['parts'])}, copper "
+                            f"{fmt(b['in']['copper'])}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}), "
+                            f"error {fmt(b['error'] * 100, 2)} %", {}, [], {"balance": b}))
+    skipped = b["not_included"]
+    parts = sum(skipped["parts_not_applied"].values())
+    pieces = {"via barrels": skipped["via_barrels"], "copper loss outside the outline": skipped["outside_outline"],
+              "parts without a pad inside the outline": parts}
+    total = sum(pieces.values())
+    if total > NOT_INCLUDED_WARN * b["in_total"] and total > 0:
+        name, watts = max(pieces.items(), key=lambda kv: kv[1])
+        share = f"{fmt(total / b['in_total'] * 100, 3)} % of what goes in" if b["in_total"] > 0 else "nothing else goes in"
+        findings.append(Finding("warning", f"{tag}{fmt(total)} W of heat is not in the board map ({share}); "
+                                f"the largest is {name}, {fmt(watts)} W"))
+    flagged = sev == "warning" or (total > NOT_INCLUDED_WARN * b["in_total"] and total > 0)
+    return "warn" if flagged and status == "pass" else status
+
+
 def _map(ctx):
     findings, overlays, data, status = [], [], {}, "pass"
     rise_c = ctx.env("copper_rise_c")
@@ -127,7 +154,8 @@ def _map(ctx):
                                     f"at the solved temperature ({fmt((res.loss2_w / res.loss1_w - 1) * 100, 3)} %)"))
         h = res.sol.h
         findings.append(Finding("info", f"{tag}{h['model'].capitalize()} convection: top {fmt(h['top'], 3)} W/m²K, bottom {fmt(h['bottom'], 3)} W/m²K "
-                                f"(radiation included); {fmt(res.sol.q_in, 3)} W into the board, balance error {fmt(res.sol.balance_err * 100, 2)} %"))
+                                f"(radiation included)"))
+        status = _balance_findings(findings, tag, res.balance(), status)
         for w in res.warnings:
             findings.append(Finding("warning", f"{tag}{w}"))
             status = "warn" if status == "pass" else status

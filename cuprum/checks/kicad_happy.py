@@ -25,19 +25,18 @@ def skills_dir():
     return max(found, key=key) if found else None
 
 
-def _run(cmd, cwd):
-    p = subprocess.run([sys.executable, *map(str, cmd)], cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT_S)
-    return p.returncode
+def _run(ctx, cmd, cwd):
+    return ctx.run_process([sys.executable, *map(str, cmd)], TIMEOUT_S, cwd=cwd).returncode
 
 
-def analyse(skills, pcb, sch, work):
+def analyse(ctx, skills, pcb, sch, work):
     """Run the three analysers with cwd = work (they write `analysis/` folders next to it). Returns the EMC JSON."""
     out = work.parent
     steps = [(skills / "kicad/scripts/analyze_schematic.py", sch, "--output", out / "sch.json"),
              (skills / "kicad/scripts/analyze_pcb.py", pcb, "--full", "--output", out / "pcb.json")]
     for script, src, *flags in steps:
-        _run([script, src, *flags], work)
-    _run([skills / "emc/scripts/analyze_emc.py", "--schematic", out / "sch.json", "--pcb", out / "pcb.json",
+        _run(ctx, [script, src, *flags], work)
+    _run(ctx, [skills / "emc/scripts/analyze_emc.py", "--schematic", out / "sch.json", "--pcb", out / "pcb.json",
           "--stage", "layout", "--output", out / "emc.json"], work)
     emc = out / "emc.json"
     if not emc.exists():
@@ -87,7 +86,7 @@ def _kicad_happy(ctx):
         folder = _copy(ctx.project, Path(tmp) / "src")
         sch = folder / ctx.project.sch.name if ctx.project.sch else None
         try:
-            emc = project_relative(analyse(skills, folder / ctx.project.pcb.name, sch, work), folder) if sch else None
+            emc = project_relative(analyse(ctx, skills, folder / ctx.project.pcb.name, sch, work), folder) if sch else None
         except subprocess.TimeoutExpired:
             return Result("skipped", f"kicad-happy did not finish within {TIMEOUT_S} s")
         except RuntimeError as e:

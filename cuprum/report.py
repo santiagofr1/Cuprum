@@ -1,27 +1,19 @@
 """Self-contained HTML report: the viewer drawing code, the board and the results inline, no external requests."""
 import json
 import re
-import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from . import __version__
 from .config import results_dir
+from .files import write_atomic
 from .report_static import static_maps
+from .version import git_commit
 
 WEB = Path(__file__).parent / "web"
 REPORT_NAME = "report.html"
 SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # what the page is built from
            *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"))]
-
-
-def git_commit():
-    """Short hash of the Cuprum checkout, or 'unknown' (not a git checkout)."""
-    try:
-        p = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--short", "HEAD"],
-                           capture_output=True, text=True, timeout=5)
-        return p.stdout.strip() or "unknown"
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
 
 
 def viewer_script():
@@ -33,7 +25,7 @@ def viewer_script():
     viewer = viewer.replace('"http://www.w3.org/2000/svg"', '"http:" + "//www.w3.org/2000/svg"')  # SVG namespace, not a request
     return (f"const {{ buildPanel }} = (() => {{\n{panel}\nreturn {{ buildPanel }};\n}})();\n"
             f"const {{ Viewer }} = (() => {{\n{viewer}\nreturn {{ Viewer, layerColor }};\n}})();\n"
-            f"const {{ groupSummary, thermalTable }} = (() => {{\n{groups}\nreturn {{ groupSummary, thermalTable }};\n}})();\n")
+            f"const {{ balanceTable, groupSummary, thermalTable }} = (() => {{\n{groups}\nreturn {{ balanceTable, groupSummary, thermalTable }};\n}})();\n")
 
 
 def _json(obj):
@@ -49,7 +41,7 @@ def stale(path, results_path):
 
 def build(project_name, results, board, config, commit=None):
     """The report as one HTML string. `board` is the board JSON dict, `results` the results dict, `config` the merged config."""
-    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(),
+    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(), "version": __version__,
             "static": static_maps(board, results)}
     css = (WEB / "app.css").read_text() + "\n" + (WEB / "report.css").read_text()
     data = "".join(f'<script type="application/json" id="{i}-data">{_json(o)}</script>\n'
@@ -64,6 +56,7 @@ def build(project_name, results, board, config, commit=None):
 def write(project, results, board, config):
     """Write report.html in the results folder and return its path."""
     path = results_dir(project) / REPORT_NAME
+    text = build(project.name, results, board, config)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(build(project.name, results, board, config), encoding="utf-8")
+    write_atomic(path, text)
     return path

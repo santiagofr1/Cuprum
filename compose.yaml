@@ -1,0 +1,26 @@
+# For Windows and macOS (no bash): CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum (without it: the test boards)
+services:
+  cuprum:
+    build:
+      context: .
+      target: runtime
+    image: cuprum:local
+    ports:
+      - "127.0.0.1:${CUPRUM_PORT:-8765}:${CUPRUM_PORT:-8765}"
+    volumes:
+      - "${CUPRUM_PROJECTS:-./tests/boards}:/projects"
+    environment:
+      CUPRUM_ROOTS: /projects
+    mem_limit: ${CUPRUM_MEMORY:-6g}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "${CUPRUM_UID:-1000}:${CUPRUM_GID:-1000}"
+    command: ["--no-browser", "--port", "${CUPRUM_PORT:-8765}"]
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    image: cuprum:test
+    command: ["-q", "-p", "no:cacheprovider"]

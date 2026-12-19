@@ -10,7 +10,7 @@ from shapely.geometry import Point
 from .board import board_facts, load_board
 from .board_json import board_to_json
 from .checks import selection
-from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, validate
+from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, toml_revision, validate
 from .geometry import net_copper
 from .infer import infer
 from .project import find_project
@@ -20,6 +20,13 @@ from .schematic import _stamp, load_netlist
 
 class Busy(Exception):
     """A run is in progress: the project cannot be switched, nor its check selection changed."""
+
+
+class Conflict(Exception):
+    """cuprum.toml changed since the form read it."""
+
+
+CONFLICT = ("cuprum.toml changed outside this page. Reload it to see the changes; what you have not saved is lost.")
 
 
 @dataclass
@@ -35,6 +42,7 @@ class State:
     sch_stamp: Any = None
     results: Any = None                 # bytes of the last results JSON
     copper: dict = field(default_factory=dict)
+    copper_lock: Any = field(default_factory=threading.Lock, repr=False)    # guards `copper` (two requests, one run)
 
     @classmethod
     def load(cls, project):
@@ -58,11 +66,21 @@ class State:
         p = self.project
         return {"name": p.name, "dir": str(p.dir), "pro": str(p.pro or p.pcb)}
 
+    def has_copper(self, net, layer):
+        """Is the copper of (net, layer) already computed, so point_in_net needs no pcbnew?"""
+        with self.copper_lock:
+            return (net, layer) in self.copper
+
     def point_in_net(self, x, y, layer, net):
+        """Needs pcbnew unless has_copper: the caller holds the store lock."""
         key = (net, layer)
-        if key not in self.copper:
-            self.copper[key] = net_copper(self.board, net, self.board.GetLayerID(layer))
-        return self.copper[key].buffer(1e-6).contains(Point(x, y))
+        with self.copper_lock:
+            shape = self.copper.get(key)
+        if shape is None:
+            shape = net_copper(self.board, net, self.board.GetLayerID(layer))
+            with self.copper_lock:
+                self.copper.setdefault(key, shape)
+        return shape.buffer(1e-6).contains(Point(x, y))
 
 
 class BoardStore:
@@ -72,6 +90,7 @@ class BoardStore:
         self._initial = project
         self.state = None
         self.lock = threading.RLock()
+        self.report_lock = threading.Lock()  # the report is built from JSON only: it never waits for a run
         self.toml_lock = threading.Lock()   # writes of the toml and the start of a run; never held while a run works
         self.run = None
 
@@ -84,8 +103,11 @@ class BoardStore:
     json_bytes = property(lambda s: s.state.json_bytes)
     gzip_bytes = property(lambda s: s.state.gzip_bytes)
 
+    def _running(self):
+        return self.run is not None and not self.run.finished
+
     def _check_idle(self, what="opening another project"):
-        if self.run and not self.run.finished:
+        if self._running():
             raise Busy(f"A run is in progress; wait for it to finish before {what}")
 
     def load(self):
@@ -140,6 +162,16 @@ class BoardStore:
             self.run.start()
             return self.run
 
+    def cancel_run(self, run_id):
+        """Ask the run `run_id` to stop. True when asked, False when it already finished, None when it is not the current run."""
+        run = self.run
+        if run is None or run.id != run_id:
+            return None
+        if run.finished:
+            return False
+        run.cancel.set()
+        return True
+
     def plan_json(self):
         """The check plan from cached state: never waits for a run and never touches pcbnew."""
         self.reload_if_changed(wait=False)
@@ -149,58 +181,83 @@ class BoardStore:
     def report_html(self):
         """The report of the last run: the file written by the run, or built now when it is missing or stale."""
         from . import report
-        with self.lock:
+        with self.report_lock:
             st = self.state
             folder = results_dir(st.project)
             path = folder / report.REPORT_NAME
             if report.stale(path, folder / "latest.json"):
-                results = json.loads(st.results)
+                results = json.loads(latest(st.project) or st.results)     # the file: a run that is ending may be ahead of st
                 path = report.write(st.project, results, json.loads(st.json_bytes),
                                     merged(st.project, st.facts, st.netlist, st.inferred))
             return path.read_text(encoding="utf-8")
 
     # ---- configuration ----
     def config_json(self):
-        self.reload_if_changed()
-        with self.lock:
-            return self._config(self.state)
+        """The merged configuration. Files that changed are read first, except during a run: then it comes from cached state."""
+        self.reload_if_changed(wait=not self._running())
+        return self._config(self.state)
 
     @staticmethod
     def _config(st):
-        """merged() plus the path Save writes to (not part of the report, which may be shared)."""
-        return dict(merged(st.project, st.facts, st.netlist, st.inferred), toml_path=str(toml_path(st.project)))
+        """merged() plus the path Save writes to and the revision of the toml it read (not part of the report, which may be
+        shared). The revision is taken first: a file that changes meanwhile then reads as changed, never as unchanged."""
+        revision = toml_revision(st.project)
+        return dict(merged(st.project, st.facts, st.netlist, st.inferred), toml_path=str(toml_path(st.project)),
+                    toml_revision=revision)
 
     def infer_json(self):
-        self.reload_if_changed()
-        with self.lock:
-            return inferred_json(self.state.inferred)
+        self.reload_if_changed(wait=not self._running())
+        return inferred_json(self.state.inferred)
 
     def put_config(self, raw):
-        """Validate and save declared values. Returns (merged or None, errors)."""
-        self.reload_if_changed()
-        with self.lock:
-            st = self.state
-            pads = {p["id"]: p["net"] for p in st.facts["pads"]}
-            ctx = Ctx(st.facts["nets"], st.facts["layers"], pads.get, st.point_in_net)
-            declared, errors = validate(raw, ctx)
-            if errors:
-                return None, errors
-            with self.toml_lock:
-                old = load_declared(st.project)                         # the form sends neither [run] nor [[accept]]
-                declared.checks, declared.accepted = old.checks, old.accepted
-                save_toml(toml_path(st.project), declared, st.project.name)
-            return self._config(st), []
+        """Validate and save declared values. Returns (merged or None, errors). `base_revision` (optional) is the
+        toml_revision the form was read at: raises Conflict when the file is different now, writing nothing."""
+        raw = dict(raw) if isinstance(raw, dict) else raw
+        base = raw.pop("base_revision", None) if isinstance(raw, dict) else None
+        if base is not None and not isinstance(base, str):
+            return None, [{"path": "base_revision", "message": "Must be a string"}]
+        self.reload_if_changed(wait=not self._running())
+        st = self.state
+        pads = {p["id"]: p["net"] for p in st.facts["pads"]}
+
+        def point_in_net(x, y, layer, net):
+            """Checks a free point; only copper that is not computed yet needs pcbnew, and so the lock a run holds."""
+            if st.has_copper(net, layer):
+                return st.point_in_net(x, y, layer, net)
+            if not self.lock.acquire(blocking=not self._running()):
+                raise Busy("A free point cannot be checked while a run is in progress; wait for it to finish or cancel it")
+            try:
+                return st.point_in_net(x, y, layer, net)
+            finally:
+                self.lock.release()
+        ctx = Ctx(st.facts["nets"], st.facts["layers"], pads.get, point_in_net)
+        declared, errors = validate(raw, ctx)
+        if errors:
+            return None, errors
+        with self.toml_lock:
+            if base is not None and toml_revision(st.project) != base:
+                raise Conflict(CONFLICT)
+            old = load_declared(st.project)                             # the form sends neither [run] nor [[accept]]
+            declared.checks, declared.accepted = old.checks, old.accepted
+            save_toml(toml_path(st.project), declared, st.project.name)
+        return self._config(st), []
 
     def put_selection(self, ids):
         """Save which checks to run (validated ids; None = all), keeping every other declared value. Returns the stored
         list, None when it selects everything. Needs no board, so it never waits; raises Busy during a run."""
+        return self.put_selection_revisions(ids)[0]
+
+    def put_selection_revisions(self, ids):
+        """put_selection returning (stored list, toml revision before, toml revision after). It merges into the file it has
+        just read, so an outside change is no conflict, but the form must know the file changed (see the web)."""
         with self.toml_lock:
             self._check_idle("changing the selection")
             project = self.state.project
             every = selection(None)
             checks = None if ids is None or set(every) <= set(ids) else selection(ids)
+            before = toml_revision(project)
             declared = load_declared(project)
             if checks != declared.checks:
                 declared.checks = checks
                 save_toml(toml_path(project), declared, project.name)
-            return checks
+            return checks, before, toml_revision(project)

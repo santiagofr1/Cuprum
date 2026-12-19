@@ -87,7 +87,7 @@ const hidden = new Set();                         // statuses filtered out
 const bySource = {};
 for (const r of inputs) bySource[r.source] = (bySource[r.source] || 0) + 1;
 document.getElementById("r-head").append(h("h1", {}, meta.project),
-  h("div", { class: "meta" }, `Run ${results.started.replace("T", " ")} · report ${meta.generated} · Cuprum ${meta.commit} · ${results.elapsed_s} s`),
+  h("div", { class: "meta" }, `Run ${results.started.replace("T", " ")} · report ${meta.generated} · Cuprum ${meta.version} (${meta.commit}) · ${results.elapsed_s} s`),
   h("div", { class: "counts-line" }, STATUSES.map((s) => !FILTERS.includes(s) ? badge(s, countText(counts[s] || 0, s)) :
     h("button", { type: "button", class: `badge st-${s}`, "data-filter": s, "aria-pressed": "true", title: STRINGS.filterTip,
       onclick: () => setFilter(s, hidden.has(s)) }, countText(counts[s] || 0, s)))),
@@ -212,7 +212,7 @@ function groupBlock(group, rows) {
   return h("details", { class: "group-block", open: true },
     h("summary", {}, h("span", { class: "gname" }, STRINGS.group[group]), FILTERS.filter(n).map((s) => badge(s, countText(n(s), s)))),
     h("div", { class: "gbody" }, h("p", { class: "group-sum" }, groupSummary(STRINGS.group[group], all)),
-      group === "Thermal" ? thermalTable(all, focusPart) : null),
+      group === "Thermal" ? [thermalTable(all, focusPart), balanceTable(all)] : null),
     rows.map(checkBlock));
 }
 

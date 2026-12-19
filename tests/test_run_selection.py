@@ -44,7 +44,8 @@ def serve(store, port):
 def call(base, path, method="GET", body=None):
     data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(base + path, data, method=method), timeout=60) as r:
+        req = urllib.request.Request(base + path, data, method=method, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -104,7 +105,7 @@ def test_selection_endpoint_and_run(tmp_path):
         held.wait(5)
         t0 = time.time()
         status, body = call(base, "/api/run-selection", "PUT", {"checks": ["assembly.fiducials"]})
-        assert status == 200 and json.loads(body) == {"checks": ["assembly.fiducials"]} and time.time() - t0 < 3
+        assert status == 200 and json.loads(body)["checks"] == ["assembly.fiducials"] and time.time() - t0 < 3
         store.run = types.SimpleNamespace(finished=False)                       # a run is active: refused at once
         status, body = call(base, "/api/run-selection", "PUT", {"checks": None})
         assert status == 409 and "run is in progress" in json.loads(body)["error"]
@@ -144,7 +145,6 @@ def fake(tmp_path, monkeypatch):
     store = opened(make_project(tmp_path / "p", "A"))
 
     def go(selected=None, **kw):
-        time.sleep(1.05)                                    # one result file per second
         res = run_all(store.project, store.state.run_input(), selected=selected, **kw)
         return res, {r["id"]: r for r in res["checks"]}
     return types.SimpleNamespace(store=store, problems=problems, calls=calls, go=go,
@@ -245,7 +245,6 @@ def test_cli_exit_code_only_counts_checks_that_ran(tmp_path, capsys, monkeypatch
         monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
     pro = make_project(tmp_path / "p", "A")
     assert cli(capsys, pro, "--run", "--skip", "assembly.bad")[0] == 0
-    time.sleep(1.05)
     assert cli(capsys, pro, "--run")[0] == 1
 
 
@@ -260,7 +259,6 @@ def comparable(row):
 
 def rows_of(project, inp, *selected):
     from cuprum.runner import _default
-    time.sleep(1.05)
     res = json.loads(json.dumps(run_all(project, inp, selected=list(selected)), default=_default))
     return {r["id"]: r for r in res["checks"]}
 

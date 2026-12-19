@@ -52,7 +52,8 @@ def server(home):
 
 
 def call(base, path, method="GET", body=None):
-    req = urllib.request.Request(base + path, json.dumps(body).encode() if body is not None else None, method=method)
+    req = urllib.request.Request(base + path, json.dumps(body).encode() if body is not None else None, method=method,
+                                 headers={"Content-Type": "application/json"} if body is not None else {})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             return r.status, json.loads(r.read())

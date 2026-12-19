@@ -1,0 +1,288 @@
+"""The small boards: one function per case, each returning a Project; EXPECTED holds the value each one must give.
+
+Every defect has a healthy twin `<name>_ok`. Copper is 70 um and declared in cuprum.toml unless a case says otherwise.
+"""
+RHO = 1.72e-8          # ohm m at 20 C, the constant of cuprum/solvers/dc.py (RHO_CU)
+CU_UM = 70.0
+STACKUP = {"copper_um": CU_UM, "board_mm": 1.6}
+HEADER = "PinHeader_1x02_P2.54mm_Vertical"
+
+
+def _toml(extra=""):
+    return '[environment]\ncopper_um = { "F.Cu" = 70, "B.Cu" = 70 }\n' + extra
+
+
+def _net(name, **kv):
+    items = "\n".join(f"{k} = {v if not isinstance(v, str) else chr(34) + v + chr(34)}" for k, v in kv.items())
+    return f'\n[nets."{name}"]\n{items}\n'
+
+
+def _case(name, net, injections, scenario=None):
+    inj = ", ".join(f'{{ pad = "{p}", amps = {a:g} }}' for p, a in injections)
+    return f'\n[[currents]]\nname = "{name}"\nnet = "{net}"\ninjections = [ {inj} ]\n'
+
+
+def _box(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _P(name, w, h, **kw):
+    from .project import Project
+    return Project(name, _box(0, 0, w, h), **kw)
+
+
+# ---------------------------------------------------------------------------------------------- clearance
+def clearance_dims(ok=False):
+    return dict(gap=0.25 if ok else 0.10, width=0.3, volts=60.0)
+
+
+def _clearance(name, ok):
+    d = clearance_dims(ok)
+    p = _P(name, 60, 30, clearance=0.09 if not ok else 0.15, toml=_toml(_net("/A", v_max=d["volts"])))
+    p.add("J1", "Conn_01x02", HEADER, "IN", 10, 10, nets={"1": "/A", "2": "GND"})
+    p.add("J2", "Conn_01x02", HEADER, "OUT", 50, 10, nets={"1": "/A", "2": "GND"})
+    half = (d["width"] + d["gap"]) / 2
+    ya, yb, ym = 10 + 1.27 - half, 10 + 1.27 + half, 11.27
+    # both tracks run side by side between 45 degree bends; the gap between their edges is `gap`
+    a, b = ym - half - 10, 12.54 - (ym + half)
+    p.track("/A", "F.Cu", [(10, 10), (13, 10), (13 + (ya - 10), ya), (47 - (ya - 10), ya), (47, 10), (50, 10)])
+    p.track("GND", "F.Cu", [(10, 12.54), (13, 12.54), (13 + (12.54 - yb), yb), (47 - (12.54 - yb), yb), (47, 12.54), (50, 12.54)])
+    return p
+
+
+def clearance():
+    return _clearance("clearance", False)
+
+
+def clearance_ok():
+    return _clearance("clearance_ok", True)
+
+
+def clearance_expected():
+    return dict(required_mm=0.13, gap_mm=clearance_dims()["gap"], ok_gap_mm=clearance_dims(True)["gap"])
+
+
+# ---------------------------------------------------------------------------------------------- no_volts
+def _no_volts(name, ok):
+    toml = _toml(_net("/PA", v_max=12) + _net("/PB", v_max=12)) if ok else _toml()
+    p = _P(name, 50, 40, toml=toml)
+    p.add("J1", "Conn_01x04", "TerminalBlock_1x04_P5.08mm", "IN", 10, 8, nets={"1": "/PA", "2": "/PB", "3": "GND", "4": "GND"})
+    p.add("R1", "R", "R_0805_2012Metric", "10k", 14.5, 22, nets={"1": "/PA", "2": "/PB"})
+    x1, x2 = 10, 15.08
+    p.track("/PA", "F.Cu", [(x1, 8), (x1, 14), (13.6, 17.6), (13.6, 22)], 1.0)
+    p.track("/PB", "F.Cu", [(x2, 8), (x2, 18.0), (15.4, 18.32), (15.4, 22)], 1.0)
+    p.autoroute = True
+    return p
+
+
+def no_volts():
+    return _no_volts("no_volts", False)
+
+
+def no_volts_ok():
+    return _no_volts("no_volts_ok", True)
+
+
+# ---------------------------------------------------------------------------------------------- hv_resistor
+def _hv(name, ok):
+    volts = 60.0 if ok else 3.3
+    p = _P(name, 60, 30, toml=_toml(_net("/TAP", v_max=volts)))
+    p.add("J1", "Conn_01x02", HEADER, "HV", 10, 8, nets={"1": "+60V", "2": "GND"})
+    p.add("R1", "R", "R_0805_2012Metric", "10k", 30, 8, nets={"1": "+60V", "2": "/TAP"})
+    p.add("J2", "Conn_01x02", HEADER, "TAP", 50, 8, nets={"1": "/TAP", "2": "GND"})
+    p.track("+60V", "F.Cu", [(10, 8), (29.0875, 8)])
+    p.track("/TAP", "F.Cu", [(30.9125, 8), (50, 8)])
+    p.track("GND", "F.Cu", [(10, 10.54), (50, 10.54)])
+    return p
+
+
+def hv_resistor():
+    return _hv("hv_resistor", False)
+
+
+def hv_resistor_ok():
+    return _hv("hv_resistor_ok", True)
+
+
+# ---------------------------------------------------------------------------------------------- kelvin
+def kelvin_dims(ok=False):
+    return dict(strip_w=5.0, tap_mm=1.0 if ok else 10.0, amps=10.0, shunt_ohm=0.02)
+
+
+def _kelvin(name, ok):
+    d = kelvin_dims(ok)
+    sw = d["strip_w"]
+    cy = 30.0
+    p = _P(name, 110, 60, toml=_toml(_case("HI", "/HI", [("J1.1", d["amps"]), ("R1.1", -d["amps"])]) +
+                                      _case("GND return", "GND", [("R1.2", d["amps"]), ("J2.1", -d["amps"])])))
+    p.add("J1", "Conn_01x01", "TestPad_Rect_1x5mm", "IN", 10.5, cy, nets={"1": "/HI"})
+    p.add("R1", "R", "R_2512_6332Metric", "0.02", 30, cy, nets={"1": "/HI", "2": "GND"})
+    p.add("J2", "Conn_01x01", "TestPad_Rect_1x5mm", "OUT", 100.5, cy, nets={"1": "GND"})
+    r1x1, r1x2 = 30 - 2.8, 30 + 2.8   # centres of the shunt pads
+    p.zone("/HI", "F.Cu", [(11, cy - sw / 2), (r1x1 + 0.5, cy - sw / 2), (r1x1 + 0.5, cy + sw / 2), (11, cy + sw / 2)], connect="solid",
+           name="HI")
+    p.zone("GND", "F.Cu", [(r1x2 - 0.5, cy - sw / 2), (100, cy - sw / 2), (100, cy + sw / 2), (r1x2 - 0.5, cy + sw / 2)], connect="solid",
+           name="GND strip")
+    # sense resistors sit above the strip with one pad on the copper: R2 on the shunt pad of the high side
+    r2 = p.add("R2", "R", "R_0805_2012Metric", "1k", 0, 0, rot=90, nets={"1": "/HI", "2": "/SENSE_IN"})
+    r3 = p.add("R3", "R", "R_0805_2012Metric", "1k", 0, 0, rot=90, nets={"1": "GND", "2": "/SENSE_REF"})
+    # the high side tap is a straight wire from above onto the shunt pad
+    r2.x, r2.y = r1x1 - r2.pad_xy("1")[0], cy - 10 - r2.pad_xy("1")[1]
+    p.track("/HI", "F.Cu", [(r1x1, cy - 10), (r1x1, cy)], 0.3)
+    if ok:      # the same for the low side
+        r3.x, r3.y = r1x2 - r3.pad_xy("1")[0], cy - 10 - r3.pad_xy("1")[1]
+        p.track("GND", "F.Cu", [(r1x2, cy - 10), (r1x2, cy)], 0.3)
+    else:       # tap_mm down the strip, from the edge of the shunt pad, with one pad of R3 on the copper
+        r3.x, r3.y = r1x2 + 0.7 + d["tap_mm"] - r3.pad_xy("1")[0], cy - sw / 2 + 0.6 - r3.pad_xy("1")[1]
+    p.add("U1", "OPA2188", "SOIC-8_3.9x4.9mm_P1.27mm", "OPA2188", 60, 48,
+          nets={"1": "nc", "2": "/SENSE_REF", "3": "/SENSE_IN", "4": "GND", "5": "nc", "6": "nc", "7": "nc", "8": "+5V"})
+    p.autoroute = True
+    return p
+
+
+def kelvin():
+    return _kelvin("kelvin", False)
+
+
+def kelvin_ok():
+    return _kelvin("kelvin_ok", True)
+
+
+def kelvin_expected():
+    """Error of the low side tap as a fraction of the shunt drop: rho * L / (w * t) * I over I * R."""
+    d = kelvin_dims()
+    err = RHO * d["tap_mm"] * 1e-3 / (d["strip_w"] * 1e-3 * CU_UM * 1e-6) * d["amps"]
+    return dict(fraction=err / (d["amps"] * d["shunt_ohm"]), error_mv=err * 1e3, tolerance=0.10, ok_limit=0.005)
+
+
+# ---------------------------------------------------------------------------------------------- flyback
+def _flyback(name, ok):
+    extra = _net("/SW", v_max=12, **({"moves_with": "+12V"} if ok else {}))
+    p = _P(name, 50, 40, toml=_toml(extra))
+    p.add("J1", "Conn_01x02", HEADER, "12V", 10, 8, nets={"1": "+12V", "2": "GND"})
+    p.add("J2", "Conn_01x02", HEADER, "SW", 40, 8, nets={"1": "/SW", "2": "GND"})
+    p.add("D1", "D_Schottky", "D_DO-41_SOD81_P10.16mm_Horizontal", "1N5819", 15, 20, nets={"1": "+12V", "2": "/SW"})
+    p.add("C1", "C", "C_0603_1608Metric", "100n", 30, 30, nets={"1": "+12V", "2": "/SW"})
+    p.autoroute = True
+    return p
+
+
+def flyback():
+    return _flyback("flyback", False)
+
+
+def flyback_ok():
+    return _flyback("flyback_ok", True)
+
+
+def flyback_expected():
+    return dict(volts=12.0, ok_volts=0.0)
+
+
+# ---------------------------------------------------------------------------------------------- multi_unit
+def _multi(name, ok):
+    p = _P(name, 50, 40, toml=_toml())
+    p.add("U1", "LM393", "SOIC-8_3.9x4.9mm_P1.27mm", "LM393", 30, 20, variant=0 if ok else 1,
+          nets={"1": "/OA", "2": "/IA", "3": "/RA", "4": "GND", "5": "/RA", "6": "/IB", "7": "/OB", "8": "+5V"})
+    p.add("J1", "Conn_01x04", "TerminalBlock_1x04_P5.08mm", "IN", 8, 6, nets={"1": "/IA", "2": "/RA", "3": "/IB", "4": "GND"})
+    p.add("J2", "Conn_01x04", "TerminalBlock_1x04_P5.08mm", "OUT", 8, 34, nets={"1": "/OA", "2": "/OB", "3": "+5V", "4": "GND"})
+    p.autoroute = True
+    return p
+
+
+def multi_unit():
+    return _multi("multi_unit", False)
+
+
+def multi_unit_ok():
+    return _multi("multi_unit_ok", True)
+
+
+# ---------------------------------------------------------------------------------------------- corners
+def _corners(name, ok):
+    p = _P(name, 50, 40, toml=_toml())
+    p.add("J1", "Conn_01x02", HEADER, "IN", 10, 10, nets={"1": "/N1", "2": "/N2"})
+    p.add("J2", "Conn_01x01", "TestPad_Rect_1.5x1.5mm", "O1", 30, 20, nets={"1": "/N1"})
+    if ok:
+        p.add("J3", "Conn_01x01", "TestPad_Rect_1.5x1.5mm", "O2", 26, 24.54, nets={"1": "/N2"})
+        p.track("/N1", "F.Cu", [(10, 10), (28, 10), (30, 12), (30, 20)])
+        p.track("/N2", "F.Cu", [(10, 12.54), (24, 12.54), (26, 14.54), (26, 24.54)])
+    else:
+        p.add("J3", "Conn_01x01", "TestPad_Rect_1.5x1.5mm", "O2", 14, 16.54, nets={"1": "/N2"})
+        p.track("/N1", "F.Cu", [(10, 10), (30, 10), (30, 20)])             # one 90 degree corner
+        p.track("/N2", "F.Cu", [(10, 12.54), (22, 12.54), (14, 16.54)])    # one acute angle: 26.6 degrees between the legs
+    return p
+
+
+def corners():
+    return _corners("corners", False)
+
+
+def corners_ok():
+    return _corners("corners_ok", True)
+
+
+# ---------------------------------------------------------------------------------------------- stackup
+def _stackup(name, ok):
+    p = _P(name, 40, 30, toml=None if ok else _toml(), stackup=STACKUP if ok else None)
+    p.add("J1", "Conn_01x02", HEADER, "IN", 10, 10, nets={"1": "/N", "2": "GND"})
+    p.add("R1", "R", "R_0805_2012Metric", "1k", 25, 10, nets={"1": "/N", "2": "GND"})
+    p.autoroute = True
+    return p
+
+
+def stackup():
+    return _stackup("stackup", False)
+
+
+def stackup_ok():
+    return _stackup("stackup_ok", True)
+
+
+# ---------------------------------------------------------------------------------------------- strip and plane
+def strip_dims():
+    return dict(length=100.0, width=10.0, pad=1.0, amps=10.0)
+
+
+def _bar(name, length, width, pad, amps, net, margin=5.0):
+    x0 = y0 = margin
+    p = _P(name, length + 2 * pad + 2 * margin, width + 2 * margin,
+           toml=_toml(_case(name, net, [("J1.1", amps), ("J2.1", -amps)])))
+    fp = f"TestPad_Rect_{pad:g}x{width:g}mm"
+    p.add("J1", "Conn_01x01", fp, "IN", x0 + pad / 2, y0 + width / 2, nets={"1": net})
+    p.add("J2", "Conn_01x01", fp, "OUT", x0 + pad + length + pad / 2, y0 + width / 2, nets={"1": net})
+    p.zone(net, "F.Cu", _box(x0 + pad, y0, x0 + pad + length, y0 + width), connect="solid", name=name)
+    return p
+
+
+def strip():
+    d = strip_dims()
+    return _bar("strip", d["length"], d["width"], d["pad"], d["amps"], "/STRIP")
+
+
+def plane_dims():
+    return dict(length=135.0, width=135.0, pad=0.5, amps=20.0)
+
+
+def plane():
+    d = plane_dims()
+    return _bar("plane", d["length"], d["width"], d["pad"], d["amps"], "/PLANE")
+
+
+def _drop(d):
+    r = RHO * d["length"] * 1e-3 / (d["width"] * 1e-3 * CU_UM * 1e-6)
+    return dict(drop_mv=r * d["amps"] * 1e3, loss_w=r * d["amps"] ** 2, ohms=r)
+
+
+def strip_expected():
+    return _drop(strip_dims())
+
+
+def plane_expected():
+    return _drop(plane_dims())
+
+
+CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
+                                 flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane)}
+EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
+            "plane": plane_expected}

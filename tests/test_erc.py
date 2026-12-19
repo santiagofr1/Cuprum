@@ -135,7 +135,6 @@ def test_two_runs_keep_the_same_messages(tmp_path):
     table.write_text(table.read_text().replace("${KIPRJMOD}/../Libreria/", "${KIPRJMOD}/nolib/"))     # missing, inside the project
     store = load(folder)
     first = run_all(store.project, store.state.run_input(), selected=["integrity.erc"])
-    time.sleep(1.1)                                                              # runs are named by the second
     second = run_all(store.project, store.state.run_input(), selected=["integrity.erc"])
     messages = [f["message"] for f in next(r for r in second["checks"] if r["id"] == "integrity.erc")["findings"]]
     assert any("'${KIPRJMOD}/nolib/CargaElectronica.kicad_sym'" in m for m in messages) and not any("/tmp/tmp" in m for m in messages)

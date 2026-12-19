@@ -177,7 +177,8 @@ def current_density(V, gs, step):
     return tuple(np.where(np.isfinite(V), -s * _gradient(V, axis, step), 0.0) for axis in (1, 0))
 
 
-def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperature=None, progress=None):
+def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperature=None, progress=None,
+          stop=None):
     """Solve one case. `temperature`: None, a scalar C, or {layer name: array} on the result grid (phase 4)."""
     say = progress or (lambda m: None)
     geoms = {n: net_copper(board, net, i) for i, n in zip(stack.ids, stack.names)}
@@ -294,7 +295,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     if len(unk):
         Lr = L[unk][:, unk].tocsc()
         rhs = cur[unk]
-        v[unk] = solve_spd(Lr, rhs, CG_THRESHOLD, rtol=1e-9)
+        v[unk] = solve_spd(Lr, rhs, CG_THRESHOLD, rtol=1e-9, stop=stop)
 
     V = {name: np.where(idx[name] >= 0, v[np.maximum(idx[name], 0)], np.nan) for name in stack.names}
     live = {name: np.isfinite(V[name]) for name in stack.names}

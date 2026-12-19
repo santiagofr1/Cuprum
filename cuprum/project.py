@@ -18,7 +18,8 @@ class Project:
 
 
 def find_project(arg) -> Project:
-    p = Path(arg).expanduser().resolve()
+    from .roots import ensure_inside
+    p = ensure_inside(arg)
     if not p.exists():
         raise ProjectError(f"Does not exist: {p}")
     if p.is_file():

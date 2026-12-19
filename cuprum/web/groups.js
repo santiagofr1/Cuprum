@@ -14,6 +14,17 @@ const STRINGS = {
   worst: (s) => `worst in scenario '${s}'`,
   partial: (list) => `not computed in ${list}`,
 };
+const BALANCE = {
+  title: "Energy balance",
+  scenario: (s) => `Scenario '${s}'`,
+  in: "In", out: "Out", error: "Error", notIncluded: "Not included in the board",
+  parts: "Parts", copper: "Copper", total: "Total",
+  topConvection: "Top, convection", topRadiation: "Top, radiation",
+  bottomConvection: "Bottom, convection", bottomRadiation: "Bottom, radiation",
+  vias: "Via barrels", outside: "Copper loss outside the outline", notApplied: "Parts without a pad in the outline",
+  sinks: "Parts on a heatsink", unplaced: "Not placed by the solver", none: "none",
+  unit: "W",
+};
 const WARN_MARGIN_K = 10;                          // the same margin the junction check warns under
 const MAP_KIND = { Thermal: "temperature:", Current: "density:", Voltage: "potential:", Switching: "hotloop:" };
 
@@ -91,6 +102,36 @@ export function thermalTable(rows, onPick) {
   });
   return el("div", { id: "thermal-parts" }, el("h3", {}, STRINGS.parts),
     el("table", {}, el("thead", {}, el("tr", {}, STRINGS.cols.map((c) => el("th", {}, c)))), el("tbody", {}, body)));
+}
+
+// watts to 3 significant digits (the same as the findings)
+const watts = (v) => (v === 0 ? "0" : String(+v.toPrecision(3)));
+
+// the energy balance of every thermal scenario (null when the map did not run); one block per scenario
+export function balanceTable(rows) {
+  const map = rows.find((r) => r.id === "thermal.map");
+  const scenarios = Object.entries((map && map.data && map.data.scenarios) || {}).filter(([, d]) => d.balance);
+  if (!scenarios.length) return null;
+  const head = (text) => el("tr", { class: "sec" }, el("th", { colspan: 2 }, text));
+  const line = (label, value, cls = "") => el("tr", { class: cls }, el("td", {}, label), el("td", { class: "n" }, value));
+  const blocks = scenarios.map(([name, d]) => {
+    const b = d.balance, o = b.out, n = b.not_included;
+    const refs = Object.entries(n.parts_not_applied);
+    const body = [
+      head(BALANCE.in), line(BALANCE.parts, watts(b.in.parts)), line(BALANCE.copper, watts(b.in.copper)), line(BALANCE.total, watts(b.in_total), "total"),
+      head(BALANCE.out), line(BALANCE.topConvection, watts(o.top_convection)), line(BALANCE.topRadiation, watts(o.top_radiation)),
+      line(BALANCE.bottomConvection, watts(o.bottom_convection)), line(BALANCE.bottomRadiation, watts(o.bottom_radiation)),
+      line(BALANCE.total, watts(b.out_total), "total"),
+      line(BALANCE.error, `${+(b.error * 100).toPrecision(3)} %`, b.error > 0.01 ? "bad" : ""),
+      head(BALANCE.notIncluded), line(BALANCE.vias, watts(n.via_barrels)), line(BALANCE.outside, watts(n.outside_outline)),
+      line(BALANCE.notApplied, refs.length ? refs.map(([r, w]) => `${r} ${watts(w)}`).join(", ") : BALANCE.none),
+      line(BALANCE.sinks, n.heatsinks.length ? n.heatsinks.join(", ") : BALANCE.none)];
+    if (Math.abs(b.unplaced) > 1e-6) body.splice(4, 0, line(BALANCE.unplaced, watts(b.unplaced), "bad"));
+    return el("div", { class: "balance-block", "data-scenario": name },
+      scenarios.length > 1 ? el("h4", {}, BALANCE.scenario(name)) : null,
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", { class: "n" }, BALANCE.unit))), el("tbody", {}, body)));
+  });
+  return el("div", { id: "energy-balance" }, el("h3", {}, BALANCE.title), blocks);
 }
 
 // the map a group opens with: the first of its kind, on F.Cu when that scenario or case has it

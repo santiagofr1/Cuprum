@@ -35,7 +35,8 @@ def app(tmp_path_factory):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     for name in ("Control", "Potencia"):  # seed the recent list, then forget the loaded project
-        req = urllib.request.Request(base + "/api/open", json.dumps({"path": str(home / name)}).encode(), method="POST")
+        req = urllib.request.Request(base + "/api/open", json.dumps({"path": str(home / name)}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
         urllib.request.urlopen(req).read()
     store.state = None
     yield base, home / "Potencia", home

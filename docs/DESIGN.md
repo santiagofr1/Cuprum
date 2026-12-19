@@ -36,7 +36,9 @@ draws the results on the board.
 cuprum.sh                 launcher: creates .venv (python3 -m venv --system-site-packages, so
                           pcbnew from KiCad is importable), installs requirements.txt once,
                           runs python -m cuprum "$@"
+                          `--docker` (anywhere in the arguments) runs the same in the image instead, see "Docker"
 requirements.txt          numpy scipy shapely pillow
+Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
   __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
                           --no-browser, --run (needs a project) with --only / --skip
@@ -91,6 +93,27 @@ docs/DESIGN.md            this file
 
 ## API (server.py)
 
+Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else, or none: 403), an `Origin` header must be
+`http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
+`Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
+
+Forms during a run: `GET /api/config`, `GET /api/infer`, `GET /api/report` and `PUT /api/config` never take the board lock a run holds. They
+use the cached state (board facts, inference, results JSON) and the toml lock. Only a free point (`x, y, layer`) of a current case needs
+pcbnew, unless the copper of its net and layer is already cached; during a run that save answers 409 ("A free point cannot be checked
+while a run is in progress; wait for it to finish or cancel it") and works afterwards.
+
+Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
+process, skipping a name whose file exists). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
+and the SSE events. Older names without milliseconds still sort before newer ones and show the same date in History.
+
+Cancelling: `Context.run_process` replaces `subprocess.run` in the checks (own session, polled every 0.1 s, the process group is killed on
+cancel or timeout); `Context.progress`/`stop` raise `Cancelled`, and the conjugate gradient and thermal loops call `stop` too, so a run
+ends within about a second.
+
+Every file Cuprum writes (`cuprum.toml`, `latest.json` and `<id>.json`, `report.html`, `recent.json`) goes through `files.write_atomic`: the
+data is written to a temp file in the same folder, fsynced and renamed over the old one, so a crash leaves either the old or the new file.
+A symlink stays a link, the mode of an existing file is kept.
+
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/` and `/static/*` | `web/` files |
@@ -102,12 +125,13 @@ docs/DESIGN.md            this file
 | POST | `/api/open` | body `{path}` (folder, .kicad_pro or .kicad_pcb): loads it like the CLI (same English errors, 400), adds it to recent, returns `{project, board}`; 409 while a run is active |
 | GET | `/api/board` | board JSON (below), cached; recomputed when the .kicad_pcb mtime changes |
 | POST | `/api/reload` | reload project files, returns the new board JSON |
-| GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
-| PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}` |
+| GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
+| PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}`. Optional `base_revision` (the `toml_revision` the form was read at): if the file differs when saving, 409 `{error, conflict: true}` and the file is untouched; the form shows the message with a Reload button and keeps its draft until pressed |
 | GET | `/api/infer` | inference results only |
-| PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks}` as stored (null when everything is selected); 400 for unknown ids or a non-list, 409 while a run is active; never waits for the board lock |
+| PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active; never waits for the board lock |
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; 400 when nothing is selected; 409 while one is active |
-| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`); the run holds the board lock |
+| POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
+| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
@@ -116,6 +140,27 @@ Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, n
 request handlers directly (handlers read cached data). Without a loaded project every project
 endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
 (`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
+
+## Docker
+
+`Dockerfile` has two targets on `kicad/kicad:10.0` (Debian, KiCad 10, Python 3.13 with pcbnew, ngspice): `runtime` (uv venv on the system
+python with `--system-site-packages`, requirements in their own layer, code in `/opt/cuprum`, user 1000, entrypoint `python -m cuprum`) and
+`test` (adds `requirements-dev.txt`, Chromium for Playwright and `tests/`; entrypoint pytest). Environment variables:
+
+- `CUPRUM_BIND`: address the server binds (default `127.0.0.1`; the image sets `0.0.0.0`). When set, a busy port is an error (no next
+  port is tried), because the container listens on the port number that is published. The Host and Origin rules do not change: the browser
+  still says `127.0.0.1:<port>`.
+- `CUPRUM_ROOTS`: folders (os.pathsep separated) the container shares. `roots.py`: browse, search, `/api/open` and the project of the
+  command line must resolve (symlinks, `..`) inside one of them, else 403 "Outside the folders shared with the container"; browse without
+  a folder starts at the first root and offers no parent above a root. Unset: no limit.
+- `CUPRUM_COMMIT`: the commit shown in the report (the image label `cuprum.commit` too).
+
+`cuprum.sh --docker [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
+tree), mounts at the same absolute path as on the host `$CUPRUM_PROJECTS` (when the project is inside it or none is given) or else the
+parent of the project folder (the folder itself when that parent is `$HOME` or `/`; `$HOME` and `/` are never mounted), keeps recent projects
+in `~/.config/cuprum-docker`, and runs with `--user $(id -u):$(id -g) --cap-drop ALL --no-new-privileges --memory ${CUPRUM_MEMORY:-6g}`,
+publishing `127.0.0.1:<port>` only (none with `--run`). `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
+for the `test` service any value will do). MCP over stdio from the container is future work (#21).
 
 ## Project picker (web/picker.js)
 
@@ -355,7 +400,7 @@ live in a `STRINGS` object per file.
    colour bar, opacity slider), loaded on entering: Thermal the temperature map, Current the current density, Voltage the
    potential, Switching the hot loop, any other group its first map, each on F.Cu when that scenario or case has it.
    The map goes away with the view (another group, Overview or another tab) and a choice in the selector lasts until
-   another view is entered. Thermal then lists the parts of the junction check (`#thermal-parts`): temperature, limit,
+   another view is entered. Thermal then lists the energy balance (`#energy-balance`, see "Results") after the parts of the junction check (`#thermal-parts`): temperature, limit,
    margin and kind ("junction", "board only" without θjb, "heatsink junction"), one row per part with its worst scenario,
    by margin, with a ring (error below 0 K, warning below 10 K or with a scenario not computed) and the parts not computed
    at the end (the tooltip says what is missing); a click outlines and frames the footprint. Last, the findings of the
@@ -463,8 +508,15 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
   from the thermal one), the loss change is reported, and the network is solved again. Direct solve
   (`spsolve`), Jacobi-preconditioned CG above 400 k nodes. Output per scenario: temperature per cell and layer, board
-  temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance (convected +
-  radiated heat vs heat in; above 1 % a warning is added). Potencia (2 layers, 61 k nodes) takes about 13 s cold
+  temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance of the final
+  pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (`loss2_w - lost_w`, or `loss1_w` without a
+  second pass), `solver_in` = the heat the solver really put on the nodes and `unplaced` = `in_total - solver_in` (about 0: a part or copper
+  cell that fell outside shows up here); `out` = top and bottom face heat (`Solution.q_top_w`, `q_bottom_w`) each split into convection and
+  radiation by the ratio of their coefficients, `out_total` = `q_out`; `error` = |out - in| / in. `not_included`: via barrel loss of the final
+  pass (not put in the board yet, #35), copper loss outside the outline, parts without a pad inside the outline, and heatsinked parts left out.
+  Thermal map finding per scenario "Energy balance: 2.41 W in (parts 2.05, copper 0.36), 2.41 W out (top 1.31, bottom 1.1), error 0.02 %":
+  warning above 1 % error, info otherwise; another warning when via barrels + outside outline + parts not applied exceed 5 % of the heat in,
+  naming the largest. Potencia (2 layers, 61 k nodes) takes about 13 s cold
   (including the DC solves) and 8 s when the DC results are cached. Test-only knobs of `run_scenario`:
   `copper_loss`, `radiation`, `h_fixed`, `vertical_scale` (1e9 lumps the layers like the old 2D tool).
   The temperature map overlay is shared by all layers of a scenario (ambient to hottest point, dark blue → red →
@@ -473,7 +525,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 
 ## Results
 
-`cuprum-results/<timestamp>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and `report.html`.
+`cuprum-results/<id>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and `report.html`.
 Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`
 (`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
 and have no colour bar; the viewer mounts the string with `setOverlay`.
@@ -497,7 +549,8 @@ Everything below the header is collapsible (`<details>`):
 - Header: project, run time, Cuprum git short hash, counts by status and inputs by provenance. The fail, warn, pass and info
   counts are filter toggles (all on at first; a group with nothing left is hidden). A toolbar has "Expand all" and "Collapse all".
 - "Checks that ran": one block per group (open; its line counts the checks by status; under it the summary of the whole
-  group, as in the Run tab, and under Thermal the table of part temperatures, where a click shows the part on the board;
+  group, as in the Run tab, and under Thermal the table of part temperatures, where a click shows the part on the board, and `#energy-balance` (`balanceTable` in `groups.js`): per scenario the rows In (parts,
+  copper, total), Out (top and bottom, convection and radiation, total), Error and what is not included;
   opening or closing a group loads no map), one block per check (closed; status
   ring, title, status, number of findings and summary). Opened: the map selector with its colour bar, simulation output, the
   "Fixed since last run" block and the findings (errors first; past 20, a "Show all" button; click: shown on the board as in

@@ -1,6 +1,10 @@
 """Everything a check needs: board, facts, netlist, merged configuration with provenance, shared solver cache."""
+import os
 import shutil
+import signal
+import subprocess
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List
 
@@ -83,11 +87,45 @@ class Context:
         self.skipped = []          # [(case name, reason)] of cases that cannot be solved
 
     # ---- run control ----
-    def progress(self, msg):
+    def stop(self):
+        """Raises Cancelled when the run was cancelled; solvers call it between steps."""
         if self.cancel.is_set():
             raise Cancelled()
+
+    def progress(self, msg):
+        self.stop()
         if self.progress_cb:
             self.progress_cb(msg)
+
+    def run_process(self, cmd, timeout, **kw):
+        """subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw) that gives up when the run is cancelled:
+        the child runs in its own session, is polled every 0.1 s, and its whole process group is killed on Cancelled (raised)
+        or on subprocess.TimeoutExpired (raised). Honours `check`."""
+        check = kw.pop("check", False)
+        kw.setdefault("text", True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **kw)
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                self.stop()
+                try:
+                    out, err = proc.communicate(timeout=0.1)       # reads both pipes: a chatty child cannot block on a full one
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        raise
+        except BaseException as e:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            proc.communicate()
+            if isinstance(e, subprocess.TimeoutExpired):
+                raise subprocess.TimeoutExpired(cmd, timeout) from None
+            raise
+        if check and proc.returncode:
+            raise subprocess.CalledProcessError(proc.returncode, cmd, out, err)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
     # ---- data availability ----
     def has(self, need):
@@ -219,12 +257,13 @@ class Context:
         """DCResult of a case (cached). Raises ValueError with an English message when it cannot be solved.
         With `temperature` ({layer: array on the result grid}) the copper resistance follows it and nothing is cached."""
         if temperature is not None:
-            return dc.solve(self.board, case.net, case.injections, self.stack, temperature=temperature, progress=self.progress)
+            return dc.solve(self.board, case.net, case.injections, self.stack, temperature=temperature, progress=self.progress,
+                            stop=self.stop)
         key = ("dc", case.index)
         if key not in self.cache:
             self.progress(f"Solving '{case.name}' ({case.net})")
             try:
-                self.cache[key] = dc.solve(self.board, case.net, case.injections, self.stack, progress=self.progress)
+                self.cache[key] = dc.solve(self.board, case.net, case.injections, self.stack, progress=self.progress, stop=self.stop)
             except ValueError as e:
                 self.cache[key] = e
         if isinstance(self.cache[key], Exception):

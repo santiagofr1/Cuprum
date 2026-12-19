@@ -182,6 +182,6 @@ def _sims(ctx):
 
 register(
     Check("circuit.spice", "Circuit", "SPICE operating point", ["schematic", "kicad_files", "kicad_cli"], _op, cost="slow",
-          inputs=("project.files", "tool.kicad_cli", "tool.ngspice", "board", "netlist", "inferred", "settings.nets", "settings.environment")),
+          inputs=("project.files", "tool.kicad_cli", "tool.ngspice", "board", "netlist", "inferred", "settings.nets", "settings.environment"), corners=True),
     Check("circuit.sims", "Circuit", "User simulations", [], _sims, cost="slow"),
 )

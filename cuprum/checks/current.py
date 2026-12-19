@@ -297,9 +297,9 @@ register_artifact(Artifact("sections", case_indices, lambda ctx, i: ctx.artifact
                            needs=lambda ctx, i: [("dc", i)]))
 CASES = ("board", "settings.stackup", "settings.environment", "settings.currents", "dc")
 register(
-    Check("current.density", "Current", "Current density", ["currents"], _density, inputs=(*CASES, "sections"), cost="slow"),
+    Check("current.density", "Current", "Current density", ["currents"], _density, inputs=(*CASES, "sections"), cost="slow", corners=True),
     Check("current.capacity", "Current", "Capacity without data", [], _capacity, cost="slow",
-          inputs=("board", "settings.nets", "settings.stackup", "settings.environment", "settings.currents")),
-    Check("current.vias", "Current", "Vias", ["currents"], _vias, inputs=CASES),
-    Check("current.fusing", "Current", "Fusing (Onderdonk)", ["currents"], _fusing, inputs=(*CASES, "sections"), cost="slow"),
+          inputs=("board", "settings.nets", "settings.stackup", "settings.environment", "settings.currents"), corners=True),
+    Check("current.vias", "Current", "Vias", ["currents"], _vias, inputs=CASES, corners=True),
+    Check("current.fusing", "Current", "Fusing (Onderdonk)", ["currents"], _fusing, inputs=(*CASES, "sections"), cost="slow", corners=True),
 )

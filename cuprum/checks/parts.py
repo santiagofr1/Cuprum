@@ -157,6 +157,6 @@ def _net_source(ctx, net):
 
 register(
     Check("parts.resistors", "Parts", "Resistor power", ["heat"], _resistors,
-          inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal")),
+          inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal"), corners=True),
     Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors, inputs=("board", "inferred", "settings.nets")),
 )

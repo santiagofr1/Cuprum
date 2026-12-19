@@ -11,6 +11,12 @@ const STRINGS = {
   rise: "Allowed copper temperature rise (°C)",
   fab: "Fab rules",
   fabs: { generic: "Generic", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
+  corners: "Worst case",
+  cornersNote: "The checks that depend on these values run twice, with the normal values and with these. The result is the worse one.",
+  thinner: "Copper thinner by (%)",
+  hottest: "Highest ambient (°C)",
+  factor: "Currents multiplied by",
+  rho: "Copper resistivity multiplied by",
   stackup: "Copper per layer",
   layer: "Layer",
   copper: "Copper (µm)",
@@ -31,6 +37,8 @@ export function renderEnv(form, body) {
   air.querySelector("select").addEventListener("change", (e) => {
     speed.querySelector("input").disabled = e.target.value !== "forced";
   });
+  const corner = (key, extra = {}) =>
+    field(form, { type: "number", path: ["corners", key], state: form.config.corners[key], errorPath: `corners.${key}`, ...extra });
   const model = h("div", { class: "muted small", id: "convection-model" });
   const setModel = () => {
     const f = air.querySelector("select").value === "forced" && Number(speed.querySelector("input").value) > 0;
@@ -46,6 +54,11 @@ export function renderEnv(form, body) {
     row(STRINGS.rise, f("copper_rise_c", "number", { min: 0 })),
     row(STRINGS.fab, f("fab", "select", { options: Object.entries(STRINGS.fabs) })),
     model, last,
+    h("h3", {}, STRINGS.corners), h("p", { class: "muted small" }, STRINGS.cornersNote),
+    row(STRINGS.thinner, corner("copper_tolerance_pct", { min: 0, max: 50 })),
+    row(STRINGS.hottest, corner("ambient_max_c")),
+    row(STRINGS.factor, corner("current_factor", { min: 1, max: 10 })),
+    row(STRINGS.rho, corner("resistivity_factor", { min: 1, max: 2 })),
     h("h3", {}, STRINGS.stackup),
     h("table", { class: "grid" },
       h("thead", {}, h("tr", {}, h("th", {}, STRINGS.layer), h("th", {}, STRINGS.copper))),

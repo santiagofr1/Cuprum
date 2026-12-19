@@ -13,7 +13,7 @@ INPUTS = {
     "netlist": lambda ctx: keys.fingerprint(ctx.raw.netlist),
     "inferred": lambda ctx: keys.fingerprint({k: v for k, v in vars(ctx.raw.inferred).items() if k != "netlist"}),
     "settings.environment": lambda ctx: keys.fingerprint(ctx.raw.merged["environment"]),
-    "settings.stackup": lambda ctx: keys.fingerprint(ctx.raw.merged["stackup"]),
+    "settings.stackup": lambda ctx: keys.fingerprint(ctx.raw.merged["stackup"], ctx.rho_factor),
     "settings.nets": lambda ctx: keys.fingerprint(ctx.raw.merged["nets"]),
     "settings.currents": lambda ctx: keys.fingerprint(ctx.raw.merged["currents"]),
     "settings.parts": lambda ctx: keys.fingerprint(ctx.raw.declared.parts, ctx.raw.declared.heatsinks),

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from . import corners
 from .files import write_atomic
 from .infer import KIND_ORDER, infer, name_voltage
 from .infer_currents import propose_pads
@@ -83,13 +84,14 @@ class Declared:
     checks: Optional[List[str]] = None   # [run] checks: ids of the checks to run (None = all); not part of the form
     heatsinks: Dict[str, HeatsinkSettings] = field(default_factory=dict)
     accepted: List[dict] = field(default_factory=list)   # [[accept]]: {rule, ref?, net?, reason} or {id, reason}; not part of the form
+    corners: dict = field(default_factory=dict) # the worst case, fields of corners.FIELDS
     run: dict = field(default_factory=dict)     # the rest of [run], numbers of RUN_FIELDS; not part of the form
 
     def to_dict(self):
         def clean(o):
             return {k: v for k, v in vars(o).items() if v is not None and v != {}}
         sinks = {n: clean(s) for n, s in self.heatsinks.items() if clean(s)}
-        return {**({"heatsinks": sinks} if sinks else {}), "environment": clean(self.environment),
+        return {**({"heatsinks": sinks} if sinks else {}), **({"corners": dict(self.corners)} if self.corners else {}), "environment": clean(self.environment),
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
                 "currents": [{k: v for k, v in vars(c).items() if k != "scenario" or v != "main"} for c in self.currents],
                 "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
@@ -157,7 +159,7 @@ def declared_from_dict(d: dict) -> Declared:
     sinks = {n: HeatsinkSettings(s.get("theta_sa")) for n, s in d.get("heatsinks", {}).items()}
     accepted = [dict(a) for a in d.get("accept", []) if isinstance(a, dict)]
     return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None, sinks, accepted,
-                    _run_numbers(run) if isinstance(run, dict) else {})
+                    corners.valid(d["corners"]) if isinstance(d.get("corners"), dict) else {}, _run_numbers(run) if isinstance(run, dict) else {})
 
 
 def load_toml(path) -> Declared:
@@ -202,6 +204,8 @@ def toml_text(declared: Declared, project_name="") -> str:
         out.append("[environment]")
         out += [f"{k} = {_v(d['environment'][k])}" for k in ENV_ALL if k in d["environment"]]
         out.append("")
+    if declared.corners:
+        out += ["[corners]"] + [f"{k} = {_v(v)}" for k, v in declared.corners.items()] + [""]
     for name in sorted(d["nets"]):
         out.append(f"[nets.{_s(name)}]")
         out += [f"{k} = {_v(d['nets'][name][k])}" for k in NET_FIELDS if k in d["nets"][name]]
@@ -345,7 +349,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     over = declared.environment.copper_um or {}
     stackup = [{"layer": k, "copper_um": ({"value": over[k], "source": "declared", "why": "declared in cuprum.toml"}
                                           if k in over else v.to_dict())} for k, v in inf.stackup.items()]
-    return {"environment": env, "stackup": stackup,
+    return {"environment": env, "stackup": stackup, "corners": corners.merged_corners(declared, env["ambient_c"]["value"]),
             "nets": nets, "currents": currents, "parts": parts, "heatsinks": _heatsinks(declared, inf),
             "pad_proposals": propose_pads(board, netlist, inf, {n["name"]: n["kind"]["value"] for n in nets}),
             "scenarios": list(dict.fromkeys(c.scenario for c in declared.currents)) or ["main"],

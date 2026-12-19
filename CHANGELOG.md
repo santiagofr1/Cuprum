@@ -4,6 +4,7 @@
 
 ### Added
 
+- Worst case: declare the copper tolerance, the highest ambient and the highest currents, and the checks run with them too. The summary says both results.
 - Any finding can be accepted by its id, with a reason, in `[[accept]]`.
 - The values of every map are saved as `.npz`, to open with numpy.
 - A run only works out what changed since an earlier one: without changes it takes under a second.

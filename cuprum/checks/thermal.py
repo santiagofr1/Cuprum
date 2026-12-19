@@ -324,7 +324,7 @@ def _vias(ctx):
 
 SOLVED = ("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "settings.stackup", "thermal")
 register(
-    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED, "slow"),
-    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED),
-    Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED),
+    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED, "slow", corners=True),
+    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED, corners=True),
+    Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED, corners=True),
 )

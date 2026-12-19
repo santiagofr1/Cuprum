@@ -63,6 +63,7 @@ function inputRows() {
   const rows = [];
   const add = (group, name, v) => rows.push({ group, name, value: v.value, source: v.source, why: v.why || "" });
   for (const [k, v] of Object.entries(config.environment)) add("Environment", k, v);
+  for (const [k, v] of Object.entries(config.corners || {})) add("Worst case", k, v);
   for (const s of config.stackup) add("Stackup", `${s.layer} copper (µm)`, s.copper_um);
   for (const n of config.nets) { add("Nets", `${n.name} kind`, n.kind); add("Nets", `${n.name} v_max (V)`, n.v_max); }
   for (const r of config.regulators) add("Regulators", `${r.ref} (${r.type}) output (V)`, r.vout);

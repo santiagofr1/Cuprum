@@ -1,0 +1,44 @@
+# Test boards of Cuprum
+
+Every board here is written by `python tests/boards/generate.py` (pure Python, no pcbnew; the output is deterministic, so two runs
+give the same bytes and `tests/test_boards.py` checks that the committed files are the generated ones). Do not edit the files by
+hand: change `boardgen/` and generate again. Libraries live in `Libs/` (`Test.kicad_sym`, `Test.pretty`) and every project reaches them
+through `${KIPRJMOD}/../Libs/...` under the nickname `Test`.
+
+Each small board shows one defect and has a healthy twin `<name>_ok`; the number it must give is computed next to it in
+`boardgen/cases.py` (`EXPECTED`) from its dimensions.
+
+| board | defect | what Cuprum must say |
+| --- | --- | --- |
+| `clearance` | tracks of a 60 V net and of GND 0.10 mm apart under mask | `voltage.clearance` fails: IPC-2221B B4 asks 0.13 mm; the twin (0.25 mm) passes |
+| `no_volts` | exposed pads of two power nets with no voltage declared | `voltage.clearance` is not a pass and names both nets; the twin declares 12 V and passes |
+| `hv_resistor` | a 3.3 V net fed from the 60 V rail through 10k | warning "/TAP is declared at 3.3 V but can reach 60 V"; the twin declares 60 V |
+| `kelvin` | 20 mohm shunt, 10 A; the low side sense tap sits 10 mm down a 5 mm wide return strip | error of rho L / (w t) I over I R (about 2.5 %); the twin taps at the shunt pads (below 0.5 %) |
+| `flyback` | diode and capacitor between +12V and a switched net | 12 V across both; the twin declares the net `moves_with` +12V: 0 V |
+| `multi_unit` | the three unit symbol embedded in the schematic differs from the library | one ERC finding "reported 3 times"; the twin has none |
+| `corners` | one 90 degree corner and one acute angle | `integrity.angles` counts one of each; the twin has 45 degree bends |
+| `stackup` | no stackup block in the board file | `integrity.stackup` warns for both copper layers; the twin has a 70 um / 1.6 mm stackup |
+| `strip` | none: a 100 x 10 mm strip between full width pads, 10 A | drop rho L / (w t) I within 3 % |
+| `plane` | none: a 135 x 135 mm plane (one square) with 20 A, big enough for the conjugate gradient solver | drop rho / t I within 3 % |
+
+## Load
+
+An electronic load of 14.5 A / 60 V: two MOSFETs in linear mode (Q1, Q2), a 20 mohm shunt each (R5, R41), an op-amp control loop,
+over-current and over-temperature comparators, a 16 bit ADC (U3), a fan driver and a 12 V -> 5 V -> 3.3 V supply (U16, U5). The
+circuits are the usual datasheet ones (MP2307 buck with its 0.925 V reference divider, TL431 reference, AMS1117 linear regulator,
+LM393 open collector comparators, INA180 current sense amplifier, ADS1115 on I2C with 4k7 pull-ups); the values are plausible,
+not a design to build. The copper is made by hand where it matters (the 60 V band on both layers, the shunt pours, the switch
+node) and by the grid router of `boardgen/router.py` elsewhere. There is no stackup block, no `cuprum.toml` (the tests write their
+own) and the outline is 120 x 90 mm.
+
+Deliberate defects (everything else is clean: kicad-cli reports no DRC violation, no unconnected item and no schematic parity issue,
+and the only ERC findings are the first two below):
+
+- `U7` and `D6`: the copy of the symbol embedded in the schematic differs from the library (`lib_symbol_mismatch`; three times for the
+  three units of U7).
+- net `GND` also carries a local label `SN1` (`multiple_net_names`: "Both GND and SN1 are attached to the same items").
+- `C13` sits more than 3 mm of copper away from `U3.8`; there is no stackup; there are no fiducials; `+5VA` has no test point.
+
+Other roles the boards give to the checks: `U16` is a switching regulator (in `+12V`, out `+5V`), `U5` a linear one; `Net-(U16-SW)` is
+the switching node; `/SENSE_P` can reach 60 V through `R17`; `U7` and `U4` are the parts whose outputs are open collector or a shunt
+reference; the `Cable` sheet holds `J10`.

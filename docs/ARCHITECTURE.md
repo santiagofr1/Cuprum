@@ -382,7 +382,6 @@ docs/
 | Solver properties | conservation of current, symmetry, energy balance, refinement convergence (hypothesis) | `tests/solvers/` |
 | Golden boards | each test board with values computable by hand; a healthy twin for every defect | `tests/boards/` |
 | Reader parity | own reader against pcbnew while both exist | `tests/ingest/` |
-| Real boards | optional comparisons on external boards (`CUPRUM_BOARDS`), never required | `tests/external/` |
 | Validation | the same test boards through padne, KiPI, kicad-irdrop, Elmer FEM and closed-form cases; an accuracy table per check; tolerances fail CI (own Docker image `cuprum-validation`) | `tests/validation/` |
 | Interface | Playwright on the built frontend; Vitest for components | `tests/ui/`, `frontend/` |
 | Performance | time and memory budgets per board for quick and full runs | `tests/perf/` |

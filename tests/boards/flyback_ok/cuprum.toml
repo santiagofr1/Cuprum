@@ -1,0 +1,6 @@
+[environment]
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }
+
+[nets."/SW"]
+v_max = 12
+moves_with = "+12V"

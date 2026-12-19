@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Copper drawn as a graphic counts as copper: it carries current, spreads heat and keeps its distance.
 - Large boards are solved instead of ending in "the solver did not converge".
 - Runs are faster: the electrical solve of a large net takes about a fifth of the time.
 - A board file KiCad cannot read gives an error instead of closing the program.

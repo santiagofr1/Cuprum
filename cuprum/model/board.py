@@ -88,6 +88,14 @@ class Zone:
 
 
 @dataclass(frozen=True)
+class Drawing:
+    """Copper drawn as a shape or a text instead of routed."""
+    net: str                            # empty: loose copper
+    layer: str
+    area: BaseGeometry
+
+
+@dataclass(frozen=True)
 class Pad:
     ref: str
     number: str
@@ -141,6 +149,7 @@ class BoardModel:
     zones: Tuple[Zone, ...] = ()
     footprints: Tuple[Footprint, ...] = ()
     mask_drawings: Dict[str, BaseGeometry] = field(default_factory=dict)    # outer copper layer -> drawings, texts, zones on its mask
+    drawings: Tuple[Drawing, ...] = ()      # on copper layers
 
     def __post_init__(self):
         self._index = None              # (net, layer) -> {kind: [shapes]}
@@ -178,6 +187,8 @@ class BoardModel:
                     add(z.net, layer, "zone", g)
             for t in self.tracks:
                 add(t.net, t.layer, "track", t.shape())
+            for d in self.drawings:
+                add(d.net, d.layer, "drawing", d.area)
             for v in self.vias:
                 for layer in v.layers:
                     add(v.net, layer, "via", v.shape(layer))
@@ -191,7 +202,7 @@ class BoardModel:
         """Copper of one net (of every net when None, unconnected pads included) on one layer."""
         key = (net, layer, pads, vias)
         if key not in self._copper:
-            kinds = ("zone", "track") + (("via",) if vias else ()) + (("pad",) if pads else ())
+            kinds = ("zone", "track", "drawing") + (("via",) if vias else ()) + (("pad",) if pads else ())
             if net is None:
                 groups = [g for (_n, l), g in self._parts().items() if l == layer]
             else:

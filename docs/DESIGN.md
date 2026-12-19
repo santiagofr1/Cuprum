@@ -110,8 +110,9 @@ docs/DESIGN.md            this file
    without copper. Vias: their own tenting, else the one of the board.
 4. `shapes.py` draws curves with at most 0.001 mm of error.
 
-Known limits: a text on a solder mask layer counts as a solid box around it (more open copper than real, never less), and copper drawn as a
-graphic (not track, zone or pad) is not copper for the model.
+Copper drawn as a shape (`gr_*` with its net, `fp_*` without one) is copper of the model too (`BoardModel.drawings`).
+
+Known limit: a text on a solder mask or copper layer counts as a solid box around it.
 
 `tests/test_reader_parity.py` compares the result with KiCad's own library, where it is installed, on every test board and on boards with all the
 pad shapes, rotations, sides and kinds of via: the copper of each net and layer differs by less than 0.1 %.

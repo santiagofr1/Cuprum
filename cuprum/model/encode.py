@@ -8,7 +8,7 @@ import struct
 import shapely
 from shapely.geometry.base import BaseGeometry
 
-from .board import BoardModel, Footprint, Layer, Pad, Track, Via, Zone
+from .board import BoardModel, Drawing, Footprint, Layer, Pad, Track, Via, Zone
 
 SHAPE = "$shape"                        # {"$shape": n}: the n-th geometry
 
@@ -63,4 +63,4 @@ def unpack(text, geometry):
         zones=tuple(make(Zone, v) for v in d["zones"]),
         footprints=tuple(make(Footprint, v, "fab_box", pads=tuple(make(Pad, p, "size", "drill") for p in v["pads"]))
                          for v in d["footprints"]),
-        mask_drawings=d["mask_drawings"])
+        mask_drawings=d["mask_drawings"], drawings=tuple(make(Drawing, v) for v in d["drawings"]))

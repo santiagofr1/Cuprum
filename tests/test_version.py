@@ -28,6 +28,6 @@ def test_results_and_report(tmp_path):
 def test_changelog_has_this_version():
     text = (REPO / "CHANGELOG.md").read_text()
     assert re.fullmatch(r"\d+\.\d+\.\d+", __version__)
-    newest = re.search(r"^## (\S+)", text, re.M).group(1)
+    newest = next(v for v in re.findall(r"^## (\S+)", text, re.M) if v != "Unreleased")
     assert newest == __version__
     assert not re.search(r"#\d+|\bMerge\b", text)          # for the people who use it: no issue numbers, no merges

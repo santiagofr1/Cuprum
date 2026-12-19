@@ -3,3 +3,4 @@ scipy
 shapely
 pillow
 pytest
+pyamg

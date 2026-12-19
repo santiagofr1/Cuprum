@@ -19,7 +19,7 @@ from .linear import solve_spd
 RHO_CU = 1.72e-8        # ohm * m at 20 C
 ALPHA_CU = 0.00393      # 1/K
 PLATING_UM = 25.0
-CG_THRESHOLD = 400_000  # unknowns above this use conjugate gradients instead of a direct solve
+CG_THRESHOLD = 400_000  # unknowns above this use multigrid instead of a direct solve
 POINT_RADIUS_MM = 0.3
 
 

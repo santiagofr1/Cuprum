@@ -21,7 +21,7 @@ K_CU, K_FR4 = 385.0, 0.3        # W/m.K
 SIGMA = 5.670374419e-8
 EMISSIVITY = 0.9
 PLATING_M = 25e-6
-CG_THRESHOLD = 400_000          # unknowns above this use Jacobi-preconditioned CG instead of a direct solve
+CG_THRESHOLD = 100_000          # unknowns above this use multigrid: the layers on top of each other make a direct solve slow
 NATURAL_C = 1.32                # h_top = C * (dT / L)^0.25, bottom face half of it
 FORCED_C = 3.9                  # h = C * sqrt(v / L_flow)
 MIN_DT = 0.5                    # K, floor of the face dT inside the natural-convection law

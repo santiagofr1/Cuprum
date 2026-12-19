@@ -1,4 +1,4 @@
-"""The conjugate gradient path of both solvers, forced with a zero threshold, against the direct solve."""
+"""The multigrid path of both solvers, forced with a zero threshold or on a large system, against the direct solve."""
 import sys
 
 import numpy as np
@@ -52,3 +52,44 @@ def test_dc_by_conjugate_gradients(monkeypatch):
     iterative = dc.solve(board, "/P", ends, stack).V["F.Cu"]
     drop = np.nanmax(direct) - np.nanmin(direct)
     assert drop > 0 and np.allclose(iterative, direct, rtol=0, atol=1e-6 * drop, equal_nan=True)
+
+
+def patchy_board(n, layers=4):
+    """Thermal model of a board with patches of copper and bare FR4 in every layer, heated at its centre."""
+    from scipy.ndimage import gaussian_filter
+    rng = np.random.default_rng(1)
+    fill = [(gaussian_filter(rng.random((n, n)), 6) > 0.5).astype(float) for _ in range(layers)]
+    q = [np.zeros((n, n)) for _ in range(layers)]
+    q[0][n // 2 - 8:n // 2 + 8, n // 2 - 8:n // 2 + 8] = 5 / 256
+    return thermal.Model(0.25, np.ones((n, n), bool), [35e-6] * layers, fill, [0.2, 1.1, 0.2], 1.6e-3 / layers, q, 25.0)
+
+
+def test_iterations_do_not_grow_with_the_board(monkeypatch):
+    """Large boards ended in an error: the iterations grew with the size. The stop callback counts them."""
+    monkeypatch.setattr(thermal, "CG_THRESHOLD", 0)
+    counts = []
+    for n in (60, 240):                                       # 14 400 and 230 400 unknowns
+        calls = []
+        sol = thermal.solve(patchy_board(n), iterations=1, stop=lambda: calls.append(1))
+        assert sol.balance_err < 1e-6
+        counts.append(len(calls))
+    assert counts[1] < 60 and counts[1] < 2 * counts[0]
+
+
+def test_patchy_board_is_the_same_by_both_ways(monkeypatch):
+    m = patchy_board(100)
+    direct = thermal.solve(m).T
+    monkeypatch.setattr(thermal, "CG_THRESHOLD", 0)
+    assert np.allclose(thermal.solve(m).T, direct, rtol=0, atol=1e-5)
+
+
+def test_a_plane_with_more_than_a_million_unknowns(tmp_path):
+    """The ground plane of Load on a 0.1 mm grid: 1.3 million unknowns, which did not converge before."""
+    from phase5_common import TOML5, make_env
+    ctx = make_env(tmp_path, TOML5)[2]
+    case = next(c for c in ctx.cases() if c.net == "GND")
+    coarse = ctx.dc(case)
+    fine = dc.solve(ctx.board, "GND", case.injections, ctx.stack, step=0.1)
+    assert fine.step == 0.1 and sum(int(m.sum()) for m in fine.live.values()) > 1_000_000
+    for a, b in zip(coarse.drops, fine.drops):
+        assert b["mv"] == pytest.approx(a["mv"], rel=0.03)

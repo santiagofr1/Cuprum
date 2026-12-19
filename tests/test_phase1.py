@@ -10,7 +10,7 @@ import pytest
 from boards_common import BOARDS  # noqa: E402
 from cuprum.board_json import board_to_json  # noqa: E402
 from cuprum.ingest import load_board  # noqa: E402
-from cuprum.ingest.stackup import parse_stackup  # noqa: E402
+from cuprum.ingest.kicad_files.stackup import parse_stackup  # noqa: E402
 from cuprum.project import ProjectError, find_project  # noqa: E402
 from cuprum.server import BoardStore, make_server  # noqa: E402
 

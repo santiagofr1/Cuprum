@@ -91,17 +91,16 @@ if [ "$use_docker" = 1 ]; then
 fi
 
 if ! command -v kicad-cli >/dev/null 2>&1; then
-  echo "Cuprum: 'kicad-cli' not found. Install KiCad 10 and try again." >&2
-  exit 1
+  echo "Cuprum: 'kicad-cli' not found, so only .cuprum snapshots can be opened. Install KiCad 10 to open projects." >&2
 fi
-if ! python3 -c 'import pcbnew' >/dev/null 2>&1; then
-  echo "Cuprum: the system python3 cannot import 'pcbnew'. Install KiCad 10 with its Python bindings." >&2
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+  echo "Cuprum: needs python3, version 3.11 or newer." >&2
   exit 1
 fi
 
-if [ ! -d .venv ]; then
-  python3 -m venv --system-site-packages .venv
-  rm -f .venv/.installed
+# an environment of 0.1.0 also saw the packages of the system: made again on its own
+if [ ! -d .venv ] || grep -qi '^include-system-site-packages *= *true' .venv/pyvenv.cfg; then
+  python3 -m venv --clear .venv
 fi
 if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
   .venv/bin/pip install -q -r requirements.txt

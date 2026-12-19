@@ -1,6 +1,5 @@
 """The board as plain data, read from a small board with one of each thing, and no KiCad object outside cuprum/ingest."""
 import math
-import re
 
 import pytest
 from shapely.geometry import Point, box
@@ -40,7 +39,7 @@ def test_tracks_and_vias(board):
 
 
 def test_pads(board):
-    one, two, hole = board.footprint("J1").pads
+    hole, one, two = sorted(board.footprint("J1").pads, key=lambda p: p.number)
     assert (one.id, one.kind, one.layers, one.plated_hole) == ("J1.1", "smd", ("Top",), False)
     assert one.shapes["Top"].equals(box(23.5, 9, 24.5, 11))
     assert two.plated_hole and sorted(two.drill) == [0.6, 1.4] and len(two.layers) == 4 and set(two.openings) == {"Top", "B.Cu"}
@@ -64,8 +63,6 @@ def test_the_pour_keeps_its_clearance(board):
     assert pour.contains(Point(15, 5))
 
 
-def test_kicad_objects_stay_in_the_readers():
+def test_nothing_uses_the_library_kicad_11_removes():
     for path in (REPO / "cuprum").rglob("*.py"):
-        if "ingest" not in path.relative_to(REPO).parts:
-            text = path.read_text()
-            assert "pcbnew" not in text and not re.search(r"\.Get[A-Z]\w+\(|\.IsOnLayer\(", text), path
+        assert "pcbnew" not in path.read_text(), path

@@ -26,8 +26,8 @@ These captures come from a real two-layer board: an electronic load with two MOS
 
 ## Requirements
 
-- KiCad 10 (`kicad-cli` and the `pcbnew` Python module of the system Python)
-- Python 3.10 or newer
+- KiCad 10 (`kicad-cli` in the `PATH`)
+- Python 3.11 or newer
 - Optional: `ngspice` (operating point and your own simulations)
 - Optional: the kicad-happy plugin for Claude Code (adds an EMC screening pass; skipped when absent)
 

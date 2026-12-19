@@ -1,4 +1,4 @@
-"""BoardModel from KiCad's own Python library. The only module that imports pcbnew, which KiCad 11 removes."""
+"""BoardModel from KiCad's own Python library, the reference the reader of Cuprum is compared with. KiCad 11 removes that library."""
 import sys
 
 sys.path.append("/usr/lib/python3/dist-packages")
@@ -6,11 +6,11 @@ import pcbnew  # noqa: E402
 from shapely.geometry import Polygon  # noqa: E402
 from shapely.ops import unary_union  # noqa: E402
 
-from ..model.board import BoardModel, Footprint, Layer, Pad, Track, Via, Zone  # noqa: E402
-from .stackup import parse_stackup  # noqa: E402
+from cuprum.model.board import BoardModel, Footprint, Layer, Pad, Track, Via, Zone  # noqa: E402
+from cuprum.ingest.kicad_files.stackup import parse_stackup  # noqa: E402
 
 MM = pcbnew.ToMM
-ERROR = pcbnew.FromMM(0.005)
+ERROR = pcbnew.FromMM(0.0005)           # ten times finer than KiCad's own, to compare shapes and not the corners of their curves
 KINDS = {pcbnew.PAD_ATTRIB_SMD: "smd", pcbnew.PAD_ATTRIB_PTH: "pth", pcbnew.PAD_ATTRIB_NPTH: "npth", pcbnew.PAD_ATTRIB_CONN: "edge"}
 MASKS = {pcbnew.F_Cu: pcbnew.F_Mask, pcbnew.B_Cu: pcbnew.B_Mask}
 
@@ -20,6 +20,7 @@ def load(path):
     if board is None:                   # going on would crash the whole program
         raise RuntimeError("KiCad cannot read this board file")
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    board.GetDesignSettings().m_MaxError = ERROR
     return from_pcbnew(board, parse_stackup(path))
 
 
@@ -95,7 +96,7 @@ def _footprint(fp, names):
     ref = fp.GetReference()
     return Footprint(ref, fp.GetValue(), fp.GetFPIDAsString(), "B" if back else "F", *_xy(fp.GetPosition()),
                      bool(fp.GetAttributes() & pcbnew.FP_SMD), tuple(_pad(ref, p, names) for p in fp.Pads()),
-                     poly_set(fp.GetCourtyard(courtyard)), _bounds([d.GetBoundingBox() for d in drawings if d.GetLayer() == fab]),
+                     poly_set(fp.GetCourtyard(courtyard)), _bounds([d.GetBoundingBox() for d in drawings if d.GetLayer() == fab and d.GetClass() == "PCB_SHAPE"]),
                      any(d.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS) for d in drawings))
 
 

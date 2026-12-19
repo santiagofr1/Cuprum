@@ -339,8 +339,12 @@ export class Results {
   _progress(d) {
     if (d.checks) {
       for (const c of d.checks) { S.rows.set(c.id, { ...c, status: "queued" }); S.order.push(c.id); }
-    } else if (d.state === "running" && S.rows.has(d.check)) {
+    } else if (d.state === "running" && S.rows.has(d.check) && S.rows.get(d.check).status !== "running") {
       S.rows.get(d.check).status = "running";
+    } else {                                          // only text: replacing the buttons would lose a click in progress
+      if (d.message) S.message = d.message;
+      if (this.msg) this.msg.textContent = S.message;
+      return;
     }
     if (d.message) S.message = d.message;
     this._refresh();

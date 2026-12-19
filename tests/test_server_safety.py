@@ -440,11 +440,27 @@ def test_browser_cancel_button(slow, browser_page):
     page.wait_for_selector("#cancel-btn:not([disabled])")                              # enabled once the run id is known
     assert slow.state.started.wait(5)
     page.click("#cancel-btn")
-    assert page.locator("#cancel-btn").is_disabled() or page.locator("#cancel-btn").count() == 0
+    assert page.evaluate("(() => { const b = document.querySelector('#cancel-btn'); return !b || b.disabled })()")   # in one step: it may go away
     page.wait_for_function("document.querySelector('#run-msg') && document.querySelector('#run-msg').textContent === 'Run cancelled'")
     assert page.locator("#cancel-btn").count() == 0
     assert page.locator("#report-open").count() == 1                                # the previous results stay
     assert page.evaluate("fetch('/api/results/latest').then(r => r.json()).then(j => j.id)") == first
+
+
+def test_cancel_takes_a_click_while_progress_arrives(slow, browser_page):
+    """A hand holds the button about 100 ms; messages come every 50 ms and must not replace the button meanwhile."""
+    page = browser_page
+    page.locator("#tabs button", has_text="Run").click()
+    page.click("#run-btn")
+    page.wait_for_selector("#cancel-btn:not([disabled])")
+    assert slow.state.started.wait(5)
+    page.wait_for_function("document.querySelector('#run-msg')?.textContent.includes('working')")
+    box = page.locator("#cancel-btn").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.wait_for_timeout(150)
+    page.mouse.up()
+    page.wait_for_function("document.querySelector('#run-msg')?.textContent === 'Run cancelled'", timeout=5000)
 
 
 # ---------------------------------------------------------------- #25 forms during a run

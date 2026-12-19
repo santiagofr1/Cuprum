@@ -23,5 +23,6 @@ checks and draws the results on the board.
 - Tracks and small pours were taken up to a grid cell wider than they are, so drop and current density came out too low.
 - Closing the program while saving no longer leaves a half-written settings or results file.
 - Saving from the page no longer overwrites changes made to `cuprum.toml` elsewhere.
+- The Cancel button no longer misses clicks while a run reports its progress.
 - Two runs started in the same second keep their own results.
 - Other web pages open in the browser cannot send orders to Cuprum.

@@ -8,6 +8,7 @@ from multiprocessing.connection import wait as wait_any
 
 from ..checks import Finding, Result
 from ..checks.context import MISSING_TEXT, Cancelled
+from ..corners import NOMINAL
 from .limits import worker_count
 from .pool import Pool
 
@@ -23,11 +24,12 @@ def run_check(check, ctx):
     return res
 
 
-def perform(task, ctx, checks):
+def perform(task, contexts, checks):
     """Do one task; the Result of a check, None for an artifact. Raises Cancelled; any other error of a check is its result."""
+    ctx = contexts[task.corner]
     if task.id[0] == "artifact":
         try:
-            ctx.artifact(*task.id[1:])
+            ctx.artifact(*task.id[1:3])
         except Cancelled:
             raise
         except Exception:               # the checks that use it run into it again, and say so
@@ -48,26 +50,28 @@ def perform(task, ctx, checks):
     return res
 
 
-def execute(tasks, ctx, checks, on_start, on_done, jobs=None):
-    """Runs the tasks of graph.plan. `checks` is {id: Check}; on_start(task) and on_done(task, Result or None, seconds) are called here.
+def execute(tasks, contexts, checks, on_start, on_done, jobs=None):
+    """Runs the tasks of graph.plan. `contexts` is {corner: Context}, `checks` is {id: Check}; on_start(task) and on_done(task, Result or None, seconds) are called here.
     Raises Cancelled."""
+    ctx = contexts[NOMINAL]
     slow = sum(t.slow for t in tasks)
     jobs = min(worker_count(ctx, jobs), slow)
-    pool = Pool(jobs, ctx) if jobs > 1 else None
+    pool = Pool(jobs, contexts) if jobs > 1 else None
     if pool is None or not pool.ready:
         for t in tasks:
             ctx.stop()
             on_start(t)
             t0 = time.monotonic()
-            on_done(t, perform(t, ctx, checks), time.monotonic() - t0)
+            on_done(t, perform(t, contexts, checks), time.monotonic() - t0)
         return
     try:
-        _parallel(tasks, ctx, checks, on_start, on_done, pool)
+        _parallel(tasks, contexts, checks, on_start, on_done, pool)
     finally:
         pool.close()
 
 
-def _parallel(tasks, ctx, checks, on_start, on_done, pool):
+def _parallel(tasks, contexts, checks, on_start, on_done, pool):
+    ctx = contexts[NOMINAL]
     waiting, done = list(tasks), set()
     while waiting or pool.busy:
         ctx.stop()
@@ -81,7 +85,7 @@ def _parallel(tasks, ctx, checks, on_start, on_done, pool):
             waiting.remove(quick)
             on_start(quick)
             t0 = time.monotonic()
-            on_done(quick, perform(quick, ctx, checks), time.monotonic() - t0)
+            on_done(quick, perform(quick, contexts, checks), time.monotonic() - t0)
             done.add(quick.id)
         for worker in wait_any(pool.connections(), 0 if quick else 0.1):
             kind, *rest = pool.receive(worker)

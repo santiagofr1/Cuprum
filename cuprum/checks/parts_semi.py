@@ -120,5 +120,5 @@ def _soa(ctx):
 
 register(
     Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage, inputs=("board", "inferred", "settings.nets")),
-    Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents")),
+    Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents"), corners=True),
 )

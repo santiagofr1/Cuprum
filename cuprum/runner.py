@@ -17,6 +17,7 @@ from .board_json import board_to_json
 from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .config import load_declared, merged, results_dir
+from .corners import NOMINAL, WORST, combine, worst_case
 from .engine.executor import execute, perform
 from .engine.graph import Task, plan
 from .engine.registry import is_quick
@@ -72,10 +73,17 @@ def new_run_id(folder):
             moment += timedelta(milliseconds=1)
 
 
-def make_context(project, inp, progress=None, cancel=None, store=None):
-    declared = load_declared(project)
+def make_context(project, inp, progress=None, cancel=None, store=None, declared=None, rho_factor=1.0):
+    declared = declared or load_declared(project)
     m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
-    return Context(project, inp.board, inp.facts, inp.netlist, inp.inferred, declared, m, progress, cancel, store)
+    return Context(project, inp.board, inp.facts, inp.netlist, inp.inferred, declared, m, progress, cancel, store, rho_factor)
+
+
+def worst_context(nominal, inp):
+    """The Context of the worst case, or None when none is declared."""
+    r = nominal.raw
+    found = worst_case(r.declared, r.merged)
+    return found and make_context(r.project, inp, nominal.progress_cb, nominal.cancel, nominal.store, *found)
 
 
 def store_of(project, create=True):
@@ -118,6 +126,10 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     t0 = time.time()
     owner = {"id": None}
     ctx = make_context(project, config, lambda msg: emit("progress", {"check": owner["id"], "message": msg}), cancel, store_of(project))
+    contexts = {NOMINAL: ctx}
+    worst = worst_context(ctx, config)
+    if worst:
+        contexts[WORST] = worst
     checks = all_checks()
     chosen = selection(ctx.raw.declared.checks if selected is None else selected, checks)
     if mode == "quick":
@@ -127,6 +139,7 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     emit("progress", {"phase": "start", "id": stamp,
                       "checks": [{"id": c.id, "group": c.group, "title": c.title} for c in checks]})
     rows, spent, values = {}, collections.Counter(), {}
+    parts = collections.defaultdict(dict)       # check id -> {corner: Result, None until it is done}
     by_id = {c.id: c for c in checks}
     first_current = next((c.id for c in checks if c.group == "Current" and c.id in chosen), None)
     ctx.cases()
@@ -152,22 +165,34 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     def on_done(task, res, elapsed):
         spent[task.owner] += elapsed
         if res is not None:
-            add(by_id[task.owner], res, spent[task.owner])
+            parts[task.owner][task.corner] = res
+            if None not in parts[task.owner].values():
+                add(by_id[task.owner], whole(task.owner), spent[task.owner])
+
+    def whole(check_id):
+        got = parts[check_id]
+        return combine(got[NOMINAL], got[WORST]) if WORST in got else got[NOMINAL]
     try:
-        tasks, kept = plan(ctx, [c for c in checks if c.id in chosen])
-        before = last_ran(project, list(kept))
+        tasks, kept = plan(contexts, [c for c in checks if c.id in chosen])
+        for t in tasks:
+            if t.id[0] == "check":
+                parts[t.owner][t.corner] = None
+        for (check_id, corner), res in kept.items():
+            parts[check_id][corner] = res
+        ready = {i for i, got in parts.items() if None not in got.values()}
+        before = last_ran(project, ready)
         for c in checks:
             if c.selectable and c.id not in chosen:
                 add(c, Result("notrun", NOT_SELECTED if mode == "full" or c.id not in selection(selected, checks) else NOT_QUICK))
-            elif c.id in kept:
-                add(c, kept[c.id], kept=True, took=before[c.id][1] if c.id in before else 0.0)
-        execute(tasks, ctx, by_id, on_start, on_done, jobs)
+            elif c.id in ready:
+                add(c, whole(c.id), kept=True, took=before[c.id][1] if c.id in before else 0.0)
+        execute(tasks, contexts, by_id, on_start, on_done, jobs)
         for c in checks:
             if not c.selectable:            # history: it compares the rows of this run
                 ctx.cache["rows"], ctx.cache["run_id"] = [rows[x.id] for x in checks if x.id in rows], stamp
-                task = Task(("check", c.id), False, owner=c.id)
+                task = Task(("check", c.id, NOMINAL), False, owner=c.id)
                 on_start(task)
-                on_done(task, perform(task, ctx, by_id), 0.0)
+                on_done(task, perform(task, contexts, by_id), 0.0)
         ctx.stop()                          # cancelled during the last check: nothing is written
     except Cancelled:
         emit("done", {"id": stamp, "cancelled": True})

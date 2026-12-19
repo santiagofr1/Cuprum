@@ -25,7 +25,7 @@ function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 // Draft -> what the server stores: no empty tables, no zero fault current.
 export function normalize(d) {
-  const out = { environment: {}, nets: {}, currents: [], parts: {}, heatsinks: {} };
+  const out = { environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {} };
   for (const [k, v] of Object.entries(d.environment || {})) {
     if (v === undefined || v === null) continue;
     if (k === "copper_um") {
@@ -33,6 +33,7 @@ export function normalize(d) {
       if (Object.keys(cu).length) out.environment[k] = cu;
     } else out.environment[k] = v;
   }
+  for (const [k, v] of Object.entries(d.corners || {})) if (v !== undefined && v !== null) out.corners[k] = v;
   for (const key of ["nets", "parts", "heatsinks"]) {
     for (const [name, s] of Object.entries(d[key] || {})) {
       const f = Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== null));

@@ -2,8 +2,9 @@
 import math
 
 from .config import AIRFLOW, ENV_ALL, FABS, KINDS, PART_FIELDS, declared_from_dict
+from .corners import FIELDS
 
-TOP = {"environment", "nets", "currents", "parts", "heatsinks"}
+TOP = {"environment", "nets", "currents", "parts", "heatsinks", "corners"}
 NUM_ENV = {"ambient_c": (-100, None), "air_speed_ms": (0, None), "copper_rise_c": (0, None)}
 
 
@@ -58,6 +59,11 @@ def validate(raw, ctx: Ctx):
                 err(p, "Must be a finite number")
             elif v < lo:
                 err(p, f"Must be ≥ {lo}")
+    for k, v in dict_of("corners").items():
+        if k not in FIELDS:
+            err(f"corners.{k}", f"Unknown field: {k}")
+        elif not _num(v) or not FIELDS[k][0] <= v <= FIELDS[k][1]:
+            err(f"corners.{k}", f"Must be between {FIELDS[k][0]} and {FIELDS[k][1]}")
     for name, s in dict_of("nets").items():
         p = f'nets."{name}"'
         if not isinstance(s, dict):

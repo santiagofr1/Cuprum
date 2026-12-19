@@ -33,6 +33,7 @@ class Stack:
     names: List[str]
     copper_um: Dict[str, float]
     gaps_mm: List[float]
+    rho_factor: float = 1.0             # of the copper, over RHO_CU
 
     @classmethod
     def from_board(cls, board, copper_um, stackup=None, default_um=35.0):
@@ -218,10 +219,10 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     for name in stack.names:
         t = stack.copper_um[name] * 1e-6
         if temperature is None:
-            gs[name] = t / RHO_CU
+            gs[name] = t / (RHO_CU * stack.rho_factor)
         else:
             T = temperature[name] if isinstance(temperature, dict) else float(temperature)
-            gs[name] = t / rho_at(T)
+            gs[name] = t / (rho_at(T) * stack.rho_factor)
     rows, cols, vals = [], [], []
     for name in stack.names:
         ii = idx[name]
@@ -245,7 +246,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
         for k in range(b["span"][0], b["span"][-1]):
             na, nb = stack.names[k], stack.names[k + 1]
             area = math.pi * b["drill"] * (PLATING_UM * 1e-3)
-            g_tot = area / (RHO_CU * 1e3 * stack.gaps_mm[k])  # rho in ohm*mm; areas and lengths in mm
+            g_tot = area / (RHO_CU * stack.rho_factor * 1e3 * stack.gaps_mm[k])  # rho in ohm*mm; areas and lengths in mm
             pairs = []
             for i in range(max(ci - r, 0), min(ci + r + 1, ny)):
                 for j in range(max(cj - r, 0), min(cj + r + 1, nx)):

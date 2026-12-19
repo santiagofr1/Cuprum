@@ -149,6 +149,19 @@ theta_sa = 0.4               # K/W to ambient with your airflow
 checks = ["integrity.drc", "current.density", "thermal.map"]
 ```
 
+The worst case (Environment tab):
+
+```toml
+[corners]
+copper_tolerance_pct = 10    # copper thinner than nominal, by this much
+ambient_max_c = 50
+current_factor = 1.2         # over the currents of the cases
+resistivity_factor = 1.05
+```
+
+With any of them, the checks that depend on it run twice, with the nominal values and with these. The result is the worse one, and its summary says
+what the other gave.
+
 Other keys, written by hand:
 
 ```toml

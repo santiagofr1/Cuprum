@@ -205,6 +205,12 @@ least of 8, the cores, and 60 % of the free memory divided by what a worker may 
 `[run] jobs` and `memory_gb` in the toml, `CUPRUM_JOBS` and `--jobs` change it. A row of the results says `kept: true` when it comes from an
 earlier run; its `elapsed_s` is then 0 and `took_s` the time it took then. The time of a check includes the artifacts it was the first to need.
 
+**Corners** (`corners.py`). `[corners]` declares the worst case: copper tolerance, highest ambient, factors of current and resistivity. `worst_case` turns
+it into declared values, and a second `Context` is made with them; a tolerance, then, is thinner copper for every check. The checks marked `corners=True`
+whose key changes there run in both, and `combine` gives one row: findings and maps of the worse one, the other in the summary and in `data.corners`.
+What does not change (an artifact with the same key) is worked out once. Declared part powers and fault currents stay as they are; powers worked out from the currents
+follow them. The checks of the files themselves (DRC, stackup, fab) have no worst case.
+
 **Quick mode** (`--quick`, `mode: "quick"`): only the checks that are fast and need no artifact.
 
 `Load` with four current cases, 12 threads: 18.9 s in one process, 13.7 s with four workers, 0.5 s when nothing changed.

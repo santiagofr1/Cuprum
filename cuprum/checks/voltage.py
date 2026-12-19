@@ -237,9 +237,9 @@ def _kelvin(ctx):
 
 CASES = ("board", "settings.stackup", "settings.currents", "settings.nets", "dc")
 register(
-    Check("voltage.drop", "Voltage", "DC drop", ["currents"], _drop, inputs=CASES, cost="slow"),
-    Check("voltage.ground", "Voltage", "Ground offset", ["currents", "schematic"], _ground, inputs=(*CASES, "inferred")),
-    Check("voltage.kelvin", "Voltage", "Kelvin sense", ["currents", "schematic"], _kelvin, inputs=(*CASES, "inferred", "netlist", "settings.parts")),
+    Check("voltage.drop", "Voltage", "DC drop", ["currents"], _drop, inputs=CASES, cost="slow", corners=True),
+    Check("voltage.ground", "Voltage", "Ground offset", ["currents", "schematic"], _ground, inputs=(*CASES, "inferred"), corners=True),
+    Check("voltage.kelvin", "Voltage", "Kelvin sense", ["currents", "schematic"], _kelvin, inputs=(*CASES, "inferred", "netlist", "settings.parts"), corners=True),
 )
 
 from . import voltage_clear  # noqa: E402,F401  (registers the clearance check after the others)

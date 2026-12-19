@@ -17,8 +17,9 @@ def board_key(board):
 
 
 class Pool:
-    def __init__(self, size, ctx):
+    def __init__(self, size, contexts):
         from ..model.encode import pack
+        ctx = next(iter(contexts.values()))
         key = board_key(ctx.raw.board)
         self.ready = ctx.store.has(key) or ctx.store.put(key, pack(ctx.raw.board))
         self._workers = {}                          # connection -> process
@@ -26,7 +27,8 @@ class Pool:
         if not self.ready:
             return
         r = ctx.raw
-        self._start = (str(ctx.store.folder), key, r.project, r.netlist, r.inferred, r.declared, r.merged)
+        self._start = (str(ctx.store.folder), key, r.project, r.netlist, r.inferred,
+                       {name: (c.raw.declared, c.raw.merged, c.rho_factor) for name, c in contexts.items()})
         before = {n: os.environ.get(n) for n in THREADS}
         os.environ.update(dict.fromkeys(THREADS, "1"))      # the workers are the parallelism
         try:
@@ -104,16 +106,18 @@ def work(connection):
     signal.signal(signal.SIGTERM, leave)
     try:
         connection.send(("ready",))
-        folder, key, project, netlist, inferred, declared, merged = connection.recv()
+        folder, key, project, netlist, inferred, corners = connection.recv()
         store = Store(folder)
         board = unpack(*store.get(key))
-        ctx = Context(project, board, board_facts(board), netlist, inferred, declared, merged, lambda m: connection.send(("progress", m)), store=store)
+        facts = board_facts(board)
+        contexts = {name: Context(project, board, facts, netlist, inferred, declared, merged, lambda m: connection.send(("progress", m)),
+                                  store=store, rho_factor=rho) for name, (declared, merged, rho) in corners.items()}
         checks = {c.id: c for c in all_checks()}
         while True:
             task = connection.recv()
             t0 = time.monotonic()
-            result = perform(task, ctx, checks)
-            ctx.cache.clear()           # arrays of one case are no use to the next task, and memory is shared by all the workers
+            result = perform(task, contexts, checks)
+            contexts[task.corner].cache.clear()     # arrays of one case are no use to the next task, and memory is shared by all the workers
             connection.send(("done", task, codec.dumps(result) if result else None, time.monotonic() - t0))
     except (EOFError, OSError, Cancelled):
         pass

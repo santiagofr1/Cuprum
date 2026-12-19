@@ -45,6 +45,7 @@ class Check:
     run_without: Optional[Callable] = None
     inputs: Optional[Tuple[str, ...]] = None
     cost: str = "fast"
+    corners: bool = False               # also run in the worst case (corners.py)
 
     @property
     def selectable(self):

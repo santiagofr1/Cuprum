@@ -99,8 +99,9 @@ class _NotedDict(dict):
 class Context:
     """`raw` holds the inputs as they are; the properties of the same name note what is read in `reads`."""
 
-    def __init__(self, project, board, facts, netlist, inferred, declared, merged, progress_cb: Callable = None, cancel=None, store=None):
+    def __init__(self, project, board, facts, netlist, inferred, declared, merged, progress_cb: Callable = None, cancel=None, store=None, rho_factor=1.0):
         self.raw = SimpleNamespace(project=project, board=board, facts=facts, netlist=netlist, inferred=inferred, declared=declared, merged=merged)
+        self.rho_factor = rho_factor        # of the copper (corners.py)
         self.progress_cb = progress_cb
         self.cancel = cancel or threading.Event()
         self.store = store or Store()
@@ -301,6 +302,7 @@ class Context:
         if "stack" not in self.cache:
             cu = {s["layer"]: s["copper_um"]["value"] for s in self.merged["stackup"]}
             self.cache["stack"] = dc.Stack.from_board(self.board, cu, self.facts["stackup"])
+            self.cache["stack"].rho_factor = self.rho_factor
         return self.cache["stack"]
 
     def is_outer(self, layer):

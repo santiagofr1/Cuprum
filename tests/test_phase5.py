@@ -9,6 +9,7 @@ import pytest
 from scipy.special import k0
 
 from cuprum.solvers import thermal as th
+from boards_common import saved
 from phase5_common import REPO, TOML5, TOML5_SOA, check, make_env
 
 # ---------------------------------------------------------------- analytic checks of the network (no pcbnew)
@@ -327,7 +328,7 @@ def test_cli_run_lines(tmp_path):
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[") and ("Thermal ·" in ln or "Parts ·" in ln)]
     assert len(lines) == 7
     import json
-    data = json.loads((project.dir / "cuprum-results" / "latest.json").read_text())
+    data = saved(project.dir)
     for row in data["checks"]:
         if row["group"] in ("Thermal", "Parts"):
             print(f"  {row['id']:20s} {row['elapsed_s']:6.2f}s {row['status']}")

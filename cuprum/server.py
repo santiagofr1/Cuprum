@@ -4,11 +4,12 @@ import mimetypes
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__, picker
 from .checks import all_checks
 from .config_validate import validate_selection
+from . import results
 from .project import ProjectError
 from .roots import OutsideRoots
 from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
@@ -110,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._picker(path)
             elif path == "/api/board":
                 self._board()
-            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results/", "/api/report")) and self.store.state is None:
+            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results", "/api/report")) and self.store.state is None:
                 self._error(409, "No project loaded")
             elif path == "/api/config":
                 self._json(200, self.store.config_json())
@@ -124,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._error(404, "no results yet")
                 else:
                     self._send(200, data, "application/json")
+            elif path == "/api/results" or path.startswith("/api/results/"):
+                self._results([unquote(p) for p in path.split("/")[3:]])
             elif path == "/api/report":
                 self._report()
             elif path.startswith("/api/run/") and path.endswith("/events"):
@@ -143,6 +146,32 @@ class Handler(BaseHTTPRequestHandler):
         extra = {"Content-Disposition": f'attachment; filename="{st.project.name}-cuprum-report.html"'} \
             if self._query().get("download") else None
         self._send(200, text.encode(), "text/html; charset=utf-8", extra)
+
+    def _results(self, parts):
+        """/api/results: the runs kept; /<id or latest>: one of them whole; /<id>/summary, /findings (filters and pages), /maps/<map id>."""
+        project, q = self.store.state.project, self._query()
+        try:
+            if not parts:
+                return self._json(200, [{k: v for k, v in results.summary(project, i).items() if k != "checks"} for i in results.runs(project)])
+            run_id, what = parts[0], parts[1:]
+            if not what:
+                return self._json(200, results.read(project, run_id))
+            if what == ["summary"]:
+                return self._json(200, results.summary(project, run_id))
+            if what == ["findings"]:
+                try:
+                    offset, limit = int(q.get("offset", 0)), int(q.get("limit", 100))
+                except ValueError:
+                    offset = limit = -1
+                if offset < 0 or limit < 0:
+                    return self._error(400, "offset and limit must be 0 or more")
+                where = {k: q.get(k) for k in ("check", "group", "severity", "net", "ref")}
+                return self._json(200, results.findings(project, run_id, offset, limit, new=True if q.get("new") == "1" else None, **where))
+            if len(what) == 2 and what[0] == "maps":
+                return self._send(200, results.map_png(project, run_id, what[1]), "image/png")
+            self._error(404, "not found")
+        except results.NoResults as e:
+            self._error(404, str(e))
 
     def _picker(self, path):
         q = self._query()

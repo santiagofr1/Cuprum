@@ -7,7 +7,7 @@ from shapely.geometry import Point
 from ..config import is_heatsinked
 from . import Check, Finding, Result, fmt, register, worst_status
 from .context import MISSING_TEXT
-from .maps import colorize, overlay
+from .maps import overlay
 from .thermal_data import Outcome, n_vias_needed, outcome, pad_center, part_rows, sink_rows
 
 HEAT_STOPS = [(0.0, "#1b2a6b"), (0.5, "#d7263d"), (1.0, "#ffe14d")]
@@ -71,14 +71,14 @@ def _overlays(res):
     for name in res.layers:
         t = res.T[name]
         out.append(overlay(f"temperature:{res.scenario}:{name}", f"Temperature · {res.scenario} · {name}", name, res.scenario,
-                           colorize(t, np.isfinite(t), res.ambient, tmax, HEAT_STOPS), res.bbox(), res.ambient, tmax, "°C",
+                           t, np.isfinite(t), res.bbox(), res.ambient, tmax, "°C",
                            "temperature (ambient to hottest point)", HEAT_STOPS))
     if any(np.nanmax(a) > 0 for a in res.self_heat.values()):
         smax = max(float(np.nanmax(a)) for a in res.self_heat.values())
         for name in res.layers:
             a = res.self_heat[name]
             out.append(overlay(f"selfheat:{res.scenario}:{name}", f"Copper self-heating · {res.scenario} · {name}", name, res.scenario,
-                               colorize(a, np.isfinite(a), 0.0, max(smax, 0.1), HEAT_STOPS), res.bbox(), 0.0, max(smax, 0.1), "K",
+                               a, np.isfinite(a), res.bbox(), 0.0, max(smax, 0.1), "K",
                                "rise caused by the copper I²R alone", HEAT_STOPS))
     return out
 

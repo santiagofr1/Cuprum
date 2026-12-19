@@ -188,7 +188,7 @@ recomputes only what depends on it. This is what makes "run on save" (watch mode
 The worst case is a first-class input: copper thickness tolerance, maximum ambient, current factor.
 Each corner is its own set of artifacts; reports show nominal and worst case.
 
-## 7. Results (`cuprum/results/`)
+## 7. Results (`cuprum/results.py`)
 
 ```
 cuprum-results/
@@ -196,13 +196,13 @@ cuprum-results/
   20270110-142002-123/
     summary.json         # one line per check: status, summary, elapsed, counts
     findings.json        # every finding with its stable id, location, refs, nets, provenance
-    maps/<map id>.npz    # arrays; PNG rendered on demand
+    maps/<map id>.npz    # values, and their picture in a .png next to it
     report.html
   .cache/                # engine artifacts
 ```
 
 - Written atomically (temporary file, then rename).
-- **Stable finding id**: hash of (check, rule, sorted refs, sorted nets, location rounded to a cell).
+- **Stable finding id**: hash of (check, rule, sorted refs, sorted nets, location rounded to 1 mm).
   History, accepted findings and run comparison all use it.
 - Retention: the last N runs (configurable), always keeping the one history compares with.
 - Exports: CSV, JSON, SARIF (code scanning) and JUnit.

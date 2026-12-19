@@ -273,7 +273,7 @@ def test_run_tab(page, app):
     assert page.locator("#run-btn").is_enabled()
     assert page.locator(".check-row").count() >= 8
     assert page.locator(".check-row[data-status='running']").count() == 0
-    assert (app[1] / "cuprum-results" / "latest.json").exists()
+    assert (app[1] / "cuprum-results" / "latest").exists()
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f3_resultados.png"))
     page.screenshot(path=str(SHOTS / "cuprum_f4_run.png"))

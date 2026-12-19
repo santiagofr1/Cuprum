@@ -3,7 +3,7 @@ import numpy as np
 
 
 from . import Check, Finding, Result, fmt, register
-from .maps import POTENTIAL_STOPS, colorize, overlay
+from .maps import POTENTIAL_STOPS, overlay
 
 DROP_WARN_FRACTION = 0.02
 GROUND_WARN_MV = 10.0
@@ -53,7 +53,7 @@ def _drop(ctx):
         for name in res.stack.names:
             if res.live[name].any():
                 overlays.append(overlay(f"potential:{case.index}:{name}", f"Potential · {case.name} · {name}", name, case.name,
-                                        colorize(res.V[name] * 1000, res.live[name], lo, hi, POTENTIAL_STOPS),
+                                        res.V[name] * 1000, res.live[name],
                                         res.image_bbox(), lo, hi, "mV", "potential relative to " + res.drops[0]["label"],
                                         POTENTIAL_STOPS))
     if not rows:

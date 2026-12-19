@@ -31,7 +31,7 @@ def test_run_returns_the_exit_code_and_writes_results_as_the_user(project):
     assert p.returncode in (0, 1), p.stderr
     assert any(line.startswith("[") for line in p.stdout.splitlines())
     results = project / "cuprum-results"
-    assert (results / "latest.json").exists() and results.stat().st_uid == os.getuid() and (results / "latest.json").stat().st_uid == os.getuid()
+    assert (results / "latest").exists() and results.stat().st_uid == os.getuid() and (results / "latest").stat().st_uid == os.getuid()
     assert (p.returncode == 1) == any(line.startswith("[FAIL]") for line in p.stdout.splitlines())
 
 

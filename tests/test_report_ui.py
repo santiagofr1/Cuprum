@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from boards_common import put_run
 from phase5_common import TOML5, copy_load
 
 from cuprum import report
@@ -278,14 +279,12 @@ def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
     folder = tmp_path / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
-    out = folder / "cuprum-results"
-    out.mkdir()
-    (out / "latest.json").write_text(json.dumps(results()))
+    out = put_run(find_project(folder), results())
     store = BoardStore(find_project(folder))
     store.load()
     assert "Checks that ran" in store.report_html()
     path = out / "report.html"
-    os.utime(out / "latest.json", (1, 1))
+    os.utime(out / "summary.json", (1, 1))
     now = time.time()
     path.write_text("OLD")
     os.utime(path, (now + 60, now + 60))
@@ -297,7 +296,7 @@ def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
         copy.write_text("x")
         os.utime(copy, (now + 120, now + 120))
         monkeypatch.setattr(report, "SOURCES", [copy])
-        assert report.stale(path, out / "latest.json"), name
+        assert report.stale(path, out / "summary.json"), name
     monkeypatch.undo()
     os.utime(path, (2, 2))                                 # newer than the results, older than the code
     assert "Checks that ran" in store.report_html() and path.stat().st_mtime > 1000

@@ -10,6 +10,7 @@ from dataclasses import replace
 from shapely.geometry import Polygon
 
 from cuprum.checks import all_checks
+from cuprum import results
 from cuprum.checks import circuit, emc, history, switching
 from phase5_common import TOML5, check, make_env
 
@@ -202,11 +203,11 @@ def test_history_new_and_fixed_and_report(tmp_path, subset):
     assert [f["message"].split()[0] for f in tp["findings"] if f.get("new")] == [smd]
     assert hist["data"]["previous"] == first["id"]
     # key: numbers become '#', positions round to 1 mm
-    k1 = history.finding_key("c", {"message": "gap 1.5 mm at 3", "where": {"x": 10.4, "y": 2.6}})
-    k2 = history.finding_key("c", {"message": "gap 2 mm at 40", "where": {"x": 9.6, "y": 3.4}})
+    k1 = results.finding_key("c", {"message": "gap 1.5 mm at 3", "where": {"x": 10.4, "y": 2.6}})
+    k2 = results.finding_key("c", {"message": "gap 2 mm at 40", "where": {"x": 9.6, "y": 3.4}})
     assert k1 == k2
     # the report written by the run
-    path = project.dir / "cuprum-results" / "report.html"
+    path = project.dir / "cuprum-results" / second["id"] / "report.html"
     html = path.read_text()
     print(f"report.html: {len(html) / 1e6:.2f} MB")
     assert not re.search(r"https?://", html)
@@ -219,14 +220,14 @@ def test_history_new_and_fixed_and_report(tmp_path, subset):
     assert blocks["meta"]["static"]["hotloop:U16"].startswith("data:image/png;base64,")
     assert re.fullmatch(r"[0-9a-f]{7,}|unknown", blocks["meta"]["commit"])
     ls = sorted(p.name for p in (project.dir / "cuprum-results").iterdir())
-    assert ls == sorted([f"{first['id']}.json", f"{second['id']}.json", ".cache", "latest.json", "report.html"])
+    assert ls == sorted([first["id"], second["id"], ".cache", "latest"])
 
 
 def test_api_report(tmp_path, subset):
     import threading
     import urllib.error
     import urllib.request
-    from cuprum.runner import run_all
+    from cuprum.runner import latest, run_all
     from cuprum.server import BoardStore, make_server
     project, inp, _ = make_env(tmp_path, TOML5)
     store = BoardStore(project)
@@ -239,7 +240,7 @@ def test_api_report(tmp_path, subset):
             urllib.request.urlopen(base + "/api/report")
         assert e.value.code == 404
         run_all(project, store.state.run_input())
-        store.state.results = (project.dir / "cuprum-results" / "latest.json").read_bytes()
+        store.state.results = latest(project)
         r = urllib.request.urlopen(base + "/api/report")
         assert r.headers["Content-Type"].startswith("text/html") and b"Cuprum report" in r.read()
         d = urllib.request.urlopen(base + "/api/report?download=1")

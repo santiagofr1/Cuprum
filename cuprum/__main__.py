@@ -34,7 +34,7 @@ def select_checks(project, only=None, skip=None):
 
 def run_headless(project, only=None, skip=None, quick=False, jobs=None):
     """Load, run the selected checks, print one line per check and write the results. Exit 1 on any FAIL."""
-    from .config import results_dir
+    from .results import REPORT, run_folder
     from .runner import format_line, read_project, run_all
     try:
         selected = select_checks(project, only, skip)
@@ -53,8 +53,9 @@ def run_headless(project, only=None, skip=None, quick=False, jobs=None):
         return 1
     for row in results["checks"]:
         print(format_line(row), flush=True)
-    print(f"Results: {results_dir(project) / 'latest.json'}")
-    print(f"Report: {results_dir(project) / 'report.html'}")
+    folder = run_folder(project, results["id"])
+    print(f"Results: {folder}")
+    print(f"Report: {folder / REPORT}")
     return 1 if results["counts"]["fail"] else 0
 
 

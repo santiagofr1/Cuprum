@@ -42,8 +42,8 @@ def test_single_project_keeps_the_plain_names(tmp_path, monkeypatch):
     store = opened(make_project(tmp_path / "one", "A"))
     assert save(store, 31)["toml_path"] == str(tmp_path / "one" / "cuprum.toml")
     run(store, monkeypatch)
-    assert (tmp_path / "one" / "cuprum-results" / "latest.json").exists()
-    assert (tmp_path / "one" / "cuprum-results" / "report.html").exists()
+    assert (tmp_path / "one" / "cuprum-results" / "latest").exists()
+    assert list((tmp_path / "one" / "cuprum-results").glob("*/report.html"))
     assert not (tmp_path / "one" / "A.cuprum.toml").exists()
 
 
@@ -58,10 +58,10 @@ def test_two_projects_in_one_folder_are_independent(tmp_path, monkeypatch):
     res_b = run(b, monkeypatch)
     assert "no earlier run" in res_b["checks"][0]["summary"]                    # B does not compare with A's run
     for name, res in (("A", res_a), ("B", res_b)):
-        assert (folder / "cuprum-results" / name / "latest.json").exists()
-        assert (folder / "cuprum-results" / name / "report.html").exists()
+        assert (folder / "cuprum-results" / name / "latest").exists()
+        assert list((folder / "cuprum-results" / name).glob("2*/report.html"))
         assert res["project"] == name and name.encode() in latest(find_project(folder / f"{name}.kicad_pro"))
-    assert not (folder / "cuprum-results" / "latest.json").exists()
+    assert not (folder / "cuprum-results" / "latest").exists()
     assert a.report_html() != b.report_html()
 
 

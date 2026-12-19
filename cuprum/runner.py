@@ -16,15 +16,14 @@ from .board import board_facts
 from .board_json import board_to_json
 from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
-from .checks.history import last_ran
 from .config import load_declared, merged, results_dir
 from .engine.executor import execute, perform
 from .engine.graph import Task, plan
 from .engine.registry import is_quick
 from .engine.store import FOLDER, Store
-from .files import write_atomic
 from .infer import infer
 from .ingest import load_board
+from .results import KEEP, accept, last_ran, latest, prune, with_ids, write
 from .schematic import load_netlist
 
 STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP", "notrun": "NRUN"}
@@ -59,7 +58,7 @@ _last_id = ""
 
 def new_run_id(folder):
     """Name of a run: "YYYYmmdd-HHMMSS-mmm" (milliseconds). It never repeats in this process, always sorts after the one given
-    before, and skips a name whose <id>.json already exists in `folder`."""
+    before, and skips the name of a run that is already in `folder`."""
     global _last_id
     with _ids_lock:
         moment = datetime.now()
@@ -67,7 +66,7 @@ def new_run_id(folder):
             moment = max(moment, datetime.strptime(_last_id, "%Y%m%d-%H%M%S-%f") + timedelta(milliseconds=1))
         while True:
             candidate = moment.strftime("%Y%m%d-%H%M%S-") + f"{moment.microsecond // 1000:03d}"
-            if candidate > _last_id and not (Path(folder) / f"{candidate}.json").exists():
+            if candidate > _last_id and not any((Path(folder) / n).exists() for n in (candidate, f"{candidate}.json")):
                 _last_id = candidate
                 return candidate
             moment += timedelta(milliseconds=1)
@@ -105,7 +104,7 @@ def check_plan(project, inp):
                 for n in c.needs if not has_need(n, project, declared, nets, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None, "selectable": c.selectable,
-                    "selected": not c.selectable or c.id in chosen, "last_elapsed_s": times[c.id][2] if c.id in times else None})
+                    "selected": not c.selectable or c.id in chosen, "last_elapsed_s": times[c.id][1] if c.id in times else None})
     return out
 
 
@@ -127,7 +126,7 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
         raise ValueError(NOTHING_SELECTED)
     emit("progress", {"phase": "start", "id": stamp,
                       "checks": [{"id": c.id, "group": c.group, "title": c.title} for c in checks]})
-    rows, spent = {}, collections.Counter()
+    rows, spent, values = {}, collections.Counter(), {}
     by_id = {c.id: c for c in checks}
     first_current = next((c.id for c in checks if c.group == "Current" and c.id in chosen), None)
     ctx.cases()
@@ -138,7 +137,10 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
                              for name, why in ctx.skipped]
         row = {"id": check.id, "group": check.group, "title": check.title, "needs": check.needs, "status": res.status,
                "summary": res.summary, "elapsed_s": round(elapsed, 2), "took_s": round(elapsed, 2) if took is None else took, "kept": kept,
-               "findings": [asdict(f) for f in res.findings], "overlays": res.overlays, "data": res.data}
+               "findings": with_ids(check.id, [asdict(f) for f in res.findings]),
+               "overlays": [{k: v for k, v in o.items() if k != "npz"} for o in res.overlays], "data": res.data}
+        accept(row, ctx.raw.declared.accepted)
+        values.update({o["id"]: o["npz"] for o in res.overlays if "npz" in o})
         rows[check.id] = row
         emit("check", {k: row[k] for k in ("id", "group", "title", "status", "summary", "elapsed_s", "kept")} |
              {"findings": len(row["findings"]), "overlays": len(row["overlays"])})
@@ -158,7 +160,7 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
             if c.selectable and c.id not in chosen:
                 add(c, Result("notrun", NOT_SELECTED if mode == "full" or c.id not in selection(selected, checks) else NOT_QUICK))
             elif c.id in kept:
-                add(c, kept[c.id], kept=True, took=before[c.id][2] if c.id in before else 0.0)
+                add(c, kept[c.id], kept=True, took=before[c.id][1] if c.id in before else 0.0)
         execute(tasks, ctx, by_id, on_start, on_done, jobs)
         for c in checks:
             if not c.selectable:            # history: it compares the rows of this run
@@ -174,34 +176,22 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     counts = {s: sum(1 for r in out if r["status"] == s) for s in STATUS_LABEL}
     results = {"id": stamp, "version": __version__, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
                "elapsed_s": round(time.time() - t0, 2), "mode": mode, "counts": counts, "checks": out}
-    save(project, results)
-    write_report(project, results, config, ctx.raw.merged)
+    results = json.loads(json.dumps(results, default=_default))
+    write(project, results, values, report_of(project, results, config, ctx.raw.merged))
+    prune(project, ctx.raw.declared.run.get("keep", KEEP), [c.id for c in checks if c.selectable])
     ctx.store.prune()
     emit("done", {"id": stamp, "counts": counts, "elapsed_s": results["elapsed_s"]})
     return results
 
 
-def write_report(project, results, inp, config):
-    """report.html next to the results JSON; a report that fails to build never fails the run."""
+def report_of(project, results, inp, config):
+    """The HTML of the report; None when it fails to build, which never fails the run."""
     from . import report
     try:
         board = json.loads(inp.board_json) if inp.board_json else board_to_json(project, inp.board)
-        report.write(project, json.loads(json.dumps(results, default=_default)), board, config, store_of(project))
+        return report.build(project.name, results, board, config, store=store_of(project))
     except Exception:
         traceback.print_exc()
-
-
-def save(project, results):
-    folder = results_dir(project)
-    folder.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(results, default=_default, separators=(",", ":"))
-    write_atomic(folder / f"{results['id']}.json", text)
-    write_atomic(folder / "latest.json", text)
-
-
-def latest(project):
-    p = results_dir(project) / "latest.json"
-    return p.read_bytes() if p.exists() else None
 
 
 def format_line(row):

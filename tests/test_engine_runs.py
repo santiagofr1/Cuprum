@@ -47,7 +47,7 @@ def test_cancel_while_the_workers_solve(project):
     cancel.set()
     t.join(10)
     assert not t.is_alive() and out == [None] and time.monotonic() - t0 < 2
-    assert not list((proj.dir / "cuprum-results").glob("*.json"))
+    assert {p.name for p in (proj.dir / "cuprum-results").iterdir()} == {".cache"}
     import multiprocessing
     assert not multiprocessing.active_children()
 

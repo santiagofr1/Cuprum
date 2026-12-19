@@ -77,6 +77,7 @@ cuprum/
   solvers/                dc.py (current/voltage FEM on the grid), sections.py (cross sections of the copper and
                           their current), thermal.py (conductance network, pure numpy),
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
+  results.py              the results folder: write, read, queries, finding ids, accepted findings, retention
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
                           form.js with one form_*.js per tab (and form_heatsink.js), results.js, groups.js (one group of checks at a time:
@@ -136,14 +137,14 @@ A run works on the `State` and the declared values it started with and holds no 
 run counts for the next one.
 
 Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
-process, skipping a name whose file exists). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
+process, skipping a name already taken). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
 and the SSE events. Older names without milliseconds still sort before newer ones and show the same date in History.
 
 Cancelling: the worker processes are terminated (and killed if they are still there after 0.7 s), which takes under a second wherever they are.
 What runs in the main process checks `Context.stop` (from `progress`, the solver loops and `Context.run_process`, which starts every program in
 its own session, polls it every 0.1 s and kills its process group on cancel or timeout).
 
-Every file Cuprum writes (`cuprum.toml`, `latest.json` and `<id>.json`, `report.html`, `recent.json`) goes through `files.write_atomic`: the
+Every file Cuprum writes (`cuprum.toml`, `recent.json`, the files of a run) goes through `files.write_atomic`: the
 data is written to a temp file in the same folder, fsynced and renamed over the old one, so a crash leaves either the old or the new file.
 A symlink stays a link, the mode of an existing file is kept.
 
@@ -165,9 +166,13 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; body `{mode: "quick"}` (optional) leaves out the slow checks; 400 when nothing is selected; 409 while one is active |
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
-| GET | `/api/results/latest` | last results JSON |
+| GET | `/api/results` | the runs kept, newest first: `[{id, version, project, started, elapsed_s, mode, counts}]` |
+| GET | `/api/results/<id>` | a whole run in one JSON, maps included (`latest` is the newest one, here and below); 404 when there is none |
+| GET | `/api/results/<id>/summary` | the run without findings (`n_findings: {severity: n}` in each row) nor pictures |
+| GET | `/api/results/<id>/findings` | `{total, offset, findings}`; filters `check`, `group`, `severity`, `net`, `ref`, `new=1`; pages with `offset` and `limit` (100) |
+| GET | `/api/results/<id>/maps/<map id>` | one map as PNG |
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
-| GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
+| GET | `/api/report` | the report of the last run (`<id>/report.html`, built when missing or older than its `summary.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. Boards are loaded in the loader/runner thread, never in
 request handlers directly (handlers read cached data). Without a loaded project every project
@@ -531,7 +536,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Assembly | Polarity marks | diodes, LEDs, ICs, electrolytic and tantalum capacitors whose footprint has no graphic on a silkscreen layer | warn per part |
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
-| History | Changes | compares each check that ran with the newest earlier `cuprum-results/<timestamp>.json` in which that same check ran (status not `notrun`), walking back over the files; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (identity = check id + message with numbers replaced by `#` + position rounded to 1 mm). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+| History | Changes | compares each check that ran with the newest earlier run in which that same check ran (status not `notrun`), walking back over them; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (by their id, see "Results"; one accepted since then counts as none of them). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
 
 ## Solvers
 
@@ -588,11 +593,20 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 
 ## Results
 
-`cuprum-results/<id>.json` next to the project plus `latest.json` (overlay PNGs inline as base64, at most 1500 px), and `report.html`.
+`results.py` is the only code that knows the folder: `cuprum-results/<id>/` with `summary.json` (the run and its rows), `findings.json`, `maps/`
+(`.png`, at most 1500 px, and `.npz` with `values`, float32 with 4 figures and NaN outside the copper, and `bbox`) and `report.html`; `latest` holds the id
+of the newest. A run is written in a folder aside and renamed, so it is there whole or not at all. The `[run] keep` newest are kept (20), plus those
+History needs: the last one in which each check ran. The `<id>.json` files of version 0.1 are read and count like the others.
+
+Each finding has an `id`: a hash of its check, rule (or message without numbers), nets, parts and position rounded to 1 mm, so it is the same from
+one run to the next; `-2`, `-3` tell apart those that share everything. `[[accept]]` with an `id` and a `reason` turns the finding into a note
+(`data.accepted`) and the status of the row is worked out again from the ones left, unless it says something its findings do not.
+
+`results.read` (and `/api/results/<id>`) gives a run in one dict, with the maps inline as base64.
 Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {min, max, unit, label, stops}}`
 (`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
 and have no colour bar; the viewer mounts the string with `setOverlay`.
-`runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check and writes the report after saving the results.
+`runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check.
 `--run` prints `[PASS|WARN|FAIL|INFO|SKIP|NRUN] Group · Title — summary` per check and exits 1 on any FAIL of a check that ran.
 It runs the stored selection; `--only a,b` replaces it and `--skip a,b` removes from it (or from `--only`), where each token
 is a group name (any case) or a check id. An unknown token (the error lists the valid ones), nothing left to run, or
@@ -603,7 +617,7 @@ potential, temperature) are overlay images with a colour bar, one selector per c
 
 ## Report
 
-`cuprum/report.py` builds `cuprum-results/report.html` after every run (also `--run`) and serves it on `GET /api/report`: one file with
+`cuprum/report.py` builds the `report.html` of every run (also `--run`) and serves it on `GET /api/report`: one file with
 inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
 its own function scope, and `groups.js`, shared with the Run tab, the same way; then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
 requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.

@@ -5,6 +5,7 @@ import threading
 import numpy as np
 import pytest
 
+from boards_common import saved
 from cuprum.checks import Finding
 from cuprum.checks.thermal import _balance_findings
 from cuprum.solvers import thermal as th
@@ -133,7 +134,7 @@ def test_balance_in_the_run_tab_and_the_report(served):
         page.locator("#tabs button", has_text="Run").click()
         page.click("#run-btn")
         page.wait_for_selector("#report-open", timeout=120000)
-        data = json.loads((folder / "cuprum-results" / "latest.json").read_text())
+        data = saved(folder)
         thermal = next(r for r in data["checks"] if r["id"] == "thermal.map")
         b = thermal["data"]["scenarios"]["main"]["balance"]
         assert b["in"]["parts"] == pytest.approx(1.5) and b["error"] < 0.01 and abs(b["unplaced"]) < 1e-6

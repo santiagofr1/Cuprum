@@ -90,7 +90,7 @@ CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open http:/
    the checks that ran as collapsible blocks with their findings under a summary of each group (and the part
    temperatures under Thermal), the ones that did not run with
    the reason, and an appendix of all the inputs; "Save report" downloads it. It is also
-   written to `cuprum-results/report.html` after every run (see Results for folders with several projects).
+   written to `cuprum-results/<run>/report.html` after every run (see Results for folders with several projects).
 
 ## What the checks do
 
@@ -168,7 +168,14 @@ reason = "the gate is referenced to V_Load"
 rule = "voltage.low"         # a v_max declared lower than what the circuit allows, and rightly so
 net = "/V_sense"
 reason = "the ADC input never sees the op-amp rail"
+
+[[accept]]
+id = "3f2a9c01be"            # any finding, by its id: leave the mouse on it to see it
+reason = "measured on the prototype: 60 °C"
 ```
+
+An accepted finding stays in the list as a note and no longer counts for the result of its check. The id is the same in every run while the finding
+is about the same thing in the same place.
 
 A `v_max` declared lower than what op-amp outputs or resistors can put on the net is reported, and distances are
 judged with the higher voltage.
@@ -194,9 +201,11 @@ and the free memory allow. To use fewer, add to `cuprum.toml`:
 [run]
 jobs = 2            # worker processes; 1 = none
 memory_gb = 4       # memory they may take together
+keep = 20           # runs kept in cuprum-results; older ones are deleted
 ```
 
-`cuprum-results/` next to the project holds one JSON per run, `latest.json` and `report.html`
+`cuprum-results/` next to the project holds one folder per run: `summary.json`, `findings.json`, the maps (`maps/*.png`, and their values in
+`maps/*.npz` for numpy) and `report.html`. The file `latest` has the name of the newest one
 (`cuprum-results/<name>/` for each project of a folder that holds several). It is safe to add `cuprum-results/` to the
 project's `.gitignore`. See `docs/DESIGN.md` for the full design.
 

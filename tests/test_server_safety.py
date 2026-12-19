@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+from boards_common import put_run, saved
 from cuprum.project import find_project
 from cuprum.server import BoardStore, make_server
 from mini_board import write_mini
@@ -170,21 +171,17 @@ def test_write_atomic_failure_keeps_the_old_file(tmp_path, monkeypatch):
 
 
 def test_writers_go_through_write_atomic(tmp_path, monkeypatch):
-    from cuprum import config, picker, report, runner
+    from cuprum import config, picker
     from cuprum.config import Declared
     project = find_project(write_mini(tmp_path / "Mini"))
     calls = []
-    for mod in (config, runner, report, picker):
+    for mod in (config, picker):
         monkeypatch.setattr(mod, "write_atomic", lambda path, data, _m=mod: calls.append((_m.__name__, str(path))))
     config.save_toml(tmp_path / "x.toml", Declared(), "Mini")
-    runner.save(project, {"id": "20250101-000000-000"})
-    monkeypatch.setattr(report, "build", lambda *a, **k: "<html>")
-    report.write(project, {}, {}, {})
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     picker.recent_add("Mini", project.pro, project.dir)
     names = [c[0] for c in calls]
-    assert names.count("cuprum.runner") == 2 and {"cuprum.config", "cuprum.report", "cuprum.picker"} <= set(names)
-    assert {c[1].rsplit("/", 1)[1] for c in calls if c[0] == "cuprum.runner"} == {"20250101-000000-000.json", "latest.json"}
+    assert {"cuprum.config", "cuprum.picker"} <= set(names)
 
 
 # ---------------------------------------------------------------- helpers for the project-based tests
@@ -338,7 +335,7 @@ def start(fake):
 def results_files(store):
     from cuprum.config import results_dir
     folder = results_dir(store.project)
-    return sorted(p.name for p in folder.glob("*.json")) if folder.exists() else []
+    return sorted(p.name for p in folder.iterdir() if p.name != ".cache") if folder.exists() else []
 
 
 def test_cancel_in_the_middle_of_a_check(slow):
@@ -348,13 +345,13 @@ def test_cancel_in_the_middle_of_a_check(slow):
     t0 = time.time()
     assert call(slow.port, "POST", f"/api/run/{run_id}/cancel") == (200, {"id": run_id, "cancelling": True})
     assert wait_for(lambda: slow.store.run.finished, 3) and time.time() - t0 < 3
-    assert results_files(slow.store) == []                                         # neither latest.json nor <id>.json
+    assert results_files(slow.store) == []                                         # neither the run nor latest
     assert slow.store.state.results is None
     assert call(slow.port, "POST", f"/api/run/{run_id}/cancel")[0] == 409           # finished
     slow.state.mode = "quick"                                                       # a new run starts afterwards
     second = start(slow)
     assert wait_for(lambda: slow.store.run.finished, 10) and second
-    assert "latest.json" in results_files(slow.store)
+    assert "latest" in results_files(slow.store)
 
 
 def test_cancel_unknown_run_is_404(slow):
@@ -526,15 +523,13 @@ def test_without_a_run_the_form_waits_for_the_board_to_be_reloaded(busy):
 
 
 def test_report_is_built_from_the_results_on_disk(busy):
-    """A run that is ending has written latest.json before the state knows: the report must not go back to the old results."""
+    """A run that is ending is on disk before the state knows: the report must not go back to the old results."""
     folder = busy.folder / "cuprum-results"
-    newer = json.loads((folder / "latest.json").read_text())
-    newer["id"] = "20990101-000000-000"
-    (folder / "latest.json").write_text(json.dumps(newer))
-    (folder / "report.html").unlink()
+    newer = dict(saved(busy.folder), id="20990101-000000-000")
+    put_run(busy.store.project, newer, newer["id"])
     assert newer["id"] not in busy.store.state.results.decode()
     busy.store.report_html()
-    assert newer["id"] in (folder / "report.html").read_text()
+    assert newer["id"] in (folder / newer["id"] / "report.html").read_text()
 
 
 def test_a_free_point_is_checked_during_a_run(busy):
@@ -564,7 +559,7 @@ def test_new_run_id_skips_a_name_that_exists(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "datetime", Frozen)
     monkeypatch.setattr(runner, "_last_id", "")
     (tmp_path / "20300101-120000-005.json").write_text("{}")
-    (tmp_path / "20300101-120000-006.json").write_text("{}")
+    (tmp_path / "20300101-120000-006").mkdir()
     assert runner.new_run_id(tmp_path) == "20300101-120000-007"
     assert runner.new_run_id(tmp_path) == "20300101-120000-008"          # the clock has not moved: still after the last one
 
@@ -579,9 +574,9 @@ def test_two_runs_in_one_second_make_two_files_and_history_compares_them(slow):
     assert wait_for(lambda: slow.store.run.finished and slow.store.run.id == second, 20)
     assert first != second and first[:15] <= second[:15]
     folder = results_dir(slow.store.project)
-    assert (folder / f"{first}.json").exists() and (folder / f"{second}.json").exists()
-    latest = json.loads((folder / "latest.json").read_bytes())
-    assert latest["id"] == second == json.loads((folder / f"{second}.json").read_text())["id"]
+    assert (folder / first / "summary.json").exists() and (folder / second / "summary.json").exists()
+    latest = saved(slow.store.project.dir)
+    assert latest["id"] == second == (folder / "latest").read_text().strip()
     history = next(r for r in latest["checks"] if r["id"] == "history.changes")
     assert history["data"]["previous"] == first
 
@@ -601,7 +596,7 @@ def test_history_reads_old_and_new_names(slow):
     history = next(r for r in res["checks"] if r["id"] == "history.changes")
     assert history["data"]["previous"] == "20260101-120001"               # old names sort before newer ones, in order
     assert "2026-01-01 12:00:01" in history["summary"]
-    from cuprum.checks.history import last_ran
+    from cuprum.results import last_ran
     assert last_ran(store.project, ["assembly.slow"], "20260101-120000-500")["assembly.slow"][0] == "20260101-120000"
 
 
@@ -613,4 +608,4 @@ def test_run_state_id_is_the_file_name(slow):
     assert slow.store.run.id == run_id
     assert wait_for(lambda: slow.store.run.finished, 20)
     folder = results_dir(slow.store.project)
-    assert json.loads((folder / "latest.json").read_bytes())["id"] == run_id and (folder / f"{run_id}.json").exists()
+    assert saved(slow.store.project.dir)["id"] == run_id and (folder / run_id).is_dir()

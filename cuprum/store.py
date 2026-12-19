@@ -10,11 +10,13 @@ from shapely.geometry import Point
 from .board import board_facts
 from .board_json import board_to_json
 from .checks import selection
-from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, toml_revision, validate
+from .config import Ctx, inferred_json, load_declared, merged, save_toml, toml_path, toml_revision, validate
+from .files import write_atomic
 from .infer import infer
 from .ingest import load_board
 from .project import find_project
-from .runner import NOTHING_SELECTED, RunInput, RunState, check_plan, latest, store_of
+from .results import REPORT, latest, read, run_folder
+from .runner import NOTHING_SELECTED, RunInput, RunState, check_plan, store_of
 from .schematic import _stamp, load_netlist
 
 
@@ -168,13 +170,15 @@ class BoardStore:
         from . import report
         with self.report_lock:
             st = self.state
-            folder = results_dir(st.project)
-            path = folder / report.REPORT_NAME
-            if report.stale(path, folder / "latest.json"):
-                results = json.loads(latest(st.project) or st.results)     # the file: a run that is ending may be ahead of st
-                path = report.write(st.project, results, json.loads(st.json_bytes),
-                                    merged(st.project, st.facts, st.netlist, st.inferred))
-            return path.read_text(encoding="utf-8")
+            folder = run_folder(st.project, "latest")       # on disk: a run that is ending may be ahead of st
+            path = folder / REPORT
+            if not report.stale(path, folder / "summary.json"):
+                return path.read_text(encoding="utf-8")
+            text = report.build(st.project.name, read(st.project, folder.name), json.loads(st.json_bytes),
+                                merged(st.project, st.facts, st.netlist, st.inferred), store=store_of(st.project))
+            if folder.is_dir():
+                write_atomic(path, text)
+            return text
 
     # ---- configuration ----
     def config_json(self):

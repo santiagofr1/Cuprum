@@ -17,7 +17,7 @@ INPUTS = {
     "settings.nets": lambda ctx: keys.fingerprint(ctx.raw.merged["nets"]),
     "settings.currents": lambda ctx: keys.fingerprint(ctx.raw.merged["currents"]),
     "settings.parts": lambda ctx: keys.fingerprint(ctx.raw.declared.parts, ctx.raw.declared.heatsinks),
-    "settings.accepted": lambda ctx: keys.fingerprint(ctx.raw.declared.accepted),
+    "settings.accepted": lambda ctx: keys.fingerprint([a for a in ctx.raw.declared.accepted if a.get("rule")]),
     "project.files": lambda ctx: keys.project_files(ctx.raw.project),
     "tool.kicad_cli": lambda ctx: keys.tool("kicad-cli"),
     "tool.ngspice": lambda ctx: keys.tool("ngspice"),

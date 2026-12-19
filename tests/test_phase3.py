@@ -12,7 +12,7 @@ import urllib.request
 import numpy as np
 import pytest
 
-from boards_common import REPO, copy_into, load_env  # noqa: E402
+from boards_common import REPO, copy_into, load_env, saved  # noqa: E402
 from cuprum.board import board_facts
 from cuprum.ingest import load_board  # noqa: E402
 from cuprum.checks import all_checks  # noqa: E402
@@ -131,7 +131,7 @@ def test_without_data(tmp_path):
     assert by["current.density"]["status"] == "skipped" and "No current cases" in by["current.density"]["summary"]
     assert by["current.capacity"]["status"] == "info" and by["current.capacity"]["findings"]
     assert by["voltage.clearance"]["status"] in ("warn", "fail", "info")     # voltages are missing: never a pass
-    assert (folder / "cuprum-results" / "latest.json").exists()
+    assert (folder / "cuprum-results" / "latest").exists()
 
 
 def test_formulas():
@@ -201,7 +201,7 @@ def test_cli_run(tmp_path):
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[")]
     assert len(lines) == len(all_checks()) and all(ln.split("]")[0][1:] in ("PASS", "WARN", "FAIL", "INFO", "SKIP") for ln in lines)
     assert (p.returncode == 1) == any(ln.startswith("[FAIL]") for ln in lines)
-    data = json.loads((folder / "cuprum-results" / "latest.json").read_text())
+    data = saved(folder)
     assert data["project"] == "Load" and data["checks"]
 
 

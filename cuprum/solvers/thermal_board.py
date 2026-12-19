@@ -6,8 +6,9 @@ from typing import Dict, List
 
 import numpy as np
 
-from ..geometry import MM, Grid, net_copper, outline, pad_geom, via_layer_ids
+from ..geometry import Grid
 from . import thermal as th
+from .dc import bridges
 
 MAX_CELLS = 400_000
 STEP_MM = 0.5
@@ -101,10 +102,10 @@ class ThermalResult:
 
 def grid_for(board, step=STEP_MM, max_cells=MAX_CELLS):
     """Grid over the whole board, coarsened until it has at most max_cells cells."""
-    g = Grid(board, step)
+    g = Grid(step, board.bbox)
     if g.nx * g.ny > max_cells:
         w, h = g.bbox[2] - g.bbox[0], g.bbox[3] - g.bbox[1]
-        g = Grid(board, math.ceil(math.sqrt(w * h / max_cells) / 0.05) * 0.05)
+        g = Grid(math.ceil(math.sqrt(w * h / max_cells) / 0.05) * 0.05, board.bbox)
     return g
 
 
@@ -113,47 +114,33 @@ def copper_fill(board, grid, stack):
     s = grid.step
     bb = (grid.x0 - s / 4, grid.y0 - s / 4, grid.x0 - s / 4 + (2 * grid.nx - 1.5) * s / 2,
           grid.y0 - s / 4 + (2 * grid.ny - 1.5) * s / 2)
-    fine = Grid(board, s / 2, bb)
+    fine = Grid(s / 2, bb)
     out = []
-    for lid in stack.ids:
-        m = fine.raster(net_copper(board, None, lid))[:2 * grid.ny, :2 * grid.nx]
+    for name in stack.names:
+        m = fine.raster(board.copper(None, name))[:2 * grid.ny, :2 * grid.nx]
         out.append(m.reshape(grid.ny, 2, grid.nx, 2).mean(axis=(1, 3)))
     return out
 
 
 def board_vias(board, grid, stack):
     """(i, j, k0, k1, drill_mm) of every via and plated hole spanning at least two copper layers."""
-    import pcbnew
-    pos = {lid: k for k, lid in enumerate(stack.ids)}
-    out = []
-    for t in board.GetTracks():
-        if t.GetClass() == "PCB_VIA":
-            ks = sorted(pos[i] for i in via_layer_ids(board, t) if i in pos)
-            if len(ks) >= 2:
-                out.append((*grid.cell(MM(t.GetPosition().x), MM(t.GetPosition().y)), ks[0], ks[-1], MM(t.GetDrillValue())))
-    for fp in board.GetFootprints():
-        for p in fp.Pads():
-            if p.HasHole() and p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH:
-                ks = sorted(pos[i] for i in stack.ids if p.IsOnLayer(i))
-                d = p.GetDrillSize()
-                if len(ks) >= 2:
-                    out.append((*grid.cell(MM(p.GetPosition().x), MM(p.GetPosition().y)), ks[0], ks[-1], MM(max(d.x, d.y))))
+    out = [(*grid.cell(b["x"], b["y"]), b["span"][0], b["span"][-1], b["drill"]) for b in bridges(board, None, stack)]
     return [v for v in out if 0 <= v[0] < grid.ny and 0 <= v[1] < grid.nx]
 
 
 def part_cells(board, grid, stack, inside, ref):
     """Boolean mask per layer of the cells under the pads of a part (None when the part has no pad inside the board)."""
-    fp = board.FindFootprintByReference(ref)
+    fp = board.footprint(ref)
     if fp is None:
         return None
-    masks = [np.zeros(inside.shape, bool) for _ in stack.ids]
-    for p in fp.Pads():
-        for k, lid in enumerate(stack.ids):
-            if not p.IsOnLayer(lid):
+    masks = [np.zeros(inside.shape, bool) for _ in stack.names]
+    for p in fp.pads:
+        for k, name in enumerate(stack.names):
+            if name not in p.shapes:
                 continue
-            m = grid.raster(pad_geom(p, lid))
+            m = grid.raster(p.shapes[name])
             if not m.any():
-                i, j = grid.cell(MM(p.GetPosition().x), MM(p.GetPosition().y))
+                i, j = grid.cell(p.x, p.y)
                 if 0 <= i < grid.ny and 0 <= j < grid.nx:
                     m[i, j] = True
             masks[k] |= m
@@ -196,10 +183,10 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
     say = progress or (lambda m: None)
     t0 = time.time()
     grid = grid_for(board, step, max_cells)
-    inside = grid.raster(outline(board))
+    inside = grid.raster(board.outline)
     say(f"Thermal grid {grid.nx} x {grid.ny} cells of {grid.step:g} mm, {len(stack.names)} layers")
     fill = copper_fill(board, grid, stack)
-    L = len(stack.ids)
+    L = len(stack.names)
     model = th.Model(grid.step, inside, [stack.copper_um[n] * 1e-6 for n in stack.names], fill, list(stack.gaps_mm),
                     board_mm * 1e-3 / L, [np.zeros(inside.shape) for _ in range(L)], env["ambient"], env["airflow"],
                     env["speed"], board_vias(board, grid, stack), vertical_scale)

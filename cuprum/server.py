@@ -179,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(403, str(e))
         except ProjectError as e:
             return self._error(400, str(e))
-        except Exception as e:  # pcbnew raises plain RuntimeError/IOError
+        except Exception as e:  # a board that cannot be read
             return self._error(400, f"Could not load {path}: {e}")
         picker.recent_add(project.name, project.pro or project.pcb, project.dir)
         self._send(200, self.store.board_payload(), "application/json")

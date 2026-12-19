@@ -1,12 +1,6 @@
 """Board -> JSON for the viewer (see docs/DESIGN.md, "Board JSON")."""
-import sys
-
-sys.path.append("/usr/lib/python3/dist-packages")
-import pcbnew  # noqa: E402
-from shapely.geometry import box  # noqa: E402
-
-from .board import copper_layers, parse_stackup  # noqa: E402
-from .geometry import MM, copper_by_net, outline, pad_geom, poly_set, via_layer_ids  # noqa: E402
+from shapely.geometry import box
+from shapely.ops import unary_union
 
 
 def _ring(coords):
@@ -34,96 +28,41 @@ def geom_to_path(geom, simplify=0.005):
     return " ".join(r for r in out if r)
 
 
-def _fab_or_pad_shape(fp, side):
-    """Footprint outline: courtyard, else fab graphics bbox, else pad bbox."""
-    layer = pcbnew.F_CrtYd if side == "F" else pcbnew.B_CrtYd
-    try:
-        cy = poly_set(fp.GetCourtyard(layer))
-        if not cy.is_empty:
-            return cy
-    except Exception:
-        pass
-    fab = pcbnew.F_Fab if side == "F" else pcbnew.B_Fab
-    boxes = [it.GetBoundingBox() for it in fp.GraphicalItems() if it.GetLayer() == fab]
-    if boxes:
-        x0 = min(MM(b.GetLeft()) for b in boxes)
-        y0 = min(MM(b.GetTop()) for b in boxes)
-        x1 = max(MM(b.GetRight()) for b in boxes)
-        y1 = max(MM(b.GetBottom()) for b in boxes)
-        return box(x0, y0, x1, y1)
-    pads = [p.GetBoundingBox() for p in fp.Pads()]
-    if pads:
-        return box(min(MM(b.GetLeft()) for b in pads), min(MM(b.GetTop()) for b in pads),
-                   max(MM(b.GetRight()) for b in pads), max(MM(b.GetBottom()) for b in pads))
-    return box(MM(fp.GetPosition().x) - 0.5, MM(fp.GetPosition().y) - 0.5,
-               MM(fp.GetPosition().x) + 0.5, MM(fp.GetPosition().y) + 0.5)
+def _body(fp):
+    """Footprint outline: courtyard, else the box of its fabrication drawings, else the box of its pads."""
+    if not fp.courtyard.is_empty:
+        return fp.courtyard
+    if fp.fab_box:
+        return box(*fp.fab_box)
+    pads = unary_union([g for p in fp.pads for g in p.shapes.values()])
+    return box(*pads.bounds) if not pads.is_empty else box(fp.x - 0.5, fp.y - 0.5, fp.x + 0.5, fp.y + 0.5)
 
 
 def board_to_json(project, board):
-    layers = copper_layers(board)
-    names = {i: n for i, n in layers}
-    stack = parse_stackup(project.pcb)
-    bb = board.GetBoardEdgesBoundingBox()
-    out_geom = outline(board)
-
-    nets = [{"code": n.GetNetCode(), "name": n.GetNetname()}
-            for n in board.GetNetInfo().NetsByNetcode().values() if n.GetNetCode() != 0]
-
+    code = lambda net: board.nets.get(net, 0)
+    r3 = lambda v: round(v, 3)
     copper = {}
-    for lid, name in layers:
-        entries = []
-        for code, geom in sorted(copper_by_net(board, lid).items()):
-            d = geom_to_path(geom)
-            if d:
-                entries.append({"net": code, "d": d})
-        copper[name] = entries
-
-    pads = []
-    for fp in board.GetFootprints():
-        ref = fp.GetReference()
-        for pad in fp.Pads():
-            cu = [names[i] for i, _ in layers if pad.IsOnLayer(i)]
-            if not cu:
-                continue
-            first = next(i for i, _ in layers if pad.IsOnLayer(i))
-            drill = pad.GetDrillSize()
-            pads.append({
-                "id": f"{ref}.{pad.GetNumber()}", "ref": ref, "num": str(pad.GetNumber()),
-                "net": pad.GetNetCode(), "layers": cu,
-                "x": round(MM(pad.GetPosition().x), 3), "y": round(MM(pad.GetPosition().y), 3),
-                "drill": round(MM(max(drill.x, drill.y)), 3),
-                "d": geom_to_path(pad_geom(pad, first), 0.002),
-            })
-
-    vias = []
-    for t in board.GetTracks():
-        if t.GetClass() != "PCB_VIA":
-            continue
-        ids = via_layer_ids(board, t)
-        vias.append({"x": round(MM(t.GetPosition().x), 3), "y": round(MM(t.GetPosition().y), 3),
-                     "dia": round(MM(t.GetWidth(ids[0])), 3), "drill": round(MM(t.GetDrillValue()), 3),
-                     "net": t.GetNetCode(), "layers": [names[i] for i in ids]})
-
+    for name in board.layer_names:
+        paths = {n: geom_to_path(g) for n, g in board.copper_by_net(name, pads=False, vias=False).items()}
+        paths[""] = geom_to_path(board.copper("", name, pads=False, vias=False))
+        copper[name] = [{"net": code(n), "d": d} for n, d in sorted(paths.items(), key=lambda i: code(i[0])) if d]
+    pads = [{"id": p.id, "ref": p.ref, "num": p.number, "net": code(p.net), "layers": list(p.layers), "x": r3(p.x), "y": r3(p.y),
+             "drill": r3(max(p.drill)), "d": geom_to_path(p.shapes[p.layers[0]], 0.002)} for p in board.pads() if p.layers]
+    vias = [{"x": r3(v.x), "y": r3(v.y), "dia": r3(v.diameter[v.layers[0]]), "drill": r3(v.drill), "net": code(v.net),
+             "layers": list(v.layers)} for v in board.vias]
     footprints = []
-    for fp in board.GetFootprints():
-        side = "B" if fp.IsFlipped() else "F"
-        shape = _fab_or_pad_shape(fp, side)
-        x0, y0, x1, y1 = shape.bounds
-        footprints.append({
-            "ref": fp.GetReference(), "value": fp.GetValue(), "side": side,
-            "x": round(MM(fp.GetPosition().x), 3), "y": round(MM(fp.GetPosition().y), 3),
-            "bbox": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
-            "d": geom_to_path(shape, 0.005),
-        })
-
+    for fp in board.footprints:
+        shape = _body(fp)
+        footprints.append({"ref": fp.ref, "value": fp.value, "side": fp.side, "x": r3(fp.x), "y": r3(fp.y),
+                           "bbox": [r3(v) for v in shape.bounds], "d": geom_to_path(shape, 0.005)})
+    stack = board.stackup
     return {
         "project": project.name,
-        "bbox": [round(MM(bb.GetLeft()), 3), round(MM(bb.GetTop()), 3),
-                 round(MM(bb.GetRight()), 3), round(MM(bb.GetBottom()), 3)],
-        "outline": geom_to_path(out_geom, 0.005),
-        "layers": [{"name": n, "index": k, "copper_um": stack["copper_um"].get(n, 35.0)}
-                   for k, (_, n) in enumerate(layers)],
+        "bbox": [r3(v) for v in board.bbox],
+        "outline": geom_to_path(board.outline, 0.005),
+        "layers": [{"name": n, "index": k, "copper_um": stack["copper_um"].get(n, 35.0)} for k, n in enumerate(board.layer_names)],
         "stackup": {"board_thickness_mm": stack["board_thickness_mm"], "dielectrics": stack["dielectrics"],
                     "provenance": stack["provenance"]},
-        "nets": nets, "copper": copper, "pads": pads, "vias": vias, "footprints": footprints,
+        "nets": [{"code": c, "name": n} for n, c in board.nets.items()],
+        "copper": copper, "pads": pads, "vias": vias, "footprints": footprints,
     }

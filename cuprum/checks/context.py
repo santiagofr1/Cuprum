@@ -14,6 +14,7 @@ MISSING_TEXT = {
     "currents": ("No current cases declared: declare at least one in the Currents tab.", 2),
     "v_max": ("Maximum net voltages are missing: fill them in the Nets tab.", 1),
     "schematic": ("The project has no schematic (or kicad-cli could not read it).", None),
+    "kicad_files": ("This is a snapshot: the check needs the KiCad files of the project.", None),
     "kicad_cli": ("kicad-cli was not found in PATH.", None),
     "heat": ("No heat sources: declare a part power in the Parts tab or add a current case.", 3),
 }
@@ -27,7 +28,7 @@ def case_problem(c):
     return None
 
 
-def has_need(need, declared, nets, netlist):
+def has_need(need, project, declared, nets, netlist):
     """Is a data need met? `nets` is merged()['nets']. Needs no board, so the plan can be built while a run holds it."""
     if need == "currents":
         return any(case_problem(c) is None for c in declared.currents)
@@ -40,6 +41,8 @@ def has_need(need, declared, nets, netlist):
                 any(c.fields.get("Cuprum_P") for c in netlist.components.values()))
     if need == "schematic":
         return bool(netlist.components)
+    if need == "kicad_files":
+        return not project.is_snapshot
     if need == "kicad_cli":
         return shutil.which("kicad-cli") is not None
     return True
@@ -80,9 +83,8 @@ class Context:
 
     def __post_init__(self):
         self._pads = {}
-        for fp in self.board.GetFootprints():
-            for p in fp.Pads():
-                self._pads.setdefault(f"{fp.GetReference()}.{p.GetNumber()}", []).append(p)
+        for p in self.board.pads():
+            self._pads.setdefault(p.id, []).append(p)
         self._nets = {n["name"]: n for n in self.merged["nets"]}
         self.skipped = []          # [(case name, reason)] of cases that cannot be solved
 
@@ -129,7 +131,7 @@ class Context:
 
     # ---- data availability ----
     def has(self, need):
-        return has_need(need, self.declared, self.merged["nets"], self.netlist)
+        return has_need(need, self.project, self.declared, self.merged["nets"], self.netlist)
 
     def missing(self, needs):
         return [n for n in needs if not self.has(n)]

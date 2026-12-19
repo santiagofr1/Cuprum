@@ -6,16 +6,13 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-from .. import fab_rules
-from ..geometry import MM
-from . import Check, Finding, Result, fmt, register
+from shapely.geometry import Point
 
-sys.path.append("/usr/lib/python3/dist-packages")
-import pcbnew  # noqa: E402
+from .. import fab_rules
+from . import Check, Finding, Result, fmt, register
 
 FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
 IGNORE = shutil.ignore_patterns("*-backups", "cuprum-results", ".git", "fp-info-cache", "*.lck", "*.kicad_prl")
@@ -127,7 +124,7 @@ def drc_courtyards(ctx):
     """Courtyard overlaps DRC reports, whether or not the DRC check is selected; empty without kicad-cli or when DRC fails."""
     if "drc_courtyards" not in ctx.cache:
         items = []
-        if ctx.has("kicad_cli"):
+        if ctx.has("kicad_files") and ctx.has("kicad_cli"):
             try:
                 items = _courtyard_items(_drc_report(ctx))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
@@ -221,8 +218,7 @@ def _erc(ctx):
 
 def _fab_limits(ctx, fab):
     """(limits of fab_rules, provenance of the copper weight used per layer)."""
-    stack = ctx.stack
-    names = {ctx.board.GetStandardLayerName(i): n for i, n in zip(stack.ids, stack.names)}  # rules need F.Cu, not a renamed layer
+    names = {l.std: l.name for l in ctx.board.layers}  # rules need F.Cu, not a renamed layer
     entries = {std: ctx.stackup_entry(n) for std, n in names.items()}
     lim = fab_rules.limits(fab, {std: e["value"] for std, e in entries.items()}, len(names))
     prov = [ctx.prov(f"copper {names[std]} {v['copper_um']:g} um ({v['oz']:g} oz): track {v['track_mm']:g} mm, "
@@ -266,15 +262,22 @@ def _cos(a, b):
     return (a[0] * b[0] + a[1] * b[1]) / size if size else -1
 
 
+NM = 1e6               # per mm: KiCad works in whole nanometres, and the ends of two tracks that meet are the same there
+
+
+def _nm(point):
+    return tuple(round(v * NM) for v in point)
+
+
 def _joints(tracks):
     """{(net, layer, x, y): [vector of every leg leaving that point]}. A track that ends on the middle of another one
     of its net and layer splits it there."""
     joints, groups = collections.defaultdict(list), collections.defaultdict(list)
     for t in tracks:
-        a, b = t.GetStart(), t.GetEnd()
-        groups[(t.GetNetname(), t.GetLayer())].append(((a.x, a.y), (b.x, b.y), t.GetWidth() / 2))
+        a, b = _nm(t.start), _nm(t.end)
+        groups[(t.net, t.layer)].append((a, b, t.width * NM / 2))
         for p, q in ((a, b), (b, a)):
-            joints[(t.GetNetname(), t.GetLayer(), p.x, p.y)].append((q.x - p.x, q.y - p.y))
+            joints[(t.net, t.layer, *p)].append((q[0] - p[0], q[1] - p[1]))
     for (net, layer, x, y), legs in joints.items():
         for (ax, ay), (bx, by), half in groups[(net, layer)]:
             dx, dy = bx - ax, by - ay
@@ -317,9 +320,9 @@ def track_overlaps(tracks):
     same line."""
     groups = collections.defaultdict(list)
     for t in tracks:
-        a, b = (t.GetStart().x, t.GetStart().y), (t.GetEnd().x, t.GetEnd().y)
+        a, b = _nm(t.start), _nm(t.end)
         if a != b:
-            groups[(t.GetNetname(), t.GetLayer())].append((a, b))
+            groups[(t.net, t.layer)].append((a, b))
     out = []
     for (net, layer), segments in sorted(groups.items()):
         for i, first in enumerate(segments):
@@ -338,23 +341,26 @@ def track_overlaps(tracks):
     return out
 
 
+PAD_EDGE_MM = 0.005    # pad polygons are drawn inside the round edges by up to this much
+
+
 def track_corners(board):
     """[(kind "right" | "acute" | "overlap", net name, layer name, x, y)]: where straight tracks of one net and layer
     meet at 90 degrees or less outside pads and vias (a branch at 45 degrees off a track that goes through is not one),
     and where they lie on top of each other."""
-    tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
-    vias = {(v.GetPosition().x, v.GetPosition().y) for v in board.GetTracks() if v.GetClass() == "PCB_VIA"}
+    tracks = [t for t in board.tracks if t.mid is None]
+    vias = {_nm((v.x, v.y)) for v in board.vias}
     pads = collections.defaultdict(list)
-    for fp in board.GetFootprints():
-        for p in fp.Pads():
-            pads[p.GetNetname()].append(p)
+    for p in board.pads():
+        for name, shape in p.shapes.items():
+            pads[(p.net, name)].append(shape)
     out = []
     for (net, layer, x, y), legs in sorted(_joints(tracks).items()):
         kinds = _kinds(legs)
-        if not kinds or (x, y) in vias or any(p.IsOnLayer(layer) and p.HitTest(pcbnew.VECTOR2I(x, y)) for p in pads[net]):
+        if not kinds or (x, y) in vias or any(s.dwithin(Point(x / NM, y / NM), PAD_EDGE_MM) for s in pads[(net, layer)]):
             continue
-        out += [(kind, net, board.GetLayerName(layer), MM(x), MM(y)) for kind in kinds]
-    return out + [("overlap", net, board.GetLayerName(layer), MM(x), MM(y))
+        out += [(kind, net, layer, x / NM, y / NM) for kind in kinds]
+    return out + [("overlap", net, layer, x / NM, y / NM)
                   for net, layer, x, y in track_overlaps(tracks)]
 
 
@@ -394,9 +400,9 @@ def _stackup(ctx):
 
 
 register(
-    Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_cli"], _drc),
-    Check("integrity.erc", "Integrity", "ERC", ["kicad_cli", "schematic"], _erc),
-    Check("integrity.fab", "Integrity", "Fab rules", ["kicad_cli"], _fab),
+    Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_files", "kicad_cli"], _drc),
+    Check("integrity.erc", "Integrity", "ERC", ["kicad_files", "kicad_cli", "schematic"], _erc),
+    Check("integrity.fab", "Integrity", "Fab rules", ["kicad_files", "kicad_cli"], _fab),
     Check("integrity.angles", "Integrity", "Track angles", [], _angles),
     Check("integrity.stackup", "Integrity", "Stackup", [], _stackup),
 )

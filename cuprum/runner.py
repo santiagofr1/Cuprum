@@ -83,7 +83,7 @@ def check_plan(project, inp):
     out = []
     for c in checks:
         miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]}
-                for n in c.needs if not has_need(n, declared, nets, inp.netlist)]
+                for n in c.needs if not has_need(n, project, declared, nets, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None, "selectable": c.selectable,
                     "selected": not c.selectable or c.id in chosen, "last_elapsed_s": times[c.id][2] if c.id in times else None})
@@ -212,7 +212,7 @@ class RunState:
 
     def _work(self):
         try:
-            with self.store.lock:  # pcbnew is not thread safe: the run owns the board
+            with self.store.lock:  # a run works on one State: no reload meanwhile
                 st = self.store.state
                 if st.project.pcb.stat().st_mtime != st.mtime:
                     self.store.reload_if_changed()

@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 
 from boards_common import REPO, copy_into, load_env  # noqa: E402
-from cuprum.board import board_facts, load_board  # noqa: E402
+from cuprum.board import board_facts
+from cuprum.ingest import load_board  # noqa: E402
 from cuprum.checks import all_checks  # noqa: E402
 from cuprum.checks.voltage_clear import held_voltage, required_mm  # noqa: E402
 from cuprum.infer import infer  # noqa: E402
@@ -123,7 +124,7 @@ def test_without_data(tmp_path):
     folder = copy_project(tmp_path, toml=None)
     project = find_project(folder)
     board = load_board(project.pcb)
-    facts = board_facts(project, board)
+    facts = board_facts(board)
     nl = load_netlist(project)
     res = run_all(project, RunInput(board, facts, nl, infer(project, facts, nl)))
     by = {c["id"]: c for c in res["checks"]}

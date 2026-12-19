@@ -1,47 +1,22 @@
 """Vias under a thermal pad are only asked for when another layer has copper of its net to take the heat."""
-import sys
 from types import SimpleNamespace
 
 import pytest
+from shapely.geometry import Polygon, box
 
-sys.path.append("/usr/lib/python3/dist-packages")
-pcbnew = pytest.importorskip("pcbnew")
-
-from cuprum.checks import thermal  # noqa: E402
-from cuprum.values import Value  # noqa: E402
-
-at = lambda x, y: pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
+from cuprum.checks import thermal
+from cuprum.model.board import BoardModel, Footprint, Layer, Pad, Track
+from cuprum.values import Value
 
 
 def board_with_tab(back_copper_at=None, width=3):
     """A part with a large SMD pad on F.Cu and two small ones; optionally a wide track of its net on B.Cu."""
-    board = pcbnew.BOARD()
-    net = pcbnew.NETINFO_ITEM(board, "/OUT")
-    board.Add(net)
-    fp = pcbnew.FOOTPRINT(board)
-    fp.SetReference("U1")
-    for number, x, size in (("2", 50, 4.0), ("1", 44, 1.0), ("3", 56, 1.0)):
-        pad = pcbnew.PAD(fp)
-        pad.SetNumber(number)
-        pad.SetAttribute(pcbnew.PAD_ATTRIB_SMD)
-        pad.SetSize(pcbnew.VECTOR2I(pcbnew.FromMM(size), pcbnew.FromMM(size)))
-        layers = pcbnew.LSET()
-        layers.AddLayer(pcbnew.F_Cu)
-        pad.SetLayerSet(layers)
-        pad.SetPosition(at(x, 50))
-        if number == "2":
-            pad.SetNet(net)
-        fp.Add(pad)
-    board.Add(fp)
-    if back_copper_at is not None:
-        t = pcbnew.PCB_TRACK(board)
-        t.SetStart(at(45, back_copper_at))
-        t.SetEnd(at(55, back_copper_at))
-        t.SetWidth(pcbnew.FromMM(width))
-        t.SetLayer(pcbnew.B_Cu)
-        t.SetNet(net)
-        board.Add(t)
-    return board
+    pads = tuple(Pad("U1", number, "/OUT" if number == "2" else "", "smd", x, 50, (size, size), (0, 0),
+                     {"F.Cu": box(x - size / 2, 50 - size / 2, x + size / 2, 50 + size / 2)})
+                 for number, x, size in (("2", 50, 4.0), ("1", 44, 1.0), ("3", 56, 1.0)))
+    tracks = () if back_copper_at is None else (Track("/OUT", "B.Cu", (45, back_copper_at), (55, back_copper_at), width),)
+    return BoardModel((Layer("F.Cu", "F.Cu"), Layer("B.Cu", "B.Cu")), {"/OUT": 1}, {}, (40, 40, 60, 60), Polygon(), tracks,
+                      footprints=(Footprint("U1", "AMS1117", "", "F", 50, 50, True, pads),))
 
 
 def run(board, monkeypatch):

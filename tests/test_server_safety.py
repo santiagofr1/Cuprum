@@ -510,16 +510,7 @@ def test_forms_answer_while_a_run_holds_the_lock(busy):
     assert status == 200 and "ambient_c = 41" in (folder / "cuprum.toml").read_text()
     pads = {"currents": [{"name": "p", "net": "/A", "fault_amps": 0,
                           "injections": [{"pad": "J1.1", "amps": 1}, {"pad": "R1.1", "amps": -1}]}]}
-    assert timed(lambda: call(port, "PUT", "/api/config", pads))[0] == 200          # pads need no pcbnew
-
-
-def test_a_free_point_needs_the_board_and_waits_for_the_run(busy):
-    status, out = timed(lambda: call(busy.port, "PUT", "/api/config", FREE))
-    assert status == 409 and "free point cannot be checked while a run is in progress" in out["error"]
-    assert not (busy.folder / "cuprum.toml").exists() or "currents" not in (busy.folder / "cuprum.toml").read_text()
-    busy.release.set()
-    busy.store.run = None
-    assert wait_for(lambda: call(busy.port, "PUT", "/api/config", FREE)[0] == 200, 10)
+    assert timed(lambda: call(port, "PUT", "/api/config", pads))[0] == 200
 
 
 def test_without_a_run_the_form_waits_for_the_board_to_be_reloaded(busy):
@@ -546,10 +537,7 @@ def test_report_is_built_from_the_results_on_disk(busy):
     assert newer["id"] in (folder / "report.html").read_text()
 
 
-def test_a_free_point_with_cached_copper_is_checked_during_a_run(busy):
-    st = busy.store.state
-    from shapely.geometry import box
-    st.copper[("/A", "F.Cu")] = box(10, 7, 30, 9)                  # as if computed before
+def test_a_free_point_is_checked_during_a_run(busy):
     assert timed(lambda: call(busy.port, "PUT", "/api/config", FREE))[0] == 200
     bad = {"currents": [dict(FREE["currents"][0], injections=[{"pad": "J1.1", "amps": 1},
                                                               {"x": 20, "y": 15, "layer": "F.Cu", "amps": -1}])]}

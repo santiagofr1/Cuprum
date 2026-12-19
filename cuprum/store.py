@@ -1,18 +1,18 @@
-"""The loaded project: one State object replaced as a whole, all pcbnew work under one lock."""
+"""The loaded project: one State object replaced as a whole, loading and runs under one lock."""
 import gzip
 import json
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from shapely.geometry import Point
 
-from .board import board_facts, load_board
+from .board import board_facts
 from .board_json import board_to_json
 from .checks import selection
 from .config import Ctx, inferred_json, load_declared, merged, results_dir, save_toml, toml_path, toml_revision, validate
-from .geometry import net_copper
 from .infer import infer
+from .ingest import load_board
 from .project import find_project
 from .runner import NOTHING_SELECTED, RunInput, RunState, check_plan, latest
 from .schematic import _stamp, load_netlist
@@ -41,15 +41,13 @@ class State:
     inferred: Any = None
     sch_stamp: Any = None
     results: Any = None                 # bytes of the last results JSON
-    copper: dict = field(default_factory=dict)
-    copper_lock: Any = field(default_factory=threading.Lock, repr=False)    # guards `copper` (two requests, one run)
 
     @classmethod
     def load(cls, project):
         mtime = project.pcb.stat().st_mtime
         board = load_board(project.pcb)
         raw = json.dumps(board_to_json(project, board), separators=(",", ":")).encode()
-        st = cls(project, board, board_facts(project, board), raw, gzip.compress(raw, 5), mtime)
+        st = cls(project, board, board_facts(board), raw, gzip.compress(raw, 5), mtime)
         st.reinfer()
         st.results = latest(project)
         return st
@@ -66,21 +64,8 @@ class State:
         p = self.project
         return {"name": p.name, "dir": str(p.dir), "pro": str(p.pro or p.pcb)}
 
-    def has_copper(self, net, layer):
-        """Is the copper of (net, layer) already computed, so point_in_net needs no pcbnew?"""
-        with self.copper_lock:
-            return (net, layer) in self.copper
-
     def point_in_net(self, x, y, layer, net):
-        """Needs pcbnew unless has_copper: the caller holds the store lock."""
-        key = (net, layer)
-        with self.copper_lock:
-            shape = self.copper.get(key)
-        if shape is None:
-            shape = net_copper(self.board, net, self.board.GetLayerID(layer))
-            with self.copper_lock:
-                self.copper.setdefault(key, shape)
-        return shape.buffer(1e-6).contains(Point(x, y))
+        return self.board.copper(net, layer).buffer(1e-6).contains(Point(x, y))
 
 
 class BoardStore:
@@ -173,7 +158,7 @@ class BoardStore:
         return True
 
     def plan_json(self):
-        """The check plan from cached state: never waits for a run and never touches pcbnew."""
+        """The check plan from cached state: never waits for a run."""
         self.reload_if_changed(wait=False)
         st = self.state
         return check_plan(st.project, st.run_input())
@@ -220,17 +205,7 @@ class BoardStore:
         st = self.state
         pads = {p["id"]: p["net"] for p in st.facts["pads"]}
 
-        def point_in_net(x, y, layer, net):
-            """Checks a free point; only copper that is not computed yet needs pcbnew, and so the lock a run holds."""
-            if st.has_copper(net, layer):
-                return st.point_in_net(x, y, layer, net)
-            if not self.lock.acquire(blocking=not self._running()):
-                raise Busy("A free point cannot be checked while a run is in progress; wait for it to finish or cancel it")
-            try:
-                return st.point_in_net(x, y, layer, net)
-            finally:
-                self.lock.release()
-        ctx = Ctx(st.facts["nets"], st.facts["layers"], pads.get, point_in_net)
+        ctx = Ctx(st.facts["nets"], st.facts["layers"], pads.get, st.point_in_net)
         declared, errors = validate(raw, ctx)
         if errors:
             return None, errors

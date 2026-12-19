@@ -8,8 +8,9 @@ import pytest
 
 
 from boards_common import BOARDS  # noqa: E402
-from cuprum.board import copper_layers, load_board, parse_stackup  # noqa: E402
 from cuprum.board_json import board_to_json  # noqa: E402
+from cuprum.ingest import load_board  # noqa: E402
+from cuprum.ingest.stackup import parse_stackup  # noqa: E402
 from cuprum.project import ProjectError, find_project  # noqa: E402
 from cuprum.server import BoardStore, make_server  # noqa: E402
 
@@ -44,7 +45,7 @@ def test_project_without_pcb(tmp_path):
 
 
 def test_copper_layers(board):
-    assert [n for _, n in copper_layers(board)] == ["F.Cu", "B.Cu"]
+    assert board.layer_names == ["F.Cu", "B.Cu"]
 
 
 def test_stackup_matches_file(project):

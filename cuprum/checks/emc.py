@@ -6,7 +6,6 @@ import shapely
 from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge, unary_union
 
-from ..geometry import _arc_points, _xy
 from ..infer import HIGHSPEED, SIGNAL_BUS, last_component
 from . import Check, Finding, Result, fmt, register
 from .netpath import get_graph, window
@@ -51,18 +50,15 @@ def _runs(flags):
 def _fast_lines(ctx):
     """{(net, layer name): merged line geometry} of the tracks of fast nets."""
     by = {}
-    names = dict(zip(ctx.stack.ids, ctx.stack.names))
-    for t in ctx.board.GetTracks():
-        if t.GetClass() == "PCB_VIA" or t.GetLayer() not in names or not _is_fast(ctx, t.GetNetname()):
-            continue
-        pts = _arc_points(t) if t.GetClass() == "PCB_ARC" else [_xy(t.GetStart()), _xy(t.GetEnd())]
-        by.setdefault((t.GetNetname(), names[t.GetLayer()]), []).append(LineString(pts))
+    for t in ctx.board.tracks:
+        if _is_fast(ctx, t.net):
+            by.setdefault((t.net, t.layer), []).append(LineString(t.points))
     return {k: linemerge(MultiLineString(v)) for k, v in by.items()}
 
 
 def _return_path(ctx):
     nets = {n["name"] for n in ctx.merged["nets"] if n["kind"]["value"] == "ground"}
-    has_pour = any(not z.GetIsRuleArea() and z.GetNetname() in nets for z in ctx.board.Zones())
+    has_pour = any(z.net in nets for z in ctx.board.zones)
     if not has_pour:
         return Result("info", "the board has no ground pour: the return path was not checked")
     lines = _fast_lines(ctx)

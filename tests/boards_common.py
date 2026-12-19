@@ -26,14 +26,15 @@ def copy_into(root, name, toml=None):
 
 def load_env(folder):
     """(project, RunInput, Context) of a board folder."""
-    from cuprum.board import board_facts, load_board
+    from cuprum.board import board_facts
+    from cuprum.ingest import load_board
     from cuprum.infer import infer
     from cuprum.project import find_project
     from cuprum.runner import RunInput, make_context
     from cuprum.schematic import load_netlist
     project = find_project(folder)
     board = load_board(project.pcb)
-    facts = board_facts(project, board)
+    facts = board_facts(board)
     nl = load_netlist(project)
     inp = RunInput(board, facts, nl, infer(project, facts, nl))
     return project, inp, make_context(project, inp)

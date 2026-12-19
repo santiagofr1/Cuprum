@@ -149,7 +149,7 @@ def context(mask, src, snk, amps, fault=0.0):
     """Stand-in for checks.Context with one solved case on one layer."""
     V, jx, jy, _, _ = solved(mask, src, snk, amps)
     grid = SimpleNamespace(x0=0.0, y0=0.0, nx=mask.shape[1], ny=mask.shape[0])
-    stack = dc.Stack([0], ["F.Cu"], {"F.Cu": UM}, [])
+    stack = dc.Stack(["F.Cu"], {"F.Cu": UM}, [])
     live = np.isfinite(V)
     res = dc.DCResult("N", grid, stack, STEP, STEP, {"F.Cu": mask}, {"F.Cu": live}, {"F.Cu": V},
                       {"F.Cu": np.hypot(jx, jy)}, {}, {"F.Cu": GS}, Jx={"F.Cu": jx}, Jy={"F.Cu": jy})

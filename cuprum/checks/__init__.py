@@ -1,7 +1,7 @@
 """Check framework: Check / Result / Finding and the registry of checks.
 
 A check is `Check(id, group, title, needs, run, run_without=None)`; `run(ctx) -> Result`. `needs` lists data keys
-(`currents`, `v_max`, `schematic`, `kicad_cli`). When one is missing the runner calls `run_without` if the check
+(`currents`, `v_max`, `heat`, `schematic`, `kicad_files`, `kicad_cli`). When one is missing the runner calls `run_without` if the check
 has one, otherwise the check is skipped with an English reason.
 """
 from dataclasses import dataclass, field

@@ -5,6 +5,8 @@ import shutil
 import subprocess
 
 import pytest
+from dataclasses import replace
+
 from shapely.geometry import Polygon
 
 from cuprum.checks import all_checks
@@ -108,17 +110,15 @@ def test_assembly(env):
 
 
 def test_courtyard_overlap_and_polarity_in_memory(tmp_path):
-    import pcbnew
     project, inp, ctx = make_env(tmp_path, TOML5)
-    fps = {f.GetReference(): f for f in ctx.board.GetFootprints()}
-    fps["C12"].SetPosition(fps["C13"].GetPosition())                    # one part on top of another
+    def change(ref, **new):
+        ctx.board.footprints = tuple(replace(f, **new) if f.ref == ref else f for f in ctx.board.footprints)
+    change("C12", courtyard=ctx.board.footprint("C13").courtyard)       # one part on top of another
     res = check(ctx, "assembly.courtyards")
     assert res.status == "fail" and "C12" in res.findings[0].message and "C13" in res.findings[0].message
     ctx.cache["drc_courtyards"] = [(["C12", "C13"], 0, 0)]               # DRC already reported the pair
     assert check(ctx, "assembly.courtyards").status == "pass"
-    for it in fps["D1"].GraphicalItems():
-        if it.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS):
-            it.SetLayer(pcbnew.F_Fab)                                   # no silkscreen left on the part
+    change("D1", silkscreen=False)                                       # nothing left on it
     res = check(ctx, "assembly.polarity")
     assert res.status == "warn" and "D1" in res.findings[0].message and "pin 1 mark" in res.findings[0].message
 

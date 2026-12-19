@@ -64,10 +64,12 @@ def dc_formulas(tmp):
         yield Row("DC drop", f"`{name}`", "R = ρL/(wt)", "mV", expected["drop_mv"], abs(ctx.dc(ctx.cases()[0]).drops[1]["mv"]), DC_TOL)
 
 
-def _holes_as_vias(board, ends):
-    """kicad-irdrop joins the layers only at vias: give it one in every plated hole of the other
+def _reference_board(folder, ends):
+    """The board of `folder` for kicad-irdrop, which reads it with pcbnew. It joins the layers only at vias: give it one in every plated hole of the other
     parts, which also conduct. Not in the `ends` of the cases: there it already feeds the pad on every layer."""
     import pcbnew
+    board = pcbnew.LoadBoard(str(next(folder.glob("*.kicad_pcb"))))
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     for pad in [p for fp in board.GetFootprints() if fp.GetReference() not in ends for p in fp.Pads()
                 if p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH and p.GetNetCode() > 0]:
         via = pcbnew.PCB_VIA(board)
@@ -86,8 +88,7 @@ def dc_irdrop(tmp):
     from cuprum.solvers import dc
     from phase5_common import TOML5
     ctx = _env(tmp, "Load", TOML5)
-    (Path(tmp) / "reference").mkdir()
-    board = _holes_as_vias(_env(Path(tmp) / "reference", "Load", TOML5).board, ("J1", "Q1", "Q2", "R5", "R41"))
+    board = _reference_board(ctx.project.dir, ("J1", "Q1", "Q2", "R5", "R41"))
     solver.RHO = dc.RHO_CU * 1e3
     solver.SIGMA = 1 / solver.RHO
     cu = [stackup.Layer(n, "copper", ctx.stack.copper_um[n] * 1e-3) for n in ctx.stack.names]

@@ -1,14 +1,11 @@
 """The multigrid path of both solvers, forced with a zero threshold or on a large system, against the direct solve."""
-import sys
-
 import numpy as np
 import pytest
 import scipy.sparse as sp
+from shapely.geometry import Polygon
 
-sys.path.append("/usr/lib/python3/dist-packages")
-pcbnew = pytest.importorskip("pcbnew")
-
-from cuprum.solvers import dc, linear, thermal  # noqa: E402
+from cuprum.model.board import BoardModel, Layer, Track
+from cuprum.solvers import dc, linear, thermal
 
 
 def system(n=40):
@@ -35,16 +32,8 @@ def test_no_convergence_is_an_error(monkeypatch):
 
 
 def test_dc_by_conjugate_gradients(monkeypatch):
-    board = pcbnew.BOARD()
-    net = pcbnew.NETINFO_ITEM(board, "/P")
-    board.Add(net)
-    track = pcbnew.PCB_TRACK(board)
-    track.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(10), pcbnew.FromMM(10)))
-    track.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(30), pcbnew.FromMM(10)))
-    track.SetWidth(pcbnew.FromMM(2))
-    track.SetLayer(pcbnew.F_Cu)
-    track.SetNet(net)
-    board.Add(track)
+    board = BoardModel((Layer("F.Cu", "F.Cu"), Layer("B.Cu", "B.Cu")), {"/P": 1}, {}, (0, 0, 40, 20), Polygon(),
+                       (Track("/P", "F.Cu", (10, 10), (30, 10), 2),))
     ends = [dc.Injection("in", 5.0, point=(10, 10, "F.Cu")), dc.Injection("out", -5.0, point=(30, 10, "F.Cu"))]
     stack = dc.Stack.from_board(board, {"F.Cu": 70, "B.Cu": 70})
     direct = dc.solve(board, "/P", ends, stack).V["F.Cu"]

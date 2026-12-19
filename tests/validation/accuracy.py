@@ -24,6 +24,7 @@ from boardgen import cases as C  # noqa: E402
 from boards_common import copy_board, load_env  # noqa: E402
 
 DC_TOL = 3.0                        # %
+TRACK_TOL = 1.0
 THERMAL_TOL = 5.0                   # % against formulas
 FEM_TOL_K = 1.0                     # K against the 3D model, on a rise of 28 K
 
@@ -64,6 +65,39 @@ def dc_formulas(tmp):
         yield Row("DC drop", f"`{name}`", "R = ρL/(wt)", "mV", expected["drop_mv"], abs(ctx.dc(ctx.cases()[0]).drops[1]["mv"]), DC_TOL)
 
 
+TRACKS = [(angle, width) for angle in (0, 30, 45) for width in (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 1.0)]
+
+
+def track(angle, width, triangles, length=30.0):
+    """(drop mV, the same by hand, DCResult, (x, y) of its middle) of a straight 35 um track with 1 A between full width pads at its ends."""
+    from types import SimpleNamespace
+
+    from shapely import union_all
+    from shapely.affinity import rotate
+    from shapely.geometry import box
+
+    from cuprum.solvers import dc
+    turn = lambda g: rotate(g, angle, origin=(0, 0))
+    ends = [turn(box(-width, -width / 2, 0, width / 2)), turn(box(length, -width / 2, length + width, width / 2))]
+    copper = union_all([turn(box(0, -width / 2, length, width / 2)), *ends])
+    pads = [SimpleNamespace(shapes={"F.Cu": g}, x=g.centroid.x, y=g.centroid.y) for g in ends]
+    board = SimpleNamespace(vias=(), pads=lambda: [], copper=lambda net, layer: copper)
+    res = dc.solve(board, "N", [dc.Injection("in", 1.0, pads[:1]), dc.Injection("out", -1.0, pads[1:])], dc.Stack(["F.Cu"], {"F.Cu": 35.0}, []),
+                   triangles=triangles)
+    if len(res.drops) < 2:
+        raise ValueError("; ".join(res.errors))
+    middle = turn(box(length / 2 - 0.01, -0.01, length / 2 + 0.01, 0.01)).centroid
+    # the second pad takes its current evenly: on average it crosses a third of the pad
+    return abs(res.drops[1]["mv"]), dc.RHO_CU * (length + width / 3) / (width * 35e-6) * 1e3, res, (middle.x, middle.y)
+
+
+def dc_tracks(_tmp):
+    """Straight tracks from 0.1 to 1 mm wide, at 0, 30 and 45 degrees."""
+    for angle in (0, 30, 45):
+        worst = max((track(a, w, True) + (w,) for a, w in TRACKS if a == angle), key=lambda r: abs(r[0] / r[1] - 1))
+        yield Row("DC drop", f"track at {angle}°, 0.1 to 1 mm wide, the worst: {worst[-1]:g} mm", "R = ρL/(wt)", "mV", worst[1], worst[0], TRACK_TOL)
+
+
 def _reference_board(folder, ends):
     """The board of `folder` for kicad-irdrop, which reads it with pcbnew. It joins the layers only at vias: give it one in every
     plated hole of the other parts, which also conduct. Not in the `ends` of the cases: there it already feeds the pad on every layer."""
@@ -95,7 +129,7 @@ def dc_irdrop(tmp):
     cu = [stackup.Layer(n, "copper", ctx.stack.copper_um[n] * 1e-3) for n in ctx.stack.names]
     stack = stackup.Stackup([cu[0], stackup.Layer("core", "core", ctx.stack.gaps_mm[0]), cu[1]])
     for net, source, loads, amps, grid, tol in (("/V_Load", "J1", ["Q1", "Q2"], 14.5, 0.1, DC_TOL), ("/SP1", "Q1", ["R5"], 7.25, 0.05, DC_TOL),
-                                                ("/SP2", "Q2", ["R41"], 7.25, 0.05, DC_TOL), ("GND", "J1", ["R5", "R41"], 14.5, 0.2, DC_TOL)):
+                                                ("/SP2", "Q2", ["R41"], 7.25, 0.05, DC_TOL), ("GND", "J1", ["R5", "R41"], 14.5, 0.07, DC_TOL)):
         ref = solver.solve(board, stack, solver.Rail(net, source, amps, loads), grid=grid, plating=dc.PLATING_UM * 1e-3)
         res = ctx.dc(next(c for c in ctx.cases() if c.net == net))
         mine = next(abs(d["mv"]) for d in res.drops if d["label"] == ref.worst_pad)
@@ -140,7 +174,7 @@ def thermal_fem(tmp):
                       res.temp_at(*p, layer) - res.ambient, FEM_TOL_K, absolute=True)
 
 
-GROUPS = {f.__name__: f for f in (dc_formulas, dc_irdrop, thermal_formulas, thermal_fem)}
+GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_fem)}
 
 
 def table(rows):
@@ -174,6 +208,10 @@ pull request and daily, and fails when one leaves its tolerance.
 
 ## How to read it
 
+- The currents are solved on a triangular mesh that follows the outline of the copper. The square grid of 0.2 mm that Cuprum used before
+  (`[run] mesh = "grid"`) is right on wide copper and wrong on narrow tracks: the drop of a 0.25 mm one comes out 38 % low, and that of a 0.3 mm one at
+  30° 80 % high. `tests/test_mesh.py` has those cases.
+- kicad-irdrop needs a fine grid in the GND plane of `Load`: 24.66 mV at 0.2 mm, 23.64 at 0.05. Cuprum goes to the same 23.6 mV with smaller triangles.
 - The formulas are the solution of the same model worked out by hand: they check the solver, not the assumptions.
 - [kicad-irdrop](https://github.com/firedanceio/kicad-irdrop) is another grid solver, written independently; its authors checked it
   against padne, a finite element one. Both run here with the same resistivity and plating.

@@ -47,7 +47,7 @@ def _drop(ctx):
             findings.append(Finding("warning" if over else "info", msg, {"net": case.net}, prov, {"mv": d["mv"]}))
             status_warn |= over
         findings.append(Finding("info", f"'{case.name}': copper loss {fmt(res.loss_w, 3)} W "
-                                f"(grid step {fmt(res.step)} mm)", {"net": case.net}, prov, {"loss_w": res.loss_w}))
+                                + ("(triangular mesh)" if res.flow else f"(grid step {fmt(res.step)} mm)"), {"net": case.net}, prov, {"loss_w": res.loss_w}))
         allv = np.concatenate([res.V[n][res.live[n]] for n in res.stack.names if res.live[n].any()]) * 1000
         lo, hi = float(allv.min()), float(allv.max())
         for name in res.stack.names:

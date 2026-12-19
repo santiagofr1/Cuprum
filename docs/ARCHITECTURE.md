@@ -176,9 +176,9 @@ recomputes only what depends on it. This is what makes "run on save" (watch mode
 
 ### Solvers and meshes (`cuprum/solvers/`, `cuprum/geometry/`)
 
-- The DC and thermal solvers work on a **mesh interface**: the current uniform grid and, later, an
-  adaptive triangular mesh (scikit-fem with `triangle`) that is fine on narrow tracks and coarse on
-  planes.
+- The DC solver works on a triangular mesh that is fine on narrow tracks and coarse on planes (`mesh.py`, scipy's Delaunay and
+  our own linear elements: `triangle` is not free for commercial use). The uniform grid stays as an option.
+- The thermal solver stays on the grid: its cells hold the share of copper of each layer, so narrow tracks are not cut.
 - The linear backend is pluggable: sparse direct solve for small systems, conjugate gradients with an
   algebraic multigrid preconditioner (pyamg) for large ones, warm-started from the previous solve.
 - Solvers never see KiCad objects, only the board model and numbers.
@@ -330,7 +330,7 @@ running on save and being a local web page.
 |---|---|---|
 | Core, solvers, checks | Python 3.11+, numpy, scipy, shapely | Written and tested; unmatched numeric ecosystem |
 | Linear solves | scipy direct + pyamg-preconditioned CG | Multigrid handles the copper/FR4 contrast that Jacobi does not |
-| Triangular mesh | scikit-fem + triangle | Pure Python FEM, nothing of our own to compile |
+| Triangular mesh | scipy Delaunay + own linear elements | Nothing to compile, no licence limits |
 | Hot loops (later, only if profiling says so) | Rust via PyO3 + maturin | Speed where it is measured, no rewrite |
 | KiCad files | own s-expression reader + kicad-cli | Survives KiCad 11, works headless |
 | Settings | pydantic v2 + tomlkit | One schema for validation, forms, MCP and docs; comments kept |

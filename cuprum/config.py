@@ -25,6 +25,7 @@ PART_FIELDS = ["power_w", "heatsink", "theta_jb", "theta_jc", "theta_cs", "sink"
 
 
 RUN_FIELDS = {"jobs": 1, "memory_gb": 0.5, "keep": 1}                       # [run] -> its least value
+MESHES = ("triangles", "grid")                                              # [run] mesh, how the currents are solved
 
 
 @dataclass
@@ -85,7 +86,7 @@ class Declared:
     heatsinks: Dict[str, HeatsinkSettings] = field(default_factory=dict)
     accepted: List[dict] = field(default_factory=list)   # [[accept]]: {rule, ref?, net?, reason} or {id, reason}; not part of the form
     corners: dict = field(default_factory=dict) # the worst case, fields of corners.FIELDS
-    run: dict = field(default_factory=dict)     # the rest of [run], numbers of RUN_FIELDS; not part of the form
+    run: dict = field(default_factory=dict)     # the rest of [run], of RUN_FIELDS, and mesh; not part of the form
 
     def to_dict(self):
         def clean(o):
@@ -140,10 +141,11 @@ def toml_revision(project):
         return ""
 
 
-def _run_numbers(run):
-    """The numbers of [run]; one that makes no sense is as if it was not there."""
-    return {k: run[k] for k, least in RUN_FIELDS.items() if type(run.get(k)) in (int, float) and run[k] >= least
-            and (k == "memory_gb" or type(run[k]) is int)}
+def _run_values(run):
+    """The values of [run] but its checks; one that makes no sense is as if it was not there."""
+    out = {k: run[k] for k, least in RUN_FIELDS.items() if type(run.get(k)) in (int, float) and run[k] >= least
+           and (k == "memory_gb" or type(run[k]) is int)}
+    return out | ({"mesh": run["mesh"]} if run.get("mesh") in MESHES else {})
 
 
 def declared_from_dict(d: dict) -> Declared:
@@ -159,7 +161,7 @@ def declared_from_dict(d: dict) -> Declared:
     sinks = {n: HeatsinkSettings(s.get("theta_sa")) for n, s in d.get("heatsinks", {}).items()}
     accepted = [dict(a) for a in d.get("accept", []) if isinstance(a, dict)]
     return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None, sinks, accepted,
-                    corners.valid(d["corners"]) if isinstance(d.get("corners"), dict) else {}, _run_numbers(run) if isinstance(run, dict) else {})
+                    corners.valid(d["corners"]) if isinstance(d.get("corners"), dict) else {}, _run_values(run) if isinstance(run, dict) else {})
 
 
 def load_toml(path) -> Declared:

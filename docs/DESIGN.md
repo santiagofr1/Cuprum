@@ -53,6 +53,7 @@ cuprum/
                           .kicad_pcb (see "Reading a board"): sexpr.py (syntax), kicad_cli.py (filled zones), pcb.py (items),
                           shapes.py (polygons of pads and drawings, outlines), stackup.py
   board.py                board_facts(): pads/nets/tracks summary for the inference
+  solvers/mesh.py         triangles for the copper of a net; dc_mesh.py solves on them
   geometry.py             Grid rasterizer (cells whose centre is in the copper; parts under 1.5 cells are widened to that, so
                           tracks stay whole)
   board_json.py           geometry -> JSON for the viewer (SVG path strings, mm, y down)
@@ -553,6 +554,12 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   (`connected_components`), report pads that are not connected. Output: potential per cell,
   current density per cell (A/mm, from the potential gradient × sheet conductance; magnitude and signed x and y
   components), current per via.
+- **dc_mesh.py**, **mesh.py**: the same on triangles, the default (`[run] mesh`; `dc.solve(triangles=)`). The points are the outline of the copper, split until
+  every piece of it is the side of a triangle, a lattice whose step goes from 0.3 mm at the edges to 1.2 mm inside, the outline of the pads where current
+  enters and 8 points around each hole. scipy joins them (Delaunay) and the triangles outside the copper are dropped. Linear elements: the matrix of
+  a triangle is `gs·A·∇Ni·∇Nj`. The first injection is at 0 V all over its pad, the others enter evenly over theirs. The result is read at the cells of
+  the grid, where maps, sections and the thermal solve work: V between the corners of the triangle, J from its mean around each point. Narrow copper
+  that the grid widens or cuts is right here: 5 to 8 times fewer unknowns, but making the mesh takes longer than that saves (GND of `Load`: 2.4 s against 1.2).
 - **sections.py**: for every live cell of a layer, the straight chord across the copper through it, perpendicular to the
   current (J averaged over 0.6 mm), tried up to 30 degrees to each side in 10 degree steps (line orientations are
   multiples of 10 degrees), extended both ways until it leaves live copper; the shortest one is the section of the cell
@@ -562,6 +569,8 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   section of a case carries more than what enters it. All the cells of a digital line share their runs, so a layer
   costs one sort per orientation and every live cell is evaluated (no screening): about 1 s for both layers of the
   GND of a 2 layer board (250 k live cells), 4 s for a layer of 2.9 M.
+  In copper under 10 cells wide (`exact_sections`, with the mesh) the chords are measured on the outline itself and the current is read in the
+  triangles: the width of a 0.1 mm track is 0.1 mm at any angle.
 - **width.py** `local_width`: local thickness, 2 × the radius of the largest inscribed disk containing the cell (disk
   radii quantized above 8 cells); right-angle corners stay narrower. The capacity check uses only the distance
   transform it returns with it.

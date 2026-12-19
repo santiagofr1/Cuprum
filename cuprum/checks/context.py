@@ -361,12 +361,17 @@ class Context:
         """The declared CurrentCase objects of the solvable cases of a scenario (what part_power reads)."""
         return [self.declared.currents[c.index] for c in self.scenarios().get(name, [])]
 
+    @property
+    def triangles(self):
+        """Are the currents solved on a triangular mesh ([run] mesh), or on the grid?"""
+        return self.raw.declared.run.get("mesh") != "grid"
+
     def dc(self, case, temperature=None):
         """DCResult of a case (cached). Raises ValueError with an English message when it cannot be solved.
         With `temperature` ({layer: array on the result grid}) the copper resistance follows it and nothing is cached."""
         if temperature is not None:
             return dc.solve(self.board, case.net, case.injections, self.stack, temperature=temperature, progress=self.progress,
-                            stop=self.stop)
+                            stop=self.stop, triangles=self.triangles)
         return self.artifact("dc", case.index)
 
     def case_prov(self, case, layer=None):
@@ -379,13 +384,13 @@ class Context:
 def _dc_key(ctx, index):
     """Only the copper of its own net counts: changing another one leaves the solution as it was."""
     case = ctx.case(index)
-    return [ctx.raw.board.net_hash(case.net), case.net, ctx.stack, [[i.label, i.amps, i.point, [p.shapes for p in i.pads]] for i in case.injections]]
+    return [ctx.raw.board.net_hash(case.net), case.net, ctx.stack, ctx.triangles, [[i.label, i.amps, i.point, [p.shapes for p in i.pads]] for i in case.injections]]
 
 
 def _dc_solve(ctx, index):
     case = ctx.case(index)
     ctx.progress(f"Solving '{case.name}' ({case.net})")
-    return dc.solve(ctx.board, case.net, case.injections, ctx.stack, progress=ctx.progress, stop=ctx.stop)
+    return dc.solve(ctx.board, case.net, case.injections, ctx.stack, progress=ctx.progress, stop=ctx.stop, triangles=ctx.triangles)
 
 
 def case_indices(ctx):

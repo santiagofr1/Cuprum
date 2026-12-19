@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Currents are solved on a triangular mesh that follows the copper. On tracks narrower than 0.4 mm, and on any that is not horizontal or vertical, the
+  drop, the width of the section and its current were off by up to 80 %; now they are within 1 %. `[run] mesh = "grid"` goes back to the old way.
 - Each run has its own folder in `cuprum-results`, with its report, and only the last 20 are kept (`[run] keep`). The old files are still read.
 - Cancelling a run takes under a second, also in the middle of a solve, and the forms can be saved while it runs.
 - Cuprum reads the board files itself: it no longer needs the Python library of KiCad, which KiCad 11 removes, only `kicad-cli`. Opening a

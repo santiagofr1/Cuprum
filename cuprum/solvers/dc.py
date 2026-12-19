@@ -77,6 +77,9 @@ class DCResult:
     loss_w: float = 0.0
     via_loss_w: float = 0.0
     errors: List[str] = field(default_factory=list)
+    flow: Dict[str, tuple] = field(default_factory=dict)       # layer: (Jx, Jy) in A/mm, from a mesh; empty: they follow from V
+    exact: Dict[str, tuple] = field(default_factory=dict)      # layer: sections.exact_sections, with `flow`
+    sheet_loss_w: Dict[str, float] = field(default_factory=dict)        # W of each layer, with `flow`
     live: Dict[str, np.ndarray] = field(default_factory=dict)  # copper connected to the reference
     Js: Dict[str, np.ndarray] = field(default_factory=dict)    # A/mm (current per unit width)
     loss_cell: Dict[str, np.ndarray] = field(default_factory=dict)   # W per cell (lateral copper loss)
@@ -89,6 +92,13 @@ class DCResult:
         for name, V in self.V.items():
             gs = self.gs[name]
             self.live[name] = np.isfinite(V)
+            if name in self.flow:
+                self.Jx[name], self.Jy[name] = self.flow[name]
+                self.Js[name] = np.hypot(self.Jx[name], self.Jy[name])
+                lc = np.where(self.live[name], self.Js[name] ** 2 / np.where(np.isfinite(gs), gs, 1.0), 0.0)
+                self.loss_cell[name] = lc * (self.sheet_loss_w[name] / lc.sum() if lc.any() else 0.0)
+                total += self.sheet_loss_w[name]
+                continue
             self.Jx[name], self.Jy[name] = current_density(V, gs, self.step)
             self.Js[name] = np.hypot(self.Jx[name], self.Jy[name])
             lc = np.zeros(V.shape)
@@ -103,6 +113,22 @@ class DCResult:
             self.loss_cell[name] = lc
             total += float(lc.sum())
         return total
+
+    def edges(self, name):
+        """What edge_currents gives for a layer: the current from each cell to the next one at +x and at +y."""
+        if name not in self.flow:
+            return edge_currents(self.V[name], self.gs[name])
+        (jx, jy), live = self.flow[name], self.live[name]
+        return (np.where(live[:, :-1] & live[:, 1:], (jx[:, :-1] + jx[:, 1:]) / 2, 0.0) * self.step,
+                np.where(live[:-1] & live[1:], (jy[:-1] + jy[1:]) / 2, 0.0) * self.step)
+
+    def add_vias(self, holes, per):
+        """`per`: {number of a hole: {k: current from layer k to the next}}."""
+        for i, segments in per.items():
+            b = holes[i]
+            amps = [segments.get(k, 0.0) for k in range(b["span"][0], b["span"][-1])]
+            self.vias.append(dict(kind=b["kind"], label=b["label"], x=b["x"], y=b["y"], drill=b["drill"],
+                                  layers=[self.stack.names[k] for k in b["span"]], segments=amps, amps=max(abs(a) for a in amps)))
 
     def cell_xy(self, i, j):
         return self.grid.x0 + j * self.step, self.grid.y0 + i * self.step
@@ -190,8 +216,8 @@ def current_density(V, gs, step):
 
 
 def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperature=None, progress=None,
-          stop=None):
-    """Solve one case. `temperature`: None, a scalar C, or {layer name: array} on the result grid (phase 4)."""
+          stop=None, triangles=False):
+    """Solve one case, on the grid or, with `triangles`, on a mesh (dc_mesh.py). `temperature`: None, a scalar C, or {layer name: array} on the result grid (phase 4)."""
     say = progress or (lambda m: None)
     geoms = {n: board.copper(net, n) for n in stack.names}
     bounds = [g.bounds for g in geoms.values() if not g.is_empty]
@@ -206,6 +232,9 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     grid = Grid(used, (x0, y0, x1, y1))
     ny, nx = grid.ny, grid.nx
     mask = {n: grid.raster(geoms[n]) for n in stack.names}
+    if triangles:
+        from . import dc_mesh
+        return dc_mesh.solve(board, net, injections, stack, step, grid, mask, geoms, temperature, say, stop)
     idx, n = {}, 0
     for name in stack.names:
         ii = np.full((ny, nx), -1, dtype=np.int64)
@@ -322,12 +351,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
         per.setdefault(bi, {}).setdefault(k, 0.0)
         per[bi][k] += g * dv
         via_loss += g * dv * dv
-    for bi, segs in per.items():
-        b = holes[bi]
-        amps = [segs.get(k, 0.0) for k in range(b["span"][0], b["span"][-1])]
-        res.vias.append(dict(kind=b["kind"], label=b["label"], x=b["x"], y=b["y"], drill=b["drill"],
-                             layers=[stack.names[k] for k in b["span"]], segments=amps,
-                             amps=max(abs(a) for a in amps)))
+    res.add_vias(holes, per)
     res.via_loss_w = via_loss
     res.loss_w = loss_total + via_loss
     for inj, nodes in kept:

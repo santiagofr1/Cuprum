@@ -6,19 +6,24 @@ copper, and the current that crosses it. A chord is drawn as a digital line, one
 steeper than 45 degrees), and its current is the signed sum of the network currents of all the grid edges that cross
 it: the integral of J.n along the chord, exact on the grid, so the current of a cut from edge to edge is conserved.
 All the cells of one digital line share their runs, so every orientation costs one sort of the live cells.
+
+In copper a few cells wide the cells say little about its width. There `exact_sections` measures the same chords on the outline of the copper
+and takes the current from the triangles of a mesh; `cross_sections` uses those instead when it is given them.
 """
 import math
 from dataclasses import dataclass
 
 import numpy as np
+import shapely
 from scipy import ndimage
-
-from .dc import edge_currents
 
 ORIENT_DEG = 10                 # line orientations 0, 10, ... 170 degrees
 TILTS = 3                       # orientations tried on each side of the perpendicular to the current
 DIRECTION_MM = 0.6              # J is averaged over a square of this side to get the direction of the current
 N_ORIENT = 180 // ORIENT_DEG
+NARROW_CELLS = 10               # copper narrower than this is measured on its outline
+IDLE_A = 0.01                   # A across the widest narrow copper: less than this is not worth measuring
+SAMPLES = 8                     # points along a chord where the current is read
 
 
 @dataclass
@@ -87,8 +92,9 @@ def _runs(live, iu, iv, m, step):
     return out
 
 
-def cross_sections(V, gs, jx, jy, step, progress=None):
-    """Sections of one layer from its potential V (NaN outside live copper), sheet conductance gs and J (A/mm)."""
+def cross_sections(V, edges, jx, jy, step, progress=None, exact=None):
+    """Sections of one layer from its potential V (NaN outside live copper), the currents between its cells (DCResult.edges) and J (A/mm).
+    `exact`: what exact_sections gave for the layer."""
     say = progress or (lambda: None)
     live = np.isfinite(V)
     rows, cols = np.nonzero(live)
@@ -97,10 +103,8 @@ def cross_sections(V, gs, jx, jy, step, progress=None):
                    np.zeros(V.shape, np.int32), np.zeros(V.shape, np.int32))
     if not n or min(V.shape) < 2:
         return out
-    side = max(1, int(round(DIRECTION_MM / step))) | 1
-    ax, ay = (ndimage.uniform_filter(j, side, mode="constant")[rows, cols] for j in (jx, jy))
-    across = np.round((np.degrees(np.arctan2(ay, ax)) + 90) / ORIENT_DEG).astype(int)   # perpendicular to the current
-    ix, iy = edge_currents(V, gs)
+    across = _across(jx, jy, step, (rows, cols))
+    ix, iy = edges
     width, tilt = np.full(n, np.inf), np.full(n, TILTS + 1)
     amps, orient, first, last = np.zeros(n), np.zeros(n, np.int8), np.zeros(n, np.int32), np.zeros(n, np.int32)
     tr = np.lexsort((rows, cols))                           # live cells in the order np.nonzero gives on the transpose
@@ -124,4 +128,65 @@ def cross_sections(V, gs, jx, jy, step, progress=None):
         orient[better], first[better], last[better] = k, lo[better], hi[better]
     for a, values in ((out.width, width), (out.amps, amps), (out.orient, orient), (out.first, first), (out.last, last)):
         a[rows, cols] = values
+    if exact is not None:
+        i, j, width, amps = exact
+        out.width[i, j], out.amps[i, j] = width, amps
     return out
+
+
+def _across(jx, jy, step, at):
+    """Orientation perpendicular to the current, in steps of ORIENT_DEG, at the cells `at`."""
+    side = max(1, int(round(DIRECTION_MM / step))) | 1
+    ax, ay = (ndimage.uniform_filter(j, side, mode="constant")[at] for j in (jx, jy))
+    return np.round((np.degrees(np.arctan2(ay, ax)) + 90) / ORIENT_DEG).astype(int)
+
+
+def narrow_cells(live):
+    """Cells of copper less than NARROW_CELLS wide."""
+    r = NARROW_CELLS / 2
+    core = ndimage.distance_transform_edt(np.pad(live, 1))[1:-1, 1:-1] > r
+    return live & ~(ndimage.distance_transform_edt(~core) <= r) if core.any() else live
+
+
+def exact_sections(geom, mesh, flow, live, jx, jy, grid):
+    """(rows, columns, width, amps) of the narrow cells: the shortest chord of the outline of `geom` through each one, of the same
+    orientations as cross_sections, and the current across it. `flow`: J (A/mm) of each triangle of `mesh`."""
+    i, j = np.nonzero(narrow_cells(live) & (np.hypot(jx, jy) * NARROW_CELLS * grid.step > IDLE_A))
+    if not len(i):
+        return None
+    across = _across(jx, jy, grid.step, (i, j))
+    centre = np.stack([grid.x0 + j * grid.step, grid.y0 + i * grid.step], axis=1)
+    out = ~shapely.contains_xy(geom, *centre.T)                 # a cell that only touches the copper: the copper next to it
+    if out.any():
+        centre[out] = mesh.xy[mesh.tri[mesh.at(centre[out])]].mean(axis=1)
+    parts = shapely.get_parts(shapely.boundary(geom))
+    xy, part = shapely.get_coordinates(parts, return_index=True)
+    same = part[:-1] == part[1:]
+    a, b = xy[:-1][same], xy[1:][same]
+    tree = shapely.STRtree(shapely.linestrings(np.stack([a, b], axis=1)))
+    reach = 1.5 * NARROW_CELLS * grid.step
+    width, low, way = np.full(len(i), np.inf), np.zeros(len(i)), np.zeros((len(i), 2))
+    for tilt in sorted(range(-TILTS, TILTS + 1), key=abs):      # on a tie, the closest to the perpendicular
+        angle = np.radians((across + tilt) * ORIENT_DEG)
+        d = np.stack([np.cos(angle), np.sin(angle)], axis=1)
+        line, side = tree.query(shapely.linestrings(np.stack([centre - reach * d, centre + reach * d], axis=1)))
+        e, f, w = d[line], b[side] - a[side], a[side] - centre[line]
+        cross = e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0]
+        ok = np.abs(cross) > 1e-12
+        line, e, f, w, cross = line[ok], e[ok], f[ok], w[ok], cross[ok]
+        t = (w[:, 0] * f[:, 1] - w[:, 1] * f[:, 0]) / cross     # along the chord, from the cell
+        u = (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / cross     # along the piece of outline
+        ok = (u >= -1e-9) & (u <= 1 + 1e-9)
+        line, t = line[ok], t[ok]
+        hi, lo = np.full(len(i), np.inf), np.full(len(i), -np.inf)
+        np.minimum.at(hi, line[t > 0], t[t > 0])
+        np.maximum.at(lo, line[t <= 0], t[t <= 0])
+        better = hi - lo < width - 1e-6
+        width[better], low[better], way[better] = (hi - lo)[better], lo[better], d[better]
+    ok = np.isfinite(width)
+    i, j, width, low, way, centre = (v[ok] for v in (i, j, width, low, way, centre))
+    s = low[:, None] + (np.arange(SAMPLES) + 0.5) / SAMPLES * width[:, None]
+    xy = (centre[:, None] + s[..., None] * way[:, None]).reshape(-1, 2)
+    flux = np.nan_to_num(flow[mesh.at(xy)]).reshape(len(i), SAMPLES, 2)
+    amps = np.abs((flux[..., 1] * way[:, None, 0] - flux[..., 0] * way[:, None, 1]).mean(axis=1) * width)
+    return i, j, width, amps

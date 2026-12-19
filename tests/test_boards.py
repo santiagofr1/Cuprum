@@ -145,7 +145,7 @@ def test_strip_drop(tmp_path):
 
 
 def test_plane_drop_uses_conjugate_gradients(tmp_path, monkeypatch):
-    """A square plane (one square: R = rho / t) big enough for the iterative solver; the answer is the same."""
+    """A square plane (one square: R = rho / t) big enough, on the grid, for the iterative solver; the answer is the same."""
     import scipy.sparse.linalg as spl
     from cuprum.solvers import linear
     calls = []
@@ -156,6 +156,7 @@ def test_plane_drop_uses_conjugate_gradients(tmp_path, monkeypatch):
         return real(*a, **k)
     monkeypatch.setattr(linear.spl, "cg", counting)
     ctx = env(tmp_path, "plane")
+    ctx.raw.declared.run["mesh"] = "grid"
     res = ctx.dc(ctx.cases()[0])
     exp = C.plane_expected()
     assert calls, "the direct solver ran: the plane is too small for CG_THRESHOLD"

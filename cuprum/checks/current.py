@@ -45,7 +45,7 @@ def _case_sections(ctx, index):
         def say(msg=f"Cross sections of {name} ({case.name})"):
             ctx.progress(msg)
         say()
-        out[name] = cross_sections(res.V[name], res.gs[name], res.Jx[name], res.Jy[name], res.step, say)
+        out[name] = cross_sections(res.V[name], res.edges(name), res.Jx[name], res.Jy[name], res.step, say, res.exact.get(name))
     return out
 
 

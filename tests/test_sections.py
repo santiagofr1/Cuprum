@@ -43,7 +43,7 @@ def solve(mask, source, sink, amps):
 def solved(mask, source, sink, amps):
     V = solve(mask, source, sink, amps)
     jx, jy = dc.current_density(V, GS, STEP)
-    sec = cross_sections(V, GS, jx, jy, STEP)
+    sec = cross_sections(V, dc.edge_currents(V, GS), jx, jy, STEP)
     return V, jx, jy, sec, current.layer_fields(sec, np.hypot(jx, jy), UM, DT, K)
 
 
@@ -155,7 +155,7 @@ def context(mask, src, snk, amps, fault=0.0):
     case = SimpleNamespace(index=0, name="load", net="N", injections=[], amps=amps, fault={"value": fault, "source": "declared"})
     env = {"copper_rise_c": DT, "ambient_c": 25.0}
     prov = lambda *a: {"what": "test", "source": "declared"}
-    sections = {"F.Cu": cross_sections(V, GS, jx, jy, STEP)}
+    sections = {"F.Cu": cross_sections(V, dc.edge_currents(V, GS), jx, jy, STEP)}
     return SimpleNamespace(cache={}, note=lambda *a: None, artifact=lambda *a: sections, stack=stack,
                            cases=lambda: [case], dc=lambda c: res, env=env.get, k_ipc=lambda n: K, progress=lambda m: None,
                            nearest_pad=lambda *a: "J1.1", prov=prov, env_prov=prov, case_prov=lambda *a: [prov()])

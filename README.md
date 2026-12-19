@@ -215,6 +215,7 @@ and the free memory allow. To use fewer, add to `cuprum.toml`:
 jobs = 2            # worker processes; 1 = none
 memory_gb = 4       # memory they may take together
 keep = 20           # runs kept in cuprum-results; older ones are deleted
+mesh = "triangles"  # how currents are solved; "grid" is the old way, faster on large planes and wrong on narrow tracks
 ```
 
 `cuprum-results/` next to the project holds one folder per run: `summary.json`, `findings.json`, the maps (`maps/*.png`, and their values in

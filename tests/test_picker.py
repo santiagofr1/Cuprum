@@ -1,21 +1,18 @@
 """Project picker backend: browse, search, recent list and /api/open (HOME is always a tmp folder)."""
 import json
-import os
-import shutil
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from cuprum import picker
+from boards_common import copy_into
+from cuprum import __version__, picker
 from cuprum.server import BoardStore, make_server
 
-BOARDS = Path(os.environ.get("CUPRUM_BOARDS", "~/Git/cargaelectronica")).expanduser()
 
 
 def touch(path):
@@ -128,24 +125,24 @@ def test_recent_order_max_remove(home, server):
     assert (home / ".config" / "cuprum" / "recent.json").exists()
 
 
-@pytest.mark.skipif(not (BOARDS / "Control" / "Control.kicad_pcb").exists(), reason="boards not found")
 def test_open_and_busy(home, server):
     store, base = server
-    shutil.copytree(BOARDS / "Control", home / "Control", ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
-    assert call(base, "/api/state") == (200, {"project": None})
+    copy_into(home, "kelvin")
+    status, state = call(base, "/api/state")
+    assert status == 200 and state["project"] is None and state["version"] == __version__ and state["commit"]
     assert call(base, "/api/board")[0] == 409 and call(base, "/api/config")[0] == 409
     status, body = call(base, "/api/open", "POST", {"path": str(home / "nope")})
     assert status == 400 and "Does not exist" in body["error"]
     status, body = call(base, "/api/open", "POST", {"path": str(home / "plain")})
     assert status == 400 and "No .kicad_pcb" in body["error"]
-    status, body = call(base, "/api/open", "POST", {"path": str(home / "Control")})
-    assert status == 200 and body["project"]["name"] == "Control" and body["board"]["project"] == "Control" and body["board"]["pads"]
+    status, body = call(base, "/api/open", "POST", {"path": str(home / "kelvin")})
+    assert status == 200 and body["project"]["name"] == "kelvin" and body["board"]["project"] == "kelvin" and body["board"]["pads"]
     state = call(base, "/api/state")[1]["project"]
-    assert state == {"name": "Control", "dir": str(home / "Control"), "pro": str(home / "Control" / "Control.kicad_pro")}
-    assert call(base, "/api/recent")[1][0]["name"] == "Control"
+    assert state == {"name": "kelvin", "dir": str(home / "kelvin"), "pro": str(home / "kelvin" / "kelvin.kicad_pro")}
+    assert call(base, "/api/recent")[1][0]["name"] == "kelvin"
     assert call(base, "/api/board")[0] == 200 and call(base, "/api/checks")[0] == 200
     store.run = SimpleNamespace(finished=False)            # a run is in progress: switching is refused
-    status, body = call(base, "/api/open", "POST", {"path": str(home / "Control")})
+    status, body = call(base, "/api/open", "POST", {"path": str(home / "kelvin")})
     assert status == 409 and "run" in body["error"]
-    assert call(base, "/api/state")[1]["project"]["name"] == "Control"
+    assert call(base, "/api/state")[1]["project"]["name"] == "kelvin"
     store.run = None

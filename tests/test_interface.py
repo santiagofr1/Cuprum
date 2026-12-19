@@ -1,12 +1,11 @@
 """Interface behaviour in the browser, driven with real mouse and keyboard input: layer panel, selection, currents form."""
 import json
-import shutil
 import threading
 import tomllib
 
 import pytest
 
-from phase5_common import BOARDS, SHOTS, TOML5, need_boards
+from phase5_common import SHOTS, copy_load, TOML5
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -19,15 +18,15 @@ def stored_results():
              "bbox": [100, 100, 120, 120], "colorbar": {"min": 0, "max": 1, "unit": "A", "label": "x", "stops": [[0, "#000"], [1, "#fff"]]}}]
     check = {"id": "current.density", "group": "Current", "title": "Current density", "needs": [], "status": "pass", "summary": "stored",
              "elapsed_s": 0, "findings": [], "overlays": maps, "data": {}}
-    return {"id": "stored", "project": "Potencia", "started": "2026-01-01T00:00:00", "elapsed_s": 0, "counts": {"pass": 1}, "checks": [check]}
+    return {"id": "stored", "project": "Load", "started": "2026-01-01T00:00:00", "elapsed_s": 0, "counts": {"pass": 1}, "checks": [check]}
 
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum.project import find_project
     from cuprum.server import BoardStore, make_server
-    folder = tmp_path_factory.mktemp("interface") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path_factory.mktemp("interface") / "Load"
+    copy_load(folder)
     (folder / "cuprum-results").mkdir()
     (folder / "cuprum-results" / "latest.json").write_text(json.dumps(stored_results()))
     store = BoardStore(find_project(folder))
@@ -98,7 +97,6 @@ def shown(page, expr):
 
 
 # ---------------------------------------------------------------- layer panel (#9)
-@need_boards
 def test_layer_panel(page, app):
     v = "window.cuprum.viewer"
     for label, node in (("F.Cu", "gCopper['F.Cu']"), ("B.Cu", "gCopper['B.Cu']"), ("Pads", "gPads"), ("Vias", "gVias"), ("Parts", "gFoot"),
@@ -135,7 +133,7 @@ def test_layer_panel(page, app):
     store = BoardStore(find_project(app[1]))
     store.load()
     st = store.state
-    (app[1] / "cuprum-results" / "report.html").write_text(report.build("Potencia", stored_results(), board_to_json(st.project, st.board),
+    (app[1] / "cuprum-results" / "report.html").write_text(report.build("Load", stored_results(), board_to_json(st.project, st.board),
                                                                       merged(st.project, st.facts, st.netlist, st.inferred), commit="test"))
     rep.goto((app[1] / "cuprum-results" / "report.html").as_uri())
     rep.locator(".check-block > summary").click()
@@ -146,7 +144,6 @@ def test_layer_panel(page, app):
     rep.close()
 
 
-@need_boards
 def test_view_from_below(page):
     v = "window.cuprum.viewer"
     top = f"[...{v}.root.children].filter(n => n.dataset.layer).map(n => n.dataset.layer)"
@@ -180,7 +177,6 @@ def test_view_from_below(page):
 
 
 # ---------------------------------------------------------------- selected net (#5)
-@need_boards
 def test_highlight_stays_under_parts(page):
     v = "window.cuprum.viewer"
     click_pad(page, "J1.3")
@@ -202,7 +198,6 @@ def test_highlight_stays_under_parts(page):
 
 
 # ---------------------------------------------------------------- deselecting (#1)
-@need_boards
 def test_click_away_and_escape_deselect(page):
     v = "window.cuprum.viewer"
     sel = f"{v}.selectedNet"
@@ -259,7 +254,6 @@ def test_click_away_and_escape_deselect(page):
 
 
 # ---------------------------------------------------------------- new case: choosing the net (#2)
-@need_boards
 def test_new_case_net_chooser(page):
     tab(page, "Currents")
     page.click("#case-new")
@@ -314,7 +308,6 @@ def test_new_case_net_chooser(page):
 
 
 # ---------------------------------------------------------------- scenario of a case (#3)
-@need_boards
 def test_scenario_typed_saved_and_reloaded(page, app):
     (app[1] / "cuprum.toml").write_text(TOML5.replace('scenario = "full load"\n', "", 1))         # V_Load runs in "main"
     page.reload()
@@ -363,7 +356,6 @@ def test_scenario_typed_saved_and_reloaded(page, app):
 
 
 # ---------------------------------------------------------------- a case with every current at zero (#4)
-@need_boards
 def test_zero_sum_and_default_directions(page, app):
     tab(page, "Currents")
     page.click("#case-new")
@@ -419,7 +411,6 @@ def test_zero_sum_and_default_directions(page, app):
 
 
 # ---------------------------------------------------------------- reload in the Run tab (#18)
-@need_boards
 def test_reload_in_the_run_tab_keeps_its_panel(page):
     tab(page, "Run")
     page.wait_for_selector("#run-bar")

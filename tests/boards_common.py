@@ -1,4 +1,4 @@
-"""Shared by tests/test_boards.py: the generated test boards (tests/boards), copied to a tmp folder and loaded."""
+"""The generated test boards (tests/boards), copied to a tmp folder and loaded."""
 import shutil
 import time
 from pathlib import Path
@@ -9,8 +9,12 @@ BOARDS = Path(__file__).resolve().parent / "boards"
 
 def copy_board(tmp_path, name, toml=None):
     """A tmp copy of tests/boards/<name> next to a copy of Libs, so `${KIPRJMOD}/../Libs` still resolves. `toml` replaces cuprum.toml."""
-    root = tmp_path / "boards"
-    root.mkdir(exist_ok=True)
+    return copy_into(tmp_path / "boards", name, toml)
+
+
+def copy_into(root, name, toml=None):
+    """The same, straight into `root`."""
+    root.mkdir(parents=True, exist_ok=True)
     if not (root / "Libs").exists():
         shutil.copytree(BOARDS / "Libs", root / "Libs")
     folder = root / name

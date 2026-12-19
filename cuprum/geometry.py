@@ -201,14 +201,16 @@ class Grid:
         return int(round((y - self.y0) / self.step)), int(round((x - self.x0) / self.step))
 
     def raster(self, geom):
-        """Boolean mask (ny, nx) of the cells whose centre falls inside geom."""
+        """Boolean mask (ny, nx) of the cells whose centre falls inside geom.
+
+        The largest outline is drawn first: painting a hole clears all that is in it, and what lies inside a hole always has a
+        smaller outline than the polygon around it."""
         im = Image.new("L", (self.nx, self.ny), 0)
         d = ImageDraw.Draw(im)
         polys = [] if geom.is_empty else (list(geom.geoms) if hasattr(geom, "geoms") else [geom])
         tr = lambda c: [((x - self.x0) / self.step, (y - self.y0) / self.step) for x, y in c]
-        for g in polys:
-            if g.geom_type != "Polygon" or g.is_empty:
-                continue
+        polys = [g for g in polys if g.geom_type == "Polygon" and not g.is_empty]
+        for g in sorted(polys, key=lambda g: Polygon(g.exterior).area, reverse=True):
             d.polygon(tr(g.exterior.coords), fill=1)
             for h in g.interiors:
                 d.polygon(tr(h.coords), fill=0)

@@ -1,45 +1,38 @@
 """Headless browser check of the viewer and the form (needs `pip install -r requirements-dev.txt` and Google Chrome)."""
-import os
 import json
-import shutil
 import threading
 import urllib.request
 import tomllib
-from pathlib import Path
 
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-BOARDS = Path(os.environ.get("CUPRUM_BOARDS", "~/Git/cargaelectronica")).expanduser()
-SHOTS = Path(os.environ.get("CUPRUM_SHOTS", "/tmp/claude-1000/-home-santiago/e1b249d1-09a1-4f88-aa28-1d1911ea6819/scratchpad"))
-pytestmark = pytest.mark.skipif(not (BOARDS / "Potencia" / "Potencia.kicad_pcb").exists(), reason="boards not found")
 
+from phase5_common import SHOTS, copy_into  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
 from cuprum.server import BoardStore, make_server  # noqa: E402
 
 
-IGNORE = ("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results")
-
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
-    """A server with no project loaded; HOME is a tmp folder holding copies of Control and Potencia."""
+    """A server with no project loaded; HOME is a tmp folder holding copies of kelvin and Load."""
     home = tmp_path_factory.mktemp("home")
-    for name in ("Control", "Potencia"):
-        shutil.copytree(BOARDS / name, home / name, ignore=shutil.ignore_patterns(*IGNORE))
+    for name in ("kelvin", "Load"):
+        copy_into(home, name)
     mp = pytest.MonkeyPatch()
     mp.setenv("HOME", str(home))
     store = BoardStore()
     srv = make_server(store, 8860)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    for name in ("Control", "Potencia"):  # seed the recent list, then forget the loaded project
+    for name in ("kelvin", "Load"):  # seed the recent list, then forget the loaded project
         req = urllib.request.Request(base + "/api/open", json.dumps({"path": str(home / name)}).encode(), method="POST",
                                      headers={"Content-Type": "application/json"})
         urllib.request.urlopen(req).read()
     store.state = None
-    yield base, home / "Potencia", home
+    yield base, home / "Load", home
     srv.shutdown()
     srv.server_close()
     mp.undo()
@@ -95,23 +88,23 @@ def test_picker_flow(page, app):
     page.wait_for_selector("#pk-recent .pk-row")
     page.wait_for_selector("#pk-browse .pk-tag")
     assert page.locator("#pk-recent .pk-row").count() == 2
-    assert page.locator("#pk-browse .pk-row .pk-tag").count() == 2  # Control and Potencia hold a project
-    page.fill("#pk-search", "Control")
+    assert page.locator("#pk-browse .pk-row .pk-tag").count() == 2  # kelvin and Load hold a project
+    page.fill("#pk-search", "kelvin")
     page.wait_for_selector("#pk-results .pk-row")
     assert page.locator("#pk-results .pk-row").count() == 1
     page.screenshot(path=str(SHOTS / "cuprum_f4_picker.png"))
     page.press("#pk-search", "Enter")
     page.wait_for_selector("#picker", state="hidden", timeout=60000)
-    wait_board(page, "Control")
-    assert page.title() == "Cuprum · Control"
-    assert str(app[2] / "Control" / "Control.kicad_pro") == page.get_attribute("#project-name", "title")
+    wait_board(page, "kelvin")
+    assert page.title() == "Cuprum · kelvin"
+    assert str(app[2] / "kelvin" / "kelvin.kicad_pro") == page.get_attribute("#project-name", "title")
     page.click("#open-project")
     page.wait_for_selector("#picker:not([hidden])")
     assert page.locator("#pk-close").is_visible()
-    page.locator('#pk-recent .pk-row[data-pro$="Potencia.kicad_pro"]').click()
+    page.locator('#pk-recent .pk-row[data-pro$="Load.kicad_pro"]').click()
     page.wait_for_selector("#picker", state="hidden", timeout=60000)
-    wait_board(page, "Potencia")
-    assert page.title() == "Cuprum · Potencia"
+    wait_board(page, "Load")
+    assert page.title() == "Cuprum · Load"
     assert page.locator("#tabs button").all_inner_texts() == ["Environment", "Nets", "Currents", "Parts", "Run"]
     assert not page.errors, page.errors
 

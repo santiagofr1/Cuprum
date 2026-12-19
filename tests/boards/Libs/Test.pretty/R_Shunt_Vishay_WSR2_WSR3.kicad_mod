@@ -178,10 +178,12 @@
 		(at -4.4 0)
 		(size 3.2 6.8)
 		(layers "F.Cu" "F.Mask" "F.Paste")
+		(zone_connect 2)
 	)
 	(pad "2" smd rect
 		(at 4.4 0)
 		(size 3.2 6.8)
 		(layers "F.Cu" "F.Mask" "F.Paste")
+		(zone_connect 2)
 	)
 )

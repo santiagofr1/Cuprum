@@ -1,18 +1,16 @@
+import copy
 import json
 import math
-import os
 import shutil
 import threading
 import tomllib
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
 
-BOARDS = Path(os.environ.get("CUPRUM_BOARDS", "~/Git/cargaelectronica")).expanduser()
-pytestmark = pytest.mark.skipif(not (BOARDS / "Potencia" / "Potencia.kicad_pcb").exists(), reason="boards not found")
 
+from phase5_common import BOARDS, copy_load  # noqa: E402
 from cuprum import config  # noqa: E402
 from cuprum.board import board_facts, load_board  # noqa: E402
 from cuprum.infer import KIND_ORDER, infer, name_voltage  # noqa: E402
@@ -55,12 +53,7 @@ def _load(name):
 
 @pytest.fixture(scope="module")
 def pot():
-    return _load("Potencia")
-
-
-@pytest.fixture(scope="module")
-def ctl():
-    return _load("Control")
+    return _load("Load")
 
 
 def _table(title, inf):
@@ -78,9 +71,9 @@ def _table(title, inf):
             print(f"{p.ref:5} {p.value:14} {p.why_candidate:34} Tmax={p.t_max_c.value} disipador={p.heatsink.value} [{p.heatsink.why}]")
 
 
-def test_infer_potencia(pot):
+def test_infer_load(pot):
     inf = pot[3]
-    _table("Potencia", inf)
+    _table("Load", inf)
     n = inf.nets
     assert n["GND"].kind.value == "ground" and n["GND"].v_max.value == 0
     assert n["+12V"].v_max.value == 12 and n["+5V"].v_max.value == 5 and n["+3.3V"].v_max.value == 3.3
@@ -90,7 +83,7 @@ def test_infer_potencia(pot):
     assert n["/SP1"].kind.value == "power" and "R5" in n["/SP1"].kind.why
     assert n["SDA"].kind.value == "signal"
     cands = {r for r, p in inf.parts.items() if p.candidate}
-    assert {"R5", "R41", "U16", "U5", "D10", "Q3", "L1"} <= cands
+    assert {"R5", "R41", "U16", "U5", "D10", "Q1", "Q2", "L1"} <= cands
     assert "R2" not in cands
     assert inf.regulators["U16"].type == "switching" and inf.regulators["U16"].vin_net == "+12V"
     assert inf.regulators["U5"].vout.value == 3.3
@@ -99,19 +92,19 @@ def test_infer_potencia(pot):
     assert all(v.why for v in inf.environment.values())
 
 
-def test_infer_control(ctl):
-    inf = ctl[3]
-    _table("Control", inf)
-    assert inf.nets["+3V3_ESP"].v_max.value == 3.3
-    assert "AMS1117-3.3 (U10)" in inf.nets["+3V3_ESP"].v_max.why
-    assert inf.nets["+5V"].v_max.value == 5
-    assert inf.parts["U9"].t_max_c.value == 85
+def test_regulator_output_and_module_limit(pot):
+    """A regulator says the voltage of its net, and a microcontroller module is limited to 85 C."""
+    p, facts, nl, inf = pot
+    assert "AMS1117-3.3 (U5)" in inf.nets["+3.3V"].v_max.why
+    nl = copy.deepcopy(nl)
+    nl.components["U3"].value = "ESP32-WROOM-32E"
+    assert infer(p, facts, nl).parts["U3"].t_max_c.value == 85
 
 
 def test_no_schematic(tmp_path, pot):
     folder = tmp_path / "p"
     folder.mkdir()
-    shutil.copy(pot[0].pcb, folder / "Potencia.kicad_pcb")
+    shutil.copy(pot[0].pcb, folder / "Load.kicad_pcb")
     p = find_project(folder)
     assert p.sch is None and not load_netlist(p).components
     inf = infer(p, pot[1], load_netlist(p))
@@ -142,13 +135,13 @@ def _declared():
 def test_toml_round_trip(tmp_path):
     d = _declared()
     path = tmp_path / "cuprum.toml"
-    config.save_toml(path, d, "Potencia")
+    config.save_toml(path, d, "Load")
     text = path.read_text()
-    assert text.startswith("# Cuprum settings for Potencia. Only values you declared are stored; the rest is inferred on every run.")
+    assert text.startswith("# Cuprum settings for Load. Only values you declared are stored; the rest is inferred on every run.")
     assert "source" not in text
     tomllib.loads(text)
     assert config.load_toml(path).to_dict() == d.to_dict()
-    config.save_toml(path, config.load_toml(path), "Potencia")
+    config.save_toml(path, config.load_toml(path), "Load")
     assert path.read_text() == text  # stable
     assert config.load_toml(tmp_path / "nope.toml").to_dict()["currents"] == []
 
@@ -198,7 +191,7 @@ def test_validation(ctx):
 def test_merged_provenance(pot, tmp_path):
     p, facts, nl, inf = pot
     d = _declared()
-    (tmp_path / "cuprum.toml").write_text(config.toml_text(d, "Potencia"))
+    (tmp_path / "cuprum.toml").write_text(config.toml_text(d, "Load"))
     from dataclasses import replace
     proj = replace(p, dir=tmp_path)
     m = config.merged(proj, facts, nl, inf)
@@ -214,8 +207,8 @@ def test_merged_provenance(pot, tmp_path):
 
 @pytest.fixture()
 def tmp_server(tmp_path):
-    folder = tmp_path / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path / "Load"
+    copy_load(folder)
     store = BoardStore(find_project(folder))
     store.load()
     srv = make_server(store, 8850)

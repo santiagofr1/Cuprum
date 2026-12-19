@@ -1,11 +1,10 @@
 """Phase 5 in the browser: scenario field, SOA editor, temperature map, board temperatures in the Parts tab."""
-import shutil
 import threading
 import tomllib
 
 import pytest
 
-from phase5_common import BOARDS, SHOTS, TOML5, need_boards
+from phase5_common import SHOTS, copy_load, TOML5
 
 # ---------------------------------------------------------------- the form (headless browser)
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -16,8 +15,8 @@ sync_api = pytest.importorskip("playwright.sync_api")
 def app(tmp_path_factory):
     from cuprum.project import find_project
     from cuprum.server import BoardStore, make_server
-    folder = tmp_path_factory.mktemp("ui5") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path_factory.mktemp("ui5") / "Load"
+    copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
     store = BoardStore(find_project(folder))
     store.load()
@@ -50,7 +49,6 @@ def tab(page, name):
     page.locator("#tabs button", has_text=name).click()
 
 
-@need_boards
 def test_form_scenario_and_soa(page, app):
     tab(page, "Currents")
     page.locator(".case-item", has_text="GND return").click()
@@ -86,7 +84,6 @@ def test_form_scenario_and_soa(page, app):
     assert not page.errors, page.errors
 
 
-@need_boards
 def test_run_and_temperature_map(page, app):
     tab(page, "Run")
     page.wait_for_selector("#missing")

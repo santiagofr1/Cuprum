@@ -3,18 +3,14 @@ import json
 import re
 import shutil
 import subprocess
-import time
-from pathlib import Path
 
 import pytest
 from shapely.geometry import Polygon
 
 from cuprum.checks import all_checks
-from cuprum.checks import assembly, circuit, emc, history, switching
-from phase5_common import BOARDS, REPO, TOML5, check, make_env, need_boards
+from cuprum.checks import circuit, emc, history, switching
+from phase5_common import TOML5, check, make_env
 
-LAZO = BOARDS / "Verificacion" / "lazo.py"
-LAZO_PY = Path.home() / ".local/src/autorouters/venv/bin/python"
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +24,6 @@ def pad_xy(inp, pad_id):
 
 
 # ---------------------------------------------------------------- switching
-@need_boards
 def test_hot_loop_finds_u16_and_its_input_capacitors(env):
     project, inp, ctx = env
     res = check(ctx, "switching.hotloop")
@@ -38,28 +33,17 @@ def test_hot_loop_finds_u16_and_its_input_capacitors(env):
     assert res.overlays and res.overlays[0]["kind"] == "svg" and "<polyline" in res.overlays[0]["svg"]
 
 
-@need_boards
-def test_hot_loop_against_old_tool(old_boards, tmp_path):
-    _project, inp, ctx = make_env(tmp_path, TOML5, boards=old_boards)  # the board the old number belongs to
-    # C40 (22 u bulk) forced: the old tool measured this loop through the pad centres
+def test_hot_loop_follows_the_copper(env):
+    _project, inp, ctx = env
+    # C40 (22 u bulk) forced: the loop along the copper against the one through the pad centres
     f, o, row = switching.hot_loop(ctx, inp.inferred.regulators["U16"], "C40")
     centres = Polygon([pad_xy(inp, p) for p in ("C40.1", "U16.2", "U16.9", "C40.2")]).area
     print(f"\nC40 loop: {row['area_mm2']:.1f} mm² along copper, {centres:.1f} mm² through pad centres")
-    assert centres == pytest.approx(9.7, abs=0.3)                      # what lazo.py prints
     # The copper path from the ground pins to the capacitor ground is far longer than the straight line between pad
     # centres, so the loop it encloses is larger: that is the loop the current really takes.
-    assert row["area_mm2"] > centres and row["gnd_leg_mm"] > 10
+    assert row["area_mm2"] > centres and row["gnd_leg_mm"] > 3
 
 
-@need_boards
-@pytest.mark.skipif(not LAZO_PY.exists(), reason="old tool venv not found")
-def test_old_lazo_value(env):
-    out = subprocess.run([str(LAZO_PY), str(LAZO), str(BOARDS / "Potencia" / "Potencia.kicad_pcb"),
-                          str(LAZO.with_name("config_potencia.py"))], capture_output=True, text=True, cwd="/tmp").stdout
-    assert "hot loop U16: area ≈ 9.7 mm²" in out
-
-
-@need_boards
 def test_switch_node_proximity(env, monkeypatch):
     project, inp, ctx = env
     res = check(ctx, "switching.proximity")
@@ -74,7 +58,6 @@ def test_switch_node_proximity(env, monkeypatch):
 
 
 # ---------------------------------------------------------------- EMC
-@need_boards
 def test_return_path(env, tmp_path):
     project, inp, ctx = env
     res = check(ctx, "emc.returnpath")
@@ -86,7 +69,6 @@ def test_return_path(env, tmp_path):
     assert res.status == "info" and "no ground pour" in res.summary
 
 
-@need_boards
 def test_decoupling(env, monkeypatch):
     project, inp, ctx = env
     res = check(ctx, "emc.decoupling")
@@ -99,7 +81,6 @@ def test_decoupling(env, monkeypatch):
     assert any("no decoupling capacitor within 0.3 mm" in f.message for f in res.findings)
 
 
-@need_boards
 def test_kicad_happy_runs_or_is_skipped_and_leaves_no_files(env):
     from cuprum.checks.kicad_happy import skills_dir
     project, inp, ctx = env
@@ -116,18 +97,16 @@ def test_kicad_happy_runs_or_is_skipped_and_leaves_no_files(env):
 
 
 # ---------------------------------------------------------------- assembly
-@need_boards
 def test_assembly(env):
     project, inp, ctx = env
     res = check(ctx, "assembly.fiducials")
-    assert res.status == "warn" and len(res.findings) == 2 and "does not matter for hand assembly" in res.findings[0].message
+    assert res.status == "warn" and len(res.findings) == 1 and "does not matter for hand assembly" in res.findings[0].message
     res = check(ctx, "assembly.testpoints")
     assert res.status == "warn" and any("+5VA" in f.message for f in res.findings)
     assert check(ctx, "assembly.courtyards").status == "pass"
     assert check(ctx, "assembly.polarity").status == "pass"
 
 
-@need_boards
 def test_courtyard_overlap_and_polarity_in_memory(tmp_path):
     import pcbnew
     project, inp, ctx = make_env(tmp_path, TOML5)
@@ -145,8 +124,7 @@ def test_courtyard_overlap_and_polarity_in_memory(tmp_path):
 
 
 # ---------------------------------------------------------------- circuit
-@need_boards
-def test_spice_skipped_on_potencia(env):
+def test_spice_skipped_on_load(env):
     project, inp, ctx = env
     res = check(ctx, "circuit.spice")
     assert res.status == "skipped" and "parts have no SPICE model" in res.summary and "Q1" in res.summary
@@ -166,17 +144,15 @@ def test_spice_deck_and_op_parsing(tmp_path):
     assert {r["ref"]: round(r["p_w"], 3) for r in res} == {"R71": 4.225, "R72": 4.225}
 
 
-@need_boards
 def test_spice_report_flags_power_and_voltage(env, tmp_path):
     project, inp, ctx = env
-    deck = "* test\nV1 +12V 0 DC 13\nR71 +12V Mid 10\nR72 Mid 0 10\n.op\n.end\n"
+    deck = "* test\nV1 +12V 0 DC 13\nR8 +12V Mid 10\nR24 Mid 0 10\n.op\n.end\n"
     volts, amps = circuit.parse_op(ngspice(tmp_path, deck))
     res = circuit._op_result(ctx, deck, volts, amps, [])
     msgs = " | ".join(f.message for f in res.findings)
-    assert res.status == "warn" and "R71" in msgs and "above its derated rating" in msgs and "+12V is at 13" in msgs
+    assert res.status == "warn" and "R8" in msgs and "above its derated rating" in msgs and "+12V is at 13" in msgs
 
 
-@need_boards
 def test_user_simulations(env):
     project, inp, ctx = env
     sims = project.dir / "cuprum" / "sims"
@@ -206,7 +182,6 @@ def subset(monkeypatch):
     monkeypatch.setattr("cuprum.runner.all_checks", lambda: chosen)
 
 
-@need_boards
 def test_history_new_and_fixed_and_report(tmp_path, subset):
     from cuprum.runner import run_all
     project, inp, _ctx = make_env(tmp_path, TOML5)
@@ -247,7 +222,6 @@ def test_history_new_and_fixed_and_report(tmp_path, subset):
     assert ls == sorted([f"{first['id']}.json", f"{second['id']}.json", "latest.json", "report.html"])
 
 
-@need_boards
 def test_api_report(tmp_path, subset):
     import threading
     import urllib.error

@@ -228,6 +228,8 @@ def test_load_kelvin_sense_points(load):
         assert ref in text, text
     rows = res.data["rows"]
     assert {r["shunt"] for r in rows} >= {"R5", "R41"}, rows
+    error = {r["pad"]: abs(r["error_mv"]) / r["drop_mv"] for r in rows}
+    assert error["R12.2"] < 0.005 and error["R42.2"] > 0.05, error
     for r in rows:
         assert math.isfinite(r["error_mv"]) and r["drop_mv"] > 0, r
 
@@ -252,13 +254,24 @@ def test_load_decoupling_and_assembly(load):
     res = run_check(ctx, "emc.decoupling")
     rows = {(r["ref"], r["pin"]): r for r in res.data["rows"]}
     assert rows[("U3", "8")]["cap"] == "C13" and rows[("U3", "8")]["distance_mm"] > 3
-    assert rows[("U16", "2")]["distance_mm"] < 1.5
+    assert all(r["distance_mm"] is not None and r["distance_mm"] < 3 for k, r in rows.items() if k != ("U3", "8")), rows
     res = run_check(ctx, "assembly.testpoints")
     assert "+5VA" in " ".join(messages(res))
     res = run_check(ctx, "assembly.courtyards")
     assert res.status == "pass"
     res = run_check(ctx, "integrity.stackup")
     assert res.status == "warn"
+
+
+def test_load_shunts_are_alike(load):
+    """Same part, same power, same pads: the two shunts run within a few degrees, and a pad is nearly at one temperature. (The
+    copper of R5 used to be erased from the grid by the hole of the ground plane around it: 195 C against 85 C.)"""
+    from cuprum.checks import thermal_data as td
+    res = td.outcome(load[2], "full load").result
+    assert abs(res.parts["R5"]["t_board"] - res.parts["R41"]["t_board"]) < 8, res.parts
+    for x in (51.0, 79.0):
+        pad = [res.temp_at(x + dx, 33.6, "F.Cu") for dx in (-2.5, 0, 2.5)]
+        assert max(pad) - min(pad) < 5, pad
 
 
 def test_load_full_run(load, tmp_path):

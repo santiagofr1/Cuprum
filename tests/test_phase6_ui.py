@@ -1,10 +1,9 @@
 """Phase 6 in the browser: new checks in the Run tab, the hot loop overlay, new/fixed tags and the HTML report."""
-import shutil
 import threading
 
 import pytest
 
-from phase5_common import BOARDS, SHOTS, TOML5, need_boards
+from phase5_common import SHOTS, copy_load, TOML5
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -13,8 +12,8 @@ sync_api = pytest.importorskip("playwright.sync_api")
 def app(tmp_path_factory):
     from cuprum.project import find_project
     from cuprum.server import BoardStore, make_server
-    folder = tmp_path_factory.mktemp("ui6") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path_factory.mktemp("ui6") / "Load"
+    copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
     store = BoardStore(find_project(folder))
     store.load()
@@ -57,7 +56,6 @@ def run(page):
     page.wait_for_selector("#counts", timeout=300000)
 
 
-@need_boards
 def test_run_shows_new_checks_and_hot_loop(page, app):
     run(page)
     for cid in ("switching.hotloop", "switching.proximity", "emc.returnpath", "emc.decoupling", "emc.kicad_happy", "assembly.fiducials",
@@ -75,7 +73,6 @@ def test_run_shows_new_checks_and_hot_loop(page, app):
     assert not page.errors, page.errors
 
 
-@need_boards
 def test_second_run_marks_new_and_fixed(page, app):
     _url, folder, store = app
     st = store.state
@@ -95,7 +92,6 @@ def test_second_run_marks_new_and_fixed(page, app):
     assert not page.errors, page.errors
 
 
-@need_boards
 def test_report_page(page, app, browser_ctx):
     base = app[0]
     with browser_ctx.expect_page() as popup:
@@ -137,4 +133,4 @@ def test_report_page(page, app, browser_ctx):
     rep.close()
     with page.expect_download() as dl:
         page.click("#report-save")
-    assert dl.value.suggested_filename == "Potencia-cuprum-report.html"
+    assert dl.value.suggested_filename == "Load-cuprum-report.html"

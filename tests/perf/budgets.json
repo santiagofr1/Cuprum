@@ -4,12 +4,12 @@
   "Load": {
    "quick": {
     "total_s": 4.12,
-    "memory_mb": 1912,
+    "memory_mb": 400,
     "checks": {}
    },
    "full": {
     "total_s": 19.71,
-    "memory_mb": 3425,
+    "memory_mb": 838,
     "checks": {
      "integrity.drc": 3.55,
      "integrity.erc": 2.85,
@@ -21,19 +21,19 @@
    },
    "unchanged": {
     "total_s": 0.6,
-    "memory_mb": 94,
+    "memory_mb": 99,
     "checks": {}
    }
   },
   "flyback": {
    "quick": {
     "total_s": 0.68,
-    "memory_mb": 169,
+    "memory_mb": 323,
     "checks": {}
    },
    "full": {
     "total_s": 5.96,
-    "memory_mb": 3334,
+    "memory_mb": 539,
     "checks": {
      "integrity.drc": 2.9,
      "integrity.erc": 2.77,
@@ -42,7 +42,7 @@
    },
    "unchanged": {
     "total_s": 0.39,
-    "memory_mb": 70,
+    "memory_mb": 85,
     "checks": {}
    }
   }

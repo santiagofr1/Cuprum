@@ -4,7 +4,9 @@
     .venv/bin/python tests/perf/measure.py --write    # and makes what it measured the new budget
 
 Budgets are seconds of the computer that wrote them. `speed()` times a fixed job there and here, and a slower computer gets more time in
-proportion (a faster one does not get less). Run it with nothing else going on."""
+proportion (a faster one does not get less). Run it with nothing else going on.
+
+Memory is that of the Docker image, where CI measures: outside it kicad-cli can take 1.5 GB more, so there memory is shown and not compared."""
 import argparse
 import json
 import os
@@ -29,6 +31,7 @@ LIMITS = {"quick": 5.0, "unchanged": 1.0}       # seconds, whatever the budget s
 OVER = 1.2                                      # this much over the budget is a failure
 SLACK_S = 0.3                                   # below this a difference is noise
 SLACK_MB = 150
+IN_IMAGE = "CUPRUM_COMMIT" in os.environ        # set by the Dockerfile
 SLOW_CHECK_S = 0.5                              # checks faster than this have no budget of their own
 MARGIN = 1.15                                   # a new budget, over what was measured
 
@@ -112,7 +115,7 @@ def measure(board, times=2):
     return best
 
 
-def problems(board, mode, got, budget, slower):
+def problems(board, mode, got, budget, slower, memory=IN_IMAGE):
     """What went over, in words. `slower`: how many times slower than the computer of the budgets this one is (1 at least)."""
     out = []
 
@@ -122,7 +125,8 @@ def problems(board, mode, got, budget, slower):
     check("total", got["total_s"], max(budget["total_s"] * OVER, budget["total_s"] + SLACK_S) * slower, "s")
     if mode in LIMITS:
         check("total", got["total_s"], LIMITS[mode] * slower, "s")
-    check("memory", got["memory_mb"], max(budget["memory_mb"] * OVER, budget["memory_mb"] + SLACK_MB), "MB")
+    if memory:
+        check("memory", got["memory_mb"], max(budget["memory_mb"] * OVER, budget["memory_mb"] + SLACK_MB), "MB")
     for i, seconds in got["checks"].items():
         check(i, seconds, max(budget["checks"].get(i, SLOW_CHECK_S) * OVER, SLOW_CHECK_S) * slower + SLACK_S, "s")
     return out
@@ -135,8 +139,9 @@ def main():
     here = speed()
     results = {b: measure(b) for b in BOARDS}
     if args.write:
+        old = json.loads(BUDGETS.read_text())["boards"]
         data = {"speed_s": round(here, 3), "boards": {b: {m: {
-            "total_s": round(r["total_s"] * MARGIN, 2), "memory_mb": round(r["memory_mb"] * MARGIN),
+            "total_s": round(r["total_s"] * MARGIN, 2), "memory_mb": round(r["memory_mb"] * MARGIN) if IN_IMAGE else old[b][m]["memory_mb"],
             "checks": {i: round(s * MARGIN, 2) for i, s in r["checks"].items() if s >= SLOW_CHECK_S}} for m, r in modes.items()} for b, modes in results.items()}}
         BUDGETS.write_text(json.dumps(data, indent=1) + "\n")
     budgets = json.loads(BUDGETS.read_text())

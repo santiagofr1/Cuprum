@@ -5,6 +5,7 @@ import tomllib
 
 import pytest
 
+from boards_common import put_run
 from phase5_common import SHOTS, copy_load, TOML5
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -27,8 +28,7 @@ def app(tmp_path_factory):
     from cuprum.server import BoardStore, make_server
     folder = tmp_path_factory.mktemp("interface") / "Load"
     copy_load(folder)
-    (folder / "cuprum-results").mkdir()
-    (folder / "cuprum-results" / "latest.json").write_text(json.dumps(stored_results()))
+    put_run(find_project(folder), stored_results())
     store = BoardStore(find_project(folder))
     store.load()
     srv = make_server(store, 8890)
@@ -133,9 +133,10 @@ def test_layer_panel(page, app):
     store = BoardStore(find_project(app[1]))
     store.load()
     st = store.state
-    (app[1] / "cuprum-results" / "report.html").write_text(report.build("Load", stored_results(), board_to_json(st.project, st.board),
+    page_file = app[1].parent / "report.html"
+    page_file.write_text(report.build("Load", stored_results(), board_to_json(st.project, st.board),
                                                                       merged(st.project, st.facts, st.netlist, st.inferred), commit="test"))
-    rep.goto((app[1] / "cuprum-results" / "report.html").as_uri())
+    rep.goto(page_file.as_uri())
     rep.locator(".check-block > summary").click()
     rep.select_option(".map-select", index=1)
     mouse_click(rep, layer_box(rep, "B.Cu"))

@@ -431,7 +431,7 @@ export class Results {
     const w = f.where || {};
     const tags = (f.provenance || []).map((p) => h("span", { class: `tag src-${p.source}` }, `${p.what} · ${p.source}`));
     if (this.viewer.schematicOnly(w)) tags.unshift(h("span", { class: "tag sch-only" }, STRINGS.schematicOnly));
-    const row = h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
+    const row = h("div", { class: `finding sev-${f.severity}`, title: f.id ? `id ${f.id}` : "" }, h("span", { class: "dot" }),
       h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message), w.layer || w.net ? h("div", { class: "muted small" }, STRINGS.loc(w)) : null,
         h("div", { class: "tags" }, tags)));
     row.addEventListener("click", () => this.focusFinding(f));

@@ -148,7 +148,7 @@ function findingEl(f) {
   const tags = (f.provenance || []).map((p) => h("span", { class: `tag src-${String(p.source).split(" ")[0]}` }, `${p.what} · ${p.source}`));
   if (viewer.schematicOnly(w)) tags.unshift(h("span", { class: "tag sch-only" }, STRINGS.schematicOnly));
   const loc = [w.layer, w.net].filter(Boolean).join(" · ");
-  const el = h("div", { class: `finding sev-${f.severity}` }, h("span", { class: "dot" }),
+  const el = h("div", { class: `finding sev-${f.severity}`, title: f.id ? `id ${f.id}` : "" }, h("span", { class: "dot" }),
     h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message),
       loc ? h("div", { class: "muted small" }, loc) : null, h("div", { class: "tags" }, tags)));
   el.addEventListener("click", () => focus(f));

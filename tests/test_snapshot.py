@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from boards_common import REPO, load_env
+from boards_common import REPO, load_env, saved
 from phase5_common import TOML5, copy_load
 from cuprum.__main__ import main
 from cuprum.board import board_facts
@@ -61,7 +61,7 @@ def test_runs_without_kicad(pair, tmp_path):
     r = subprocess.run([sys.executable, "-c", NO_KICAD, str(pair[1] / "Load.cuprum")], cwd=REPO, capture_output=True, text=True,
                        env={"PATH": str(tmp_path), "HOME": str(tmp_path)}, timeout=200)
     assert r.returncode in (0, 1) and not r.stderr, r.stderr
-    rows = {c["id"]: c for c in json.loads((pair[1] / "cuprum-results" / "latest.json").read_text())["checks"]}
+    rows = {c["id"]: c for c in saved(pair[1] / "Load.cuprum")["checks"]}
     project, inp, _ctx = load_env(pair[0])
     same = [i for i in rows if i not in KICAD_ONLY | {"history.changes", "assembly.courtyards", "circuit.sims"}]
     assert len(same) > 20

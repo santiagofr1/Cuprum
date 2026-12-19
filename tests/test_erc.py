@@ -7,6 +7,7 @@ import threading
 
 import pytest
 
+from boards_common import put_run
 from phase5_common import SHOTS, copy_load
 
 from cuprum.checks import all_checks, integrity
@@ -154,7 +155,7 @@ def app(tmp_path_factory):
     results = run_all(store.project, store.state.run_input(), selected=["integrity.erc"])
     next(r for r in results["checks"] if r["id"] == "integrity.erc")["findings"] += MADE
     text = json.dumps(results, default=float)
-    (folder / "cuprum-results" / "latest.json").write_text(text)
+    put_run(store.project, results, results["id"])
     store.state.results = latest(store.project)
     page = folder.parent / "report.html"
     page.write_text(report.build("Load", json.loads(text), json.loads(store.json_bytes), context(store).merged), encoding="utf-8")

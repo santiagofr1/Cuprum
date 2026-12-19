@@ -4,6 +4,8 @@
 
 ### Added
 
+- Any finding can be accepted by its id, with a reason, in `[[accept]]`.
+- The values of every map are saved as `.npz`, to open with numpy.
 - A run only works out what changed since an earlier one: without changes it takes under a second.
 - The slow checks run at the same time in several processes, within the cores and the free memory (`[run] jobs`, `memory_gb`, `--jobs`).
 - `--quick` runs only the checks that take no time.
@@ -11,6 +13,7 @@
 
 ### Changed
 
+- Each run has its own folder in `cuprum-results`, with its report, and only the last 20 are kept (`[run] keep`). The old files are still read.
 - Cancelling a run takes under a second, also in the middle of a solve, and the forms can be saved while it runs.
 - Cuprum reads the board files itself: it no longer needs the Python library of KiCad, which KiCad 11 removes, only `kicad-cli`. Opening a
   board with zones takes about one second more.

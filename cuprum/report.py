@@ -5,15 +5,12 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__
-from .config import results_dir
 from .engine import keys
 from .engine.store import MISS
-from .files import write_atomic
 from .report_static import static_maps
 from .version import git_commit
 
 WEB = Path(__file__).parent / "web"
-REPORT_NAME = "report.html"
 SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # what the page is built from
            *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"))]
 
@@ -65,12 +62,3 @@ def build(project_name, results, board, config, commit=None, store=None):
             f"<title>Cuprum report · {project_name}</title>\n<style>\n{css}\n</style></head>\n"
             f'<body class="report"><div id="report"></div>\n{data}'
             f"<script>\n{viewer_script()}\n{(WEB / 'report.js').read_text()}\n</script></body></html>\n")
-
-
-def write(project, results, board, config, store=None):
-    """Write report.html in the results folder and return its path."""
-    path = results_dir(project) / REPORT_NAME
-    text = build(project.name, results, board, config, store=store)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_atomic(path, text)
-    return path

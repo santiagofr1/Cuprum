@@ -12,7 +12,7 @@ from ..solvers.sections import cross_sections
 from . import Check, Finding, Result, fmt, register
 from ..engine.registry import Artifact, register_artifact
 from .context import Context, case_indices
-from .maps import RATIO_STOPS, colorize, overlay
+from .maps import RATIO_STOPS, overlay
 
 WARN_RATIO = 0.8
 DEDUP_MM = 2.0
@@ -138,7 +138,7 @@ def _density(ctx):
                 worst = (mx, case.name, name)
             if res.live[name].any():
                 overlays.append(overlay(f"density:{case.index}:{name}", f"Current density · {case.name} · {name}", name,
-                                        case.name, colorize(f["ratio"], res.live[name], 0, 1.5, RATIO_STOPS),
+                                        case.name, f["ratio"], res.live[name],
                                         res.image_bbox(), 0, 1.5, "", "I section / I allowed (IPC-2221)", RATIO_STOPS))
         sections = {n: f["sec"] for n, f in fl.items()}
         for ratio, name, i, j, x, y in hotspots(res, {n: f["ratio"] for n, f in fl.items()}, WARN_RATIO, sections=sections):

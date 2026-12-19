@@ -1,4 +1,5 @@
 """The generated test boards (tests/boards), copied to a tmp folder and loaded."""
+import json
 import shutil
 import time
 from pathlib import Path
@@ -53,3 +54,17 @@ def run_check(ctx, cid):
         res = check.run(ctx)
     print(f"\n{cid}: {res.status} in {time.time() - t:.2f}s - {res.summary}")
     return res
+
+
+def saved(folder):
+    """The newest run of the project in `folder`, with its findings and maps."""
+    from cuprum.project import find_project
+    from cuprum.results import read
+    return read(find_project(folder))
+
+
+def put_run(project, data, run_id="20260101-000000-000"):
+    """Save `data`, results made by hand, as the run `run_id` of `project`; returns its folder."""
+    from cuprum import results
+    shutil.rmtree(results.results_dir(project) / run_id, ignore_errors=True)
+    return results.write(project, json.loads(json.dumps(dict(data, id=run_id), default=float)))

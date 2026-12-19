@@ -2,6 +2,7 @@
 across parts, history identity, kicad-happy false positives, repeated ERC messages, track angles and stackup."""
 import pytest
 
+from cuprum import results
 from cuprum.checks import all_checks, history, kicad_happy
 from cuprum.checks.parts import volts_across
 from test_phase3 import TOML, copy_project, load_env
@@ -85,8 +86,8 @@ def test_voltage_across_parts_that_do_not_move_together(low):
 def test_history_knows_a_rule_finding_by_its_nets():
     old = {"message": "GP-001 major gap: 48 % coverage", "where": {}, "data": {"rule_id": "GP-001", "nets": ["N"]}}
     new = {"message": "GP-001 significant gap: 54 % coverage", "where": {}, "data": {"rule_id": "GP-001", "nets": ["N"]}}
-    assert history.finding_key("c", old) == history.finding_key("c", new)
-    assert history.finding_key("c", old) != history.finding_key("c", {**new, "data": {"rule_id": "GP-001", "nets": ["M"]}})
+    assert results.finding_key("c", old) == results.finding_key("c", new)
+    assert results.finding_key("c", old) != results.finding_key("c", {**new, "data": {"rule_id": "GP-001", "nets": ["M"]}})
 
 
 def test_kicad_happy_filters_and_accepted_findings(low):

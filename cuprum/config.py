@@ -23,7 +23,7 @@ ENV_ALL = ENV_FIELDS + ["copper_um"]  # copper_um: {layer name: thickness in um}
 PART_FIELDS = ["power_w", "heatsink", "theta_jb", "theta_jc", "theta_cs", "sink", "t_max_c", "sense_ref"]
 
 
-RUN_FIELDS = {"jobs": 1, "memory_gb": 0.5}                       # [run] -> its least value
+RUN_FIELDS = {"jobs": 1, "memory_gb": 0.5, "keep": 1}                       # [run] -> its least value
 
 
 @dataclass
@@ -82,7 +82,7 @@ class Declared:
     parts: Dict[str, PartSettings] = field(default_factory=dict)
     checks: Optional[List[str]] = None   # [run] checks: ids of the checks to run (None = all); not part of the form
     heatsinks: Dict[str, HeatsinkSettings] = field(default_factory=dict)
-    accepted: List[dict] = field(default_factory=list)   # [[accept]]: {rule, ref?, net?, reason}; not part of the form
+    accepted: List[dict] = field(default_factory=list)   # [[accept]]: {rule, ref?, net?, reason} or {id, reason}; not part of the form
     run: dict = field(default_factory=dict)     # the rest of [run], numbers of RUN_FIELDS; not part of the form
 
     def to_dict(self):

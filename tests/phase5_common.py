@@ -1,22 +1,12 @@
-"""Shared by the phase 5 tests: the Potencia configuration, the old tool's numbers and the tmp-copy helpers."""
+"""Shared by the tests on Load: its configuration, the tmp copies and the folder of the screenshots."""
 import os
-import shutil
+import tempfile
 import time
 from pathlib import Path
 
-import pytest
+from boards_common import BOARDS, REPO, copy_into, load_env  # noqa: F401
 
-REPO = Path(__file__).resolve().parent.parent
-BOARDS = Path(os.environ.get("CUPRUM_BOARDS", "~/Git/cargaelectronica")).expanduser()
-SHOTS = Path(os.environ.get("CUPRUM_SHOTS", "/tmp/claude-1000/-home-santiago/e1b249d1-09a1-4f88-aa28-1d1911ea6819/scratchpad"))
-need_boards = pytest.mark.skipif(not (BOARDS / "Potencia" / "Potencia.kicad_pcb").exists(), reason="boards not found")
-
-# Printed by the old tool (reads, writes nothing):
-#   ~/.local/src/autorouters/venv/bin/python ~/Git/cargaelectronica/Verificacion/termico.py \
-#       ~/Git/cargaelectronica/Potencia/Potencia.kicad_pcb ~/Git/cargaelectronica/Verificacion/config_potencia.py
-# h = 10 W/m2K on both faces, no radiation, no copper loss, copper 70 um, ambient 30 C: board temperature under each part.
-OLD_T = {"R5": 57.4, "R41": 56.8, "D10": 56.0, "U16": 52.9, "Q3": 50.7, "L1": 50.2, "U5": 47.8}
-OLD_HOTTEST = 57.4
+SHOTS = Path(os.environ.get("CUPRUM_SHOTS") or tempfile.mkdtemp(prefix="cuprum-shots-"))
 
 TOML5 = """\
 [environment]
@@ -86,21 +76,15 @@ TOML5_SOA = TOML5.replace("[parts.Q1]\nheatsink = true\n", "[parts.Q1]\nheatsink
 
 
 
-def make_env(tmp_path, toml, boards=BOARDS):
-    from cuprum.board import board_facts, load_board
-    from cuprum.infer import infer
-    from cuprum.project import find_project
-    from cuprum.runner import RunInput, make_context
-    from cuprum.schematic import load_netlist
-    folder = tmp_path / "Potencia"
-    shutil.copytree(boards / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
-    (folder / "cuprum.toml").write_text(toml)
-    project = find_project(folder)
-    board = load_board(project.pcb)
-    facts = board_facts(project, board)
-    nl = load_netlist(project)
-    inp = RunInput(board, facts, nl, infer(project, facts, nl))
-    return project, inp, make_context(project, inp)
+def copy_load(folder, toml=""):
+    """Load copied to `folder` (named Load), with its libraries beside it; no cuprum.toml unless `toml` is given."""
+    assert folder.name == "Load"
+    copy_into(folder.parent, "Load", toml or None)
+    return folder
+
+
+def make_env(tmp_path, toml):
+    return load_env(copy_into(tmp_path, "Load", toml))
 
 
 def check(ctx, cid):

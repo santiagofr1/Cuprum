@@ -1,17 +1,13 @@
 import gzip
 import json
-import os
 import threading
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
 
-BOARDS = Path(os.environ.get("CUPRUM_BOARDS", "~/Git/cargaelectronica")).expanduser()
-POTENCIA = BOARDS / "Potencia"
-pytestmark = pytest.mark.skipif(not (POTENCIA / "Potencia.kicad_pcb").exists(), reason="boards not found")
 
+from boards_common import BOARDS  # noqa: E402
 from cuprum.board import copper_layers, load_board, parse_stackup  # noqa: E402
 from cuprum.board_json import board_to_json  # noqa: E402
 from cuprum.project import ProjectError, find_project  # noqa: E402
@@ -20,7 +16,7 @@ from cuprum.server import BoardStore, make_server  # noqa: E402
 
 @pytest.fixture(scope="module")
 def project():
-    return find_project(POTENCIA)
+    return find_project(BOARDS / "Load")
 
 
 @pytest.fixture(scope="module")
@@ -34,9 +30,9 @@ def data(project, board):
 
 
 def test_project_discovery(project):
-    assert project.name == "Potencia"
-    assert project.pcb.name == "Potencia.kicad_pcb"
-    assert project.pro.name == "Potencia.kicad_pro"
+    assert project.name == "Load"
+    assert project.pcb.name == "Load.kicad_pcb"
+    assert project.pro.name == "Load.kicad_pro"
     assert project.sch is not None
     assert find_project(project.pcb).pcb == project.pcb
     assert find_project(project.pro).pcb == project.pcb
@@ -55,7 +51,7 @@ def test_stackup_matches_file(project):
     st = parse_stackup(project.pcb)
     if "(stackup" in project.pcb.read_text():
         assert st["provenance"] == "inferred"
-    else:  # the Potencia file has no stackup block: defaults apply
+    else:  # the Load file has no stackup block: defaults apply
         assert st["provenance"] == "default"
         assert st["copper_um"] == {}
         assert st["board_thickness_mm"] == 1.6
@@ -110,9 +106,9 @@ def _get(url, headers=None):
 
 def test_server_board(server):
     r = _get(server + "/api/board")
-    assert r.status == 200 and json.loads(r.read())["project"] == "Potencia"
+    assert r.status == 200 and json.loads(r.read())["project"] == "Load"
     r = _get(server + "/api/board", {"Accept-Encoding": "gzip"})
-    assert json.loads(gzip.decompress(r.read()))["project"] == "Potencia"
+    assert json.loads(gzip.decompress(r.read()))["project"] == "Load"
 
 
 def test_server_static_and_errors(server):

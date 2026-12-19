@@ -1,7 +1,6 @@
 """Choosing which checks run: toml, server, runner, check dependencies, history, command line and the Run tab (issue #12)."""
 import json
 import re
-import shutil
 import sys
 import threading
 import time
@@ -15,7 +14,7 @@ import pytest
 sys.path.append("/usr/lib/python3/dist-packages")
 import pcbnew  # noqa: E402
 
-from phase5_common import BOARDS, SHOTS, TOML5, make_env, need_boards  # noqa: E402
+from phase5_common import SHOTS, copy_load, TOML5, make_env  # noqa: E402
 from test_project_files import make_project, opened  # noqa: E402
 
 from cuprum import config  # noqa: E402
@@ -263,7 +262,6 @@ def rows_of(project, inp, *selected):
     return {r["id"]: r for r in res["checks"]}
 
 
-@need_boards
 def test_courtyards_same_without_the_drc_check(tmp_path):
     project, inp, _ctx = make_env(tmp_path, TOML5)
     board = pcbnew.LoadBoard(str(project.pcb))
@@ -279,7 +277,6 @@ def test_courtyards_same_without_the_drc_check(tmp_path):
     assert comparable(alone["assembly.courtyards"]) == comparable(both["assembly.courtyards"])
 
 
-@need_boards
 def test_thermal_users_same_without_the_heat_map_and_case_notes_move(tmp_path):
     bad = TOML5 + '\n[[currents]]\nname = "Bad"\nnet = "/V_Load"\ninjections = [ { pad = "J1.2", amps = 3 } ]\n'
     project, inp, _ctx = make_env(tmp_path, bad)
@@ -295,8 +292,8 @@ def test_thermal_users_same_without_the_heat_map_and_case_notes_move(tmp_path):
 # ---------------------------------------------------------------- the Run tab (headless browser, real clicks)
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("ui12") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path_factory.mktemp("ui12") / "Load"
+    copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
     store = BoardStore(find_project(folder))
     store.load()
@@ -350,7 +347,6 @@ def fits(page):
             .every((n) => n.getBoundingClientRect().right <= edge); }""")
 
 
-@need_boards
 def test_run_tab_selection(page, app):
     base, folder = app
     open_run_tab(page, base)

@@ -74,9 +74,8 @@ cuprum/
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
                           form.js with one form_*.js per tab (and form_heatsink.js), results.js, groups.js (one group of checks at a time:
                           summary, part temperatures, default map), report.js + report.css (report.py inlines these with groups.js; no build step)
-tests/                    pytest; uses the boards in $CUPRUM_BOARDS (default
-                          ~/Git/cargaelectronica) and skips when they are missing; the comparisons with the old tools
-                          run on the board revision their numbers were read on (tests/conftest.py)
+tests/                    pytest on the generated boards of tests/boards (see its README.md); boards_common.py copies and loads one,
+                          phase5_common.py holds the configuration of `Load`, the board most tests use
 docs/DESIGN.md            this file
 ```
 
@@ -179,7 +178,7 @@ errors appear inline. After opening, the page swaps to the board without reloadi
 
 ```json
 {
-  "project": "Potencia",
+  "project": "Load",
   "bbox": [x0, y0, x1, y1],
   "outline": "M … Z",
   "layers": [{"name": "F.Cu", "index": 0, "copper_um": 70}, …],
@@ -487,7 +486,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   integral of J·n along the chord, exact on the grid, so a cut from edge to edge carries the conserved current and no
   section of a case carries more than what enters it. All the cells of a digital line share their runs, so a layer
   costs one sort per orientation and every live cell is evaluated (no screening): about 1 s for both layers of the
-  GND of Potencia (250 k live cells), 4 s for a layer of 2.9 M.
+  GND of a 2 layer board (250 k live cells), 4 s for a layer of 2.9 M.
 - **width.py** `local_width`: local thickness, 2 × the radius of the largest inscribed disk containing the cell (disk
   radii quantized above 8 cells); right-angle corners stay narrower. The capacity check uses only the distance
   transform it returns with it.
@@ -496,7 +495,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4·t_share`, `t_share` = board thickness /
   number of copper layers, `fill` = copper fraction of the cell (all nets rasterized at 2× resolution and averaged),
   harmonic mean between neighbours; k_Cu 385, k_FR4 0.3 W/m·K both in-plane and through-plane (in-plane FR4 is
-  nearer 0.8, but copper dominates and 0.3 matches the old tool). Between adjacent layers `k_FR4·A/d` (d from the
+  nearer 0.8, but copper dominates and 0.3 is the conservative side). Between adjacent layers `k_FR4·A/d` (d from the
   stackup) plus, in the cell of every via and plated hole, `k_Cu·π·drill·25 µm/d` for each pair of layers it spans.
   Outer faces: natural convection `h_top = 1.32·(ΔT/L)^0.25`, bottom face half of it, `L` = area / perimeter of the
   outline, ΔT the mean rise of the face (start 10 K, 3 iterations); forced `h = 3.9·√(v/L_flow)` on both faces with
@@ -516,9 +515,9 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   pass (not put in the board yet, #35), copper loss outside the outline, parts without a pad inside the outline, and heatsinked parts left out.
   Thermal map finding per scenario "Energy balance: 2.41 W in (parts 2.05, copper 0.36), 2.41 W out (top 1.31, bottom 1.1), error 0.02 %":
   warning above 1 % error, info otherwise; another warning when via barrels + outside outline + parts not applied exceed 5 % of the heat in,
-  naming the largest. Potencia (2 layers, 61 k nodes) takes about 13 s cold
+  naming the largest. A 120 x 90 mm board (2 layers, 61 k nodes) takes about 13 s cold
   (including the DC solves) and 8 s when the DC results are cached. Test-only knobs of `run_scenario`:
-  `copper_loss`, `radiation`, `h_fixed`, `vertical_scale` (1e9 lumps the layers like the old 2D tool).
+  `copper_loss`, `radiation`, `h_fixed`, `vertical_scale` (1e9 lumps the layers).
   The temperature map overlay is shared by all layers of a scenario (ambient to hottest point, dark blue → red →
   yellow, in °C); the check result data holds `scenarios: {name: {parts, h, balance_error, loss_pass1_w, …}}`, which
   the form reads back.

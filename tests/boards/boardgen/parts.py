@@ -181,6 +181,7 @@ class Pad:
     w: float
     h: float
     drill: float = 0.0
+    solid: bool = False   # joins its zones without thermal relief
 
 
 @dataclass
@@ -247,7 +248,7 @@ def _make():
     add(_chip("D_SMA", "Diode SMA (DO-214AC)", 2.0, 1.5, 1.7, 3.4, 2.1, 2.3, 1.4))
     add(_chip("D_SMC", "Diode SMC (DO-214AB)", 3.4, 3.3, 2.5, 4.8, 3.4, 3.5, 3.0))
     add(Footprint("R_Shunt_Vishay_WSR2_WSR3", "Power metal strip resistor, 2 terminals", "smd",
-                  [_r(-4.4, 0, 3.2, 6.8, 1, "rect"), _r(4.4, 0, 3.2, 6.8, 2, "rect")], (-6.3, -4.1, 6.3, 4.1),
+                  [Pad("1", "smd", "rect", -4.4, 0, 3.2, 6.8, solid=True), Pad("2", "smd", "rect", 4.4, 0, 3.2, 6.8, solid=True)], (-6.3, -4.1, 6.3, 4.1),
                   (-5.6, -3.7, 5.6, 3.7), (-6.3, -4.1)))
     add(Footprint("R_Axial_DIN0414_L11.9mm_D4.5mm_P15.24mm_Horizontal", "Resistor, axial, DIN0414", "through_hole",
                   [Pad("1", "thru", "circle", 0, 0, 2.4, 2.4, 1.2), Pad("2", "thru", "oval", 15.24, 0, 2.4, 2.4, 1.2)],

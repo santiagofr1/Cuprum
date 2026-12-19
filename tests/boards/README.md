@@ -37,8 +37,27 @@ and the only ERC findings are the first two below):
 - `U7` and `D6`: the copy of the symbol embedded in the schematic differs from the library (`lib_symbol_mismatch`; three times for the
   three units of U7).
 - net `GND` also carries a local label `SN1` (`multiple_net_names`: "Both GND and SN1 are attached to the same items").
-- `C13` sits more than 3 mm of copper away from `U3.8`; there is no stackup; there are no fiducials; `+5VA` has no test point.
+- `C13` sits more than 3 mm of copper away from `U3.8`; the other five supply pins have their capacitor within 1.5 mm.
+- the control loop of `R41` (sense pin `R42.2`) takes its ground from the far side of the plane: an error of about 10 % of the
+  shunt drop. The loop of `R5` (`R12.2`) returns next to its shunt and stays below 0.5 %. `R13` and `R46` feed an average, against
+  a far ground too.
+- the exposed pad of `U16` has no vias and no copper behind it; there is no stackup; there are no fiducials; `+5VA` has no test
+  point; a few tracks have 90 degree corners.
+
+The two shunts have the same pads, copper and power on purpose, so their temperatures must agree: that is how the copper lost
+by the rasterizer inside the hole of a plane was found.
 
 Other roles the boards give to the checks: `U16` is a switching regulator (in `+12V`, out `+5V`), `U5` a linear one; `Net-(U16-SW)` is
 the switching node; `/SENSE_P` can reach 60 V through `R17`; `U7` and `U4` are the parts whose outputs are open collector or a shunt
 reference; the `Cable` sheet holds `J10`.
+
+## Adding a case
+
+1. Write a function in `boardgen/cases.py` that returns a `Project`, plus its healthy twin `<name>_ok`, and add both to `CASES`.
+   Copper that matters is laid by hand (`track`, `zone`); `autoroute = True` joins the rest.
+2. Compute the expected number from the dimensions in `<name>_expected()`, not from what Cuprum answers.
+3. `.venv/bin/python tests/boards/generate.py`, then add the test in `tests/test_boards.py` and a row in the table above.
+4. `test_board_is_clean` runs the KiCad ERC and DRC on it: the only findings allowed are the ones the board is made to show.
+
+`Load` takes its tracks from `boardgen/load_routes.json`; moving a part or renaming a net means editing that file too, and the
+generator stops when a pad is left without copper.

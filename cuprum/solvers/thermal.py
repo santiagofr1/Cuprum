@@ -6,7 +6,7 @@ One node per grid cell per copper layer inside the outline. Joined by
   - through the dielectric between adjacent layers: k_FR4*A/d, plus the plated barrel of every via and hole;
   - the outer faces, which lose heat to the ambient by convection + radiation.
 k_FR4 is 0.3 W/m.K both in-plane and through-plane (in-plane FR4 is really ~0.8: the copper dominates anyway, and
-0.3 keeps the figure comparable with the old 2D tool; the difference is below 1 % on a board with copper pours).
+0.3 is on the safe side; the difference is below 1 % on a board with copper pours).
 """
 import math
 from dataclasses import dataclass, field
@@ -40,7 +40,7 @@ class Model:
     airflow: str = "natural"
     speed_ms: float = 0.0
     vias: List[tuple] = field(default_factory=list)   # (i, j, k0, k1, drill_mm), k0..k1 layer indices spanned
-    vertical_scale: float = 1.0       # multiplies the dielectric conductance (tests only: 1e9 lumps the layers like the old 2D tool)
+    vertical_scale: float = 1.0       # multiplies the dielectric conductance (tests only: 1e9 lumps the layers)
 
     @property
     def area_m2(self):

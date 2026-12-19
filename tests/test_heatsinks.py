@@ -1,12 +1,11 @@
 """#14: junction temperature of the heatsinked parts (model, computation, checks) and their data in the Parts tab (headless
 browser, real clicks). The thermal resistances are made up."""
-import shutil
 import threading
 import tomllib
 
 import pytest
 
-from phase5_common import BOARDS, SHOTS, TOML5, check, make_env, need_boards
+from phase5_common import SHOTS, copy_load, TOML5, check, make_env
 
 from cuprum import config
 from cuprum.checks import all_checks
@@ -44,7 +43,6 @@ def test_toml_round_trip_and_validation(tmp_path):
                                            "heatsinks.a.theta_sa", "heatsinks.b.theta_sa", "heatsinks.c.theta", "heatsinks.d", "heatsinks. "}
 
 
-@need_boards
 def test_merged_values_and_sinks(tmp_path):
     ctx = make_env(tmp_path, heated(q2="", extra="\n[parts.R35]\nheatsink = true\n\n[heatsinks.spare]\ntheta_sa = 3\n"))[2]
     parts = {p["ref"]: p for p in ctx.merged["parts"]}
@@ -55,7 +53,6 @@ def test_merged_values_and_sinks(tmp_path):
     assert sinks["R35"]["theta_sa"]["source"] == "missing" and sinks["spare"]["parts"] == []
 
 
-@need_boards
 def test_heatsinked_part_that_is_no_heat_candidate_is_listed(tmp_path):
     ctx = make_env(tmp_path, "")[2]
     ref = next(r for r, p in ctx.inferred.parts.items() if not p.candidate)
@@ -70,7 +67,6 @@ def test_heatsinked_part_that_is_no_heat_candidate_is_listed(tmp_path):
         inf.parts[ref].heatsink = old
 
 
-@need_boards
 def test_shared_heatsink(tmp_path):
     ctx = make_env(tmp_path, heated(q2="power_w = 30\n"))[2]
     j = check(ctx, "thermal.junction")
@@ -92,7 +88,6 @@ def test_shared_heatsink(tmp_path):
     assert m.status == "pass" and m.summary.endswith("; 2 heatsinked parts not in the board map (see Junction)")
 
 
-@need_boards
 @pytest.mark.parametrize("sa, status, severity", [("0.2", "pass", "info"), ("0.45", "warn", "warning"), ("0.6", "fail", "error")])
 def test_margin(tmp_path, sa, status, severity):
     j = check(make_env(tmp_path, heated(sa=sa))[2], "thermal.junction")          # Tj = 30 + 100 * sa + 50
@@ -100,7 +95,6 @@ def test_margin(tmp_path, sa, status, severity):
     assert f"worst margin {125 - (80 + 100 * float(sa)):g} K (Q1)" in j.summary
 
 
-@need_boards
 def test_own_heatsink_and_no_power(tmp_path):
     toml = TOML5.replace("[parts.Q1]\nheatsink = true\n", "[parts.Q1]\nheatsink = true\npower_w = 0\ntheta_jc = 1\ntheta_cs = 1\n") \
         .replace("[parts.Q2]\nheatsink = true\n", "[parts.Q2]\nheatsink = true\npower_w = 20\ntheta_jc = 1\ntheta_cs = 1\n") + \
@@ -112,7 +106,6 @@ def test_own_heatsink_and_no_power(tmp_path):
     assert j.status == "pass"
 
 
-@need_boards
 def test_missing_data(tmp_path):
     ctx = make_env(tmp_path / "a", heated(q2=""))[2]                             # Q2 without power: neither has a heatsink temperature
     j = check(ctx, "thermal.junction")
@@ -143,7 +136,6 @@ def test_missing_data(tmp_path):
     assert j.summary.endswith("1 heatsinked part not computed: Q1")
 
 
-@need_boards
 def test_without_heat_sources(tmp_path):
     junction = next(c for c in all_checks() if c.id == "thermal.junction")
     ctx = make_env(tmp_path / "a", "")[2]                                        # nothing declared: Q1 and Q2 are inferred on heatsinks
@@ -167,8 +159,8 @@ sync_api = pytest.importorskip("playwright.sync_api")
 def app(tmp_path_factory):
     from cuprum.project import find_project
     from cuprum.server import BoardStore, make_server
-    folder = tmp_path_factory.mktemp("ui14") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path_factory.mktemp("ui14") / "Load"
+    copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5 + '\n[run]\nchecks = ["thermal.map", "thermal.junction"]\n')
     store = BoardStore(find_project(folder))
     store.load()
@@ -240,7 +232,6 @@ def save(page):
     page.wait_for_selector("#form-status.ok, #form-status.err")
 
 
-@need_boards
 def test_heatsink_detail_row(page, app):
     tab(page, "Parts")
     assert detail(page, "Q1").is_visible() and detail(page, "Q2").is_visible()      # open: data is missing
@@ -314,7 +305,6 @@ def test_heatsink_detail_row(page, app):
     assert tomllib.loads((app[1] / "cuprum.toml").read_text())["heatsinks"] == {"main": {"theta_sa": 0.4}}
 
 
-@need_boards
 def test_junction_temperature_in_the_parts_tab(page, app):
     tab(page, "Run")
     page.click("#run-btn")

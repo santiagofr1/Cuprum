@@ -8,7 +8,7 @@ import pytest
 from scipy.special import k0
 
 from cuprum.solvers import thermal as th
-from phase5_common import OLD_HOTTEST, OLD_T, REPO, TOML5, TOML5_SOA, check, make_env, need_boards
+from phase5_common import REPO, TOML5, TOML5_SOA, check, make_env
 
 # ---------------------------------------------------------------- analytic checks of the network (no pcbnew)
 def plate(n=40, layers=2, step=1.0, t_cu=35e-6, fill=1.0, gap=1.6, board_mm=1.6, ambient=25.0, q=None):
@@ -132,20 +132,19 @@ def test_scenario_roundtrip_and_validation(tmp_path):
 def test_scenario_cases_add_up(tmp_path):
     """Two cases of one scenario through the same pad add up; in different scenarios they do not."""
     from cuprum.config import CurrentCase
-    from cuprum.infer_parts import part_power, through_current
+    from cuprum.infer_parts import through_current
     inj = lambda a: [{"pad": "Q1.3", "amps": a}, {"pad": "R5.1", "amps": -a}]
     together = [CurrentCase("a", "/SP1", inj(3)), CurrentCase("b", "/SP1", inj(4))]
     assert through_current("R5", together) == pytest.approx(7.0)
     assert through_current("R5", together[:1]) == pytest.approx(3.0)
 
 
-# ---------------------------------------------------------------- Potencia
+# ---------------------------------------------------------------- Load
 @pytest.fixture(scope="module")
 def pot5(tmp_path_factory):
     return make_env(tmp_path_factory.mktemp("p5"), TOML5)
 
 
-@need_boards
 def test_scenarios_and_part_power(pot5):
     from cuprum.config import merged
     from cuprum.infer_parts import part_power
@@ -159,8 +158,7 @@ def test_scenarios_and_part_power(pot5):
     assert row["power_w"]["value"] == pytest.approx(1.0513, rel=1e-3)
 
 
-@need_boards
-def test_thermal_potencia_vs_old_tool(pot5):
+def test_thermal_solve_of_load(pot5):
     from cuprum.checks import thermal_data as td
     ctx = pot5[2]
     t = time.time()
@@ -171,27 +169,22 @@ def test_thermal_potencia_vs_old_tool(pot5):
     print(res.summary()["h"], f"copper loss {res.loss1_w:.3f} W -> {res.loss2_w:.3f} W")
     assert o.error == "" and took < 30
     assert res.sol.balance_err < 0.01 and not res.warnings and res.step == 0.5
-    assert set(res.parts) == set(OLD_T)
-    for ref, old in OLD_T.items():
-        t_new = res.parts[ref]["t_board"]
-        print(f"  {ref:4s} old {old:5.1f}  new {t_new:5.1f}")
-        assert 30.0 < t_new <= old * 1.5
-    assert res.hottest()[0] <= OLD_HOTTEST * 1.5
-    assert res.loss2_w > res.loss1_w > 0.3                                     # hotter copper loses more
+    heated = {"R5", "R41", "D10", "U16", "Q3", "L1", "U5"}
+    assert set(res.parts) == heated and all(p["t_board"] > 30 for p in res.parts.values())
+    assert res.hottest()[0] < 100
+    assert res.loss2_w > res.loss1_w > 0.2                                     # hotter copper loses more
     assert res.sol.h["model"] == "natural" and res.sol.h["top"] > res.sol.h["bottom"] > 0
-    # the old tool's model, switched on with test-only knobs: h = 10, no radiation, no copper loss, layers lumped
-    old = td.outcome(ctx, "full load", copper_loss=False, radiation=False, h_fixed=10.0, vertical_scale=1e9).result
-    for ref, ref_t in OLD_T.items():
-        print(f"  {ref:4s} old {ref_t:5.1f}  knobs {old.parts[ref]['t_board']:5.1f}")
-        assert old.parts[ref]["t_board"] == pytest.approx(ref_t, rel=0.10)
-    assert old.hottest()[0] == pytest.approx(OLD_HOTTEST, rel=0.10)
-    # with the layers coupled only through FR4 and vias (the real board) the shunts run hotter than the lumped model says
-    coupled = td.outcome(ctx, "full load", copper_loss=False, radiation=False, h_fixed=10.0).result
-    assert coupled.parts["D10"]["t_board"] > old.parts["D10"]["t_board"]
-    print("  FR4+vias only (no lumping):", {r: round(v["t_board"], 1) for r, v in coupled.parts.items()})
+    # knobs: a fixed h = 10, no radiation, no copper loss. With the layers tied together the heat of a part on one side spreads
+    # in both, so it runs cooler than with only FR4 and vias between them.
+    fixed = dict(copper_loss=False, radiation=False, h_fixed=10.0)
+    lumped = td.outcome(ctx, "full load", vertical_scale=1e9, **fixed).result
+    coupled = td.outcome(ctx, "full load", **fixed).result
+    print("  lumped", {r: round(v["t_board"], 1) for r, v in lumped.parts.items()}, "coupled",
+          {r: round(v["t_board"], 1) for r, v in coupled.parts.items()})
+    assert coupled.parts["D10"]["t_board"] > lumped.parts["D10"]["t_board"]
+    assert lumped.sol.balance_err < 0.01 and coupled.sol.balance_err < 0.01
 
 
-@need_boards
 def test_thermal_checks(pot5):
     ctx = pot5[2]
     m = check(ctx, "thermal.map")
@@ -216,16 +209,15 @@ def test_thermal_checks(pot5):
     assert v.status == "info"                                                   # nothing above 0.5 W has an exposed pad
 
 
-@need_boards
 def test_thermal_vias_under_exposed_pad(tmp_path):
     ctx = make_env(tmp_path, TOML5.replace("[parts.U16]\npower_w = 0.25", "[parts.U16]\npower_w = 1.0"))[2]
     v = check(ctx, "thermal.vias")
     row = next(r for r in v.data["rows"] if r["ref"] == "U16")
     assert row["needed"] == 4 and row["vias"] >= 0
-    assert (v.status == "warn") == (row["vias"] < 4)
+    # nothing on the other side could take the heat: vias would not help, and the finding says so instead of asking for them
+    assert row["vias"] == 0 and v.status == "pass" and "no copper of GND on another layer" in v.findings[0].message
 
 
-@need_boards
 def test_missing_power_without_heat_sources(tmp_path):
     ctx = make_env(tmp_path, "")[2]
     from cuprum.checks import all_checks
@@ -235,7 +227,6 @@ def test_missing_power_without_heat_sources(tmp_path):
     assert any(f.message.startswith("U16: power unknown") for f in res.findings)
 
 
-@need_boards
 def test_resistor_power(pot5):
     from cuprum.values import Value
     ctx = pot5[2]
@@ -256,7 +247,6 @@ def test_resistor_power(pot5):
         part.rated_watts = old
 
 
-@need_boards
 def test_capacitor_voltage(pot5):
     from cuprum.checks.parts import cap_kind
     from cuprum.infer_parts import PartInfo
@@ -265,7 +255,7 @@ def test_capacitor_voltage(pot5):
     res = check(ctx, "parts.capacitors")
     assert res.data["rows"] and res.data["rows"][0]["ref"] == "C40" and res.data["rows"][0]["kind"] == "ceramic"
     assert "C8" in res.data["unknown"] and "C14" in res.data["unknown"] and "C2" in res.data["unknown"]
-    assert next(f for f in res.findings if f.severity == "info").message.startswith("33 capacitors need a rated voltage")
+    assert next(f for f in res.findings if f.severity == "info").message.startswith("20 capacitors need a rated voltage")
     assert cap_kind(PartInfo("C1", "1u", "Capacitor_SMD:C_0805_2012Metric", lib="Device C")) == "ceramic"
     assert cap_kind(PartInfo("C1", "1u", "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm", lib="Device CP")) == "electrolytic"
     assert cap_kind(PartInfo("C1", "1u", "Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A", lib="Device CP")) == "tantalum"
@@ -286,7 +276,6 @@ def test_capacitor_voltage(pot5):
         parts["C40"].rated_volts, parts["C8"].rated_volts = saved["C40"], saved["C8"]
 
 
-@need_boards
 def test_semiconductor_voltage(pot5):
     from cuprum.values import Value
     ctx = pot5[2]
@@ -310,7 +299,6 @@ def test_semiconductor_voltage(pot5):
         parts["D9"].rated_volts, parts["Q3"].rated_volts = saved
 
 
-@need_boards
 def test_soa(tmp_path):
     ctx = make_env(tmp_path, TOML5_SOA)[2]
     res = check(ctx, "parts.soa")
@@ -330,7 +318,6 @@ def test_soa(tmp_path):
     assert o.excluded == ["Q1"] and "Q1" not in o.result.parts
 
 
-@need_boards
 def test_cli_run_lines(tmp_path):
     project, inp, ctx = make_env(tmp_path, TOML5)
     t = time.time()

@@ -4,3 +4,4 @@ cuprum-results/
 *.pyc
 .pytest_cache/
 .claude-flow/
+*.kicad_prl

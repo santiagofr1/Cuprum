@@ -1,10 +1,8 @@
-"""Pads proposed for a current case, on the real boards."""
+"""Pads proposed for a current case, on Load."""
 import pytest
 
-from phase5_common import BOARDS
 from test_phase3 import copy_project, load_env
 
-pytestmark = pytest.mark.skipif(not (BOARDS / "Potencia" / "Potencia.kicad_pcb").exists(), reason="boards not found")
 
 
 @pytest.fixture(scope="module")

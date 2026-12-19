@@ -117,6 +117,7 @@ PARTS = [
 AREAS = {   # x0, y0, x1, y1 where auto placed parts go
     "J9": "right", "R35": "left", "C19": "left", "D9": "right", "D1": "left",
 }
+BESIDE = {"C12": (63.0, 54.8, 180), "C46": (39.0, 69.2, 90), "C15": (111.2, 68.9, 180)}    # decoupling, at its pin after placing the rest
 LEFT = (3, 58, 62, 88)        # analog block below the op-amp
 RIGHT = (64, 48, 118, 88)     # supply and connectors
 
@@ -237,6 +238,8 @@ def load():
     right = [r for r in ("U5", "FB1", "C12", "C14", "C46", "C9", "C10", "R34", "R36", "R37", "C43", "C44", "R38", "C45", "J10", "J9",
                          "R22", "R23", "R33", "D6", "D7", "R24", "R26", "R30", "R31", "U2", "R20", "C21", "D9") if r in p.parts]
     _auto_place(p, right, RIGHT)
+    for ref, (x, y, rot) in BESIDE.items():
+        p.parts[ref].x, p.parts[ref].y, p.parts[ref].rot = x, y, rot
     # copper by hand
     for layer in ("B.Cu", "F.Cu"):
         p.zone("/V_Load", layer, V_BAND, priority=3, connect="solid", clearance=0.7, name=f"V_Load {layer}")

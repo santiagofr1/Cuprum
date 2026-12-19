@@ -148,6 +148,8 @@ class Project:
         net = self.pad_net(part, pad.num)
         if net:
             node.append(["net", net])
+        if pad.solid:
+            node.append(["zone_connect", 2])
         node.append(["uuid", uid(self.name, "pad", part.ref, pad.num, pad.x, pad.y)])
         return node
 

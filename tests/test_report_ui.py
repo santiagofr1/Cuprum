@@ -1,12 +1,11 @@
 """The collapsible HTML report (#10), driven with real mouse and keyboard input on a made-up run; the rebuild of a stale report."""
 import json
 import os
-import shutil
 import time
 
 import pytest
 
-from phase5_common import BOARDS, TOML5, need_boards
+from phase5_common import TOML5, copy_load
 
 from cuprum import report
 
@@ -273,12 +272,11 @@ def test_nothing_overflows(page, url, width):
     assert page.evaluate("[...document.querySelectorAll('#r-main *')].every(n => n.closest('pre') || n.getBoundingClientRect().right <= innerWidth + 1)")
 
 
-@need_boards
 def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
     from cuprum.project import find_project
     from cuprum.server import BoardStore
-    folder = tmp_path / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path / "Load"
+    copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
     out = folder / "cuprum-results"
     out.mkdir()

@@ -1,28 +1,11 @@
-"""Defects found reviewing Cuprum on Potencia: missing and understated voltages, the low side of Kelvin sense, voltage
+"""Defects found reviewing Cuprum, on Load: missing and understated voltages, the low side of Kelvin sense, voltage
 across parts, history identity, kicad-happy false positives, repeated ERC messages, track angles and stackup."""
-import io
-import subprocess
-import tarfile
-
 import pytest
 
 from cuprum.checks import all_checks, history, kicad_happy
 from cuprum.checks.parts import volts_across
-from phase5_common import BOARDS
 from test_phase3 import TOML, copy_project, load_env
 
-REV = "af691a7"  # revision of the boards that was reviewed
-
-
-@pytest.fixture(scope="module")
-def boards(tmp_path_factory):
-    tar = subprocess.run(["git", "-C", str(BOARDS), "archive", REV, "Potencia", "Libreria"], capture_output=True)
-    if tar.returncode:
-        pytest.skip(f"revision {REV} of {BOARDS} not available")
-    out = tmp_path_factory.mktemp("reviewed")
-    with tarfile.open(fileobj=io.BytesIO(tar.stdout)) as archive:
-        archive.extractall(out, filter="data")
-    return out
 
 LOW = TOML + """
 [nets."/SENSE_P"]
@@ -53,13 +36,13 @@ def run(ctx, check_id):
 
 
 @pytest.fixture(scope="module")
-def bare(boards):
-    return load_env(copy_project(boards / "bare", toml=None, boards=boards))
+def bare(tmp_path_factory):
+    return load_env(copy_project(tmp_path_factory.mktemp("bare"), toml=None))
 
 
 @pytest.fixture(scope="module")
-def low(boards):
-    return load_env(copy_project(boards / "low", toml=LOW, boards=boards))
+def low(tmp_path_factory):
+    return load_env(copy_project(tmp_path_factory.mktemp("low"), toml=LOW))
 
 
 def test_clearance_does_not_pass_without_the_voltages(bare):
@@ -75,17 +58,16 @@ def test_voltages_through_resistors_and_a_warning_when_declared_lower(low):
     res = run(ctx, "voltage.clearance")
     warned = [f.message for f in res.findings if f.severity == "warning"]
     assert any(m.startswith("/SENSE_P is declared at 3.3 V but can reach 60 V") for m in warned)
-    assert res.status == "fail" and any("/SENSE_P" in f.message and "Net-(D2-K)" in f.message
+    assert res.status == "fail" and any("/SENSE_P" in f.message and "/V_sense" in f.message
                                         for f in res.findings if f.severity == "error")
 
 
 def test_kelvin_counts_the_low_side(low):
     res = run(low[2], "voltage.kelvin")
-    worst = {}
-    for r in res.data["rows"]:
-        if r["low_mv"] is not None:
-            worst[r["shunt"]] = max(worst.get(r["shunt"], 0), abs(r["error_mv"]) / r["drop_mv"])
-    assert worst["R41"] > 0.01 and worst["R5"] < 0.005 and res.status == "fail"
+    error = {r["pad"]: abs(r["error_mv"]) / r["drop_mv"] for r in res.data["rows"] if r["low_mv"] is not None}
+    # the loop of R5 returns next to its shunt; the one of R41 takes its ground from the far side of the plane
+    assert error["R12.2"] < 0.005 and error["R42.2"] > 0.05 and res.status == "fail"
+    assert all(abs(r["high_mv"]) < 3 for r in res.data["rows"])                         # the error comes from the low side
 
 
 def test_voltage_across_parts_that_do_not_move_together(low):
@@ -122,7 +104,7 @@ def test_kicad_happy_filters_and_accepted_findings(low):
 def test_accept_entries_survive_a_save(low, tmp_path):
     from cuprum import config
     declared = low[2].declared
-    config.save_toml(tmp_path / "cuprum.toml", declared, "Potencia")
+    config.save_toml(tmp_path / "cuprum.toml", declared, "Load")
     assert config.load_toml(tmp_path / "cuprum.toml").accepted == declared.accepted != []
 
 
@@ -137,15 +119,14 @@ def test_track_angles_and_stackup(low):
     ctx = low[2]
     angles = run(ctx, "integrity.angles")
     assert angles.status == "warn" and all("x" in f.where for f in angles.findings)
-    assert len(angles.findings) == sum(angles.data.values()) and angles.data["overlap"] > 0
-    print("\nreviewed revision:", angles.summary)
+    assert len(angles.findings) == sum(angles.data.values()) and angles.data["right"] > 0
     stack = run(ctx, "integrity.stackup")
     assert stack.status == "warn" and "no stackup" in stack.findings[0].message
 
 
-def test_an_understated_voltage_can_be_accepted_with_a_reason(boards):
+def test_an_understated_voltage_can_be_accepted_with_a_reason(tmp_path):
     entry = '\n[[accept]]\nrule = "voltage.low"\nnet = "/SENSE_P"\nreason = "clamped off board"\n'
-    ctx = load_env(copy_project(boards / "accepted", toml=LOW + entry, boards=boards))[2]
+    ctx = load_env(copy_project(tmp_path, toml=LOW + entry))[2]
     res = run(ctx, "voltage.clearance")
     mine = [f for f in res.findings if "/SENSE_P is declared" in f.message]
     assert [f.severity for f in mine] == ["info"] and mine[0].message.startswith("accepted (clamped off board): ")

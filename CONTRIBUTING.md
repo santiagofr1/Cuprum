@@ -25,12 +25,12 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
 ## Definition of done
 
 1. A bug first gets a test board or case that reproduces it (`tests/boards/<name>/`, see
-   `tests/boards/README.md` once #22 is closed), then the fix.
+   `tests/boards/README.md`), then the fix.
 2. New behaviour has tests; solver changes also check a property (conservation, symmetry, energy
    balance) or a value computed by hand.
 3. The full suite passes:
    ```
-   .venv/bin/python -m pytest -q
+   .venv/bin/python -m pytest -q -n 6 --dist loadfile     # 4 min with 12 threads and 14 GB; fewer workers with less memory
    ```
    and inside the image as well (`docker compose run --rm test -q`; the real docker tests: `CUPRUM_DOCKER_TESTS=1 .venv/bin/python -m pytest tests/test_docker.py`).
 4. Nothing outside `cuprum/ingest/` imports `pcbnew` or the KiCad IPC client (from F1 on).

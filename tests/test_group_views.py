@@ -1,11 +1,10 @@
 """#10: one view per group of checks in the Run tab and its summary in the report, driven with real clicks (headless browser)."""
 import json
-import shutil
 import threading
 
 import pytest
 
-from phase5_common import BOARDS, SHOTS, TOML5, need_boards
+from phase5_common import SHOTS, copy_load, TOML5
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -23,8 +22,8 @@ def app(tmp_path_factory):
     from cuprum.project import find_project
     from cuprum.runner import latest, run_all
     from cuprum.server import BoardStore, make_server
-    folder = tmp_path_factory.mktemp("groups") / "Potencia"
-    shutil.copytree(BOARDS / "Potencia", folder, ignore=shutil.ignore_patterns("*-backups", "fp-info-cache", "*.lck", "cuprum.toml", "cuprum-results"))
+    folder = tmp_path_factory.mktemp("groups") / "Load"
+    copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML)
     store = BoardStore(find_project(folder))
     store.load()
@@ -114,7 +113,6 @@ def shot(page, name):
     page.screenshot(path=str(SHOTS / name))
 
 
-@need_boards
 def test_navigation_and_overview(page, app):
     base, _folder, results = app
     run_tab(page, base)
@@ -139,7 +137,6 @@ def test_navigation_and_overview(page, app):
     assert page.locator("#run-btn").is_enabled() and page.locator("#check-rows, #counts, #missing, #run-estimate").count() == 0
 
 
-@need_boards
 def test_group_summary_and_findings(page, app):
     base, _folder, results = app
     run_tab(page, base)
@@ -180,7 +177,6 @@ def test_group_summary_and_findings(page, app):
     assert page.inner_text("#findings").endswith("No findings.") and page.locator("#map-select, #thermal-parts").count() == 0
 
 
-@need_boards
 def test_each_group_brings_its_map(page, app):
     base = app[0]
     run_tab(page, base)
@@ -210,7 +206,6 @@ def test_each_group_brings_its_map(page, app):
         assert maps(page) == (0, 0), view
 
 
-@need_boards
 def test_view_and_map_across_tabs(page, app, tmp_path, monkeypatch):
     base = app[0]
     run_tab(page, base)
@@ -257,7 +252,6 @@ def test_view_and_map_across_tabs(page, app, tmp_path, monkeypatch):
     assert pressed(page) == ["overview"] and maps(page) == (0, 0)
 
 
-@need_boards
 def test_thermal_parts_table(page, app):
     base, _folder, results = app
     run_tab(page, base)
@@ -289,7 +283,6 @@ def test_thermal_parts_table(page, app):
     shot(page, "cuprum_groups_thermal_parts.png")
 
 
-@need_boards
 def test_nothing_overflows_the_panel(page, app):
     run_tab(page, app[0])
     for view in VIEWS:
@@ -297,7 +290,6 @@ def test_nothing_overflows_the_panel(page, app):
         assert fits(page), view
 
 
-@need_boards
 def test_run_from_a_group_view(page, app):
     run_tab(page, app[0])
     nav(page, "Thermal")
@@ -311,7 +303,6 @@ def test_run_from_a_group_view(page, app):
     assert pressed(page) == ["Thermal"] and maps(page) == (1, 0) and page.locator("#run-btn").is_enabled()
 
 
-@need_boards
 def test_report_groups(page, app):
     base, _folder, _results = app
     run_tab(page, base)

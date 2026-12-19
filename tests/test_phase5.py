@@ -1,6 +1,7 @@
 """Phase 5: thermal solver (analytic + old termico.py), thermal checks, parts checks, scenarios (on tmp copies)."""
 import math
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -167,7 +168,7 @@ def test_thermal_solve_of_load(pot5):
     res = o.result
     print(f"\nthermal solve of 'full load': {took:.1f}s total, {res.seconds:.1f}s in the solver, {res.nodes} nodes, step {res.step} mm")
     print(res.summary()["h"], f"copper loss {res.loss1_w:.3f} W -> {res.loss2_w:.3f} W")
-    assert o.error == "" and took < 30
+    assert o.error == "" and took < 120                                        # 13 s alone; the suite runs several at once
     assert res.sol.balance_err < 0.01 and not res.warnings and res.step == 0.5
     heated = {"R5", "R41", "D10", "U16", "Q3", "L1", "U5"}
     assert set(res.parts) == heated and all(p["t_board"] > 30 for p in res.parts.values())
@@ -321,7 +322,7 @@ def test_soa(tmp_path):
 def test_cli_run_lines(tmp_path):
     project, inp, ctx = make_env(tmp_path, TOML5)
     t = time.time()
-    p = subprocess.run([str(REPO / "cuprum.sh"), str(project.dir), "--run"], capture_output=True, text=True, timeout=600)
+    p = subprocess.run([sys.executable, "-m", "cuprum", str(project.dir), "--run"], cwd=REPO, capture_output=True, text=True, timeout=600)
     print(f"\n--run took {time.time() - t:.1f}s exit {p.returncode}\n{p.stdout}")
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[") and ("Thermal ·" in ln or "Parts ·" in ln)]
     assert len(lines) == 7

@@ -1,0 +1,38 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version of the code
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cuprum/__init__.py)"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, code $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Notes from the changelog
+        run: |
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+      - name: Docker image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --target runtime -t "$image:$VERSION" -t "$image:latest" \
+            --build-arg CUPRUM_COMMIT="${GITHUB_SHA::7}" --build-arg CUPRUM_VERSION="$VERSION" .
+          docker push --all-tags "$image"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --title "Cuprum $VERSION" --notes-file notes.md

@@ -1,0 +1,186 @@
+"""How far Cuprum is from closed formulas and from other tools, on the boards of tests/boards.
+
+    .venv/bin/python tests/validation/accuracy.py            # prints the table
+    .venv/bin/python tests/validation/accuracy.py --write    # and writes docs/ACCURACY.md
+
+tests/test_validation.py runs the same rows and fails when one leaves its tolerance.
+"""
+import argparse
+import math
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+for folder in (REPO, HERE.parent, HERE.parent / "boards", HERE):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+
+import numpy as np  # noqa: E402
+
+from boardgen import cases as C  # noqa: E402
+from boards_common import copy_board, load_env  # noqa: E402
+
+DC_TOL, SPOKES_TOL = 3.0, 10.0      # %
+THERMAL_TOL = 5.0                   # % against formulas
+FEM_TOL_K = 1.0                     # K against the 3D model, on a rise of 28 K
+
+
+@dataclass
+class Row:
+    check: str
+    case: str
+    against: str
+    unit: str
+    reference: float
+    cuprum: float
+    tolerance: float
+    absolute: bool = False          # tolerance in `unit` instead of %
+
+    @property
+    def error(self):
+        d = self.cuprum - self.reference
+        return d if self.absolute else 100 * d / self.reference
+
+    @property
+    def ok(self):
+        return abs(self.error) <= self.tolerance
+
+    @property
+    def error_unit(self):
+        return self.unit if self.absolute else "%"
+
+
+def _env(tmp, name, toml=None):
+    return load_env(copy_board(Path(tmp), name, toml))[2]
+
+
+def dc_formulas(tmp):
+    """Copper strip and square plane: R = rho L / (w t)."""
+    for name, expected in (("strip", C.strip_expected()), ("plane", C.plane_expected())):
+        ctx = _env(tmp, name)
+        yield Row("DC drop", f"`{name}`", "R = ρL/(wt)", "mV", expected["drop_mv"], abs(ctx.dc(ctx.cases()[0]).drops[1]["mv"]), DC_TOL)
+
+
+def dc_irdrop(tmp):
+    """The power nets of Load against kicad-irdrop, with Cuprum's resistivity and via plating."""
+    from kicad_irdrop import solver, stackup
+
+    from cuprum.solvers import dc
+    from phase5_common import TOML5
+    ctx = _env(tmp, "Load", TOML5)
+    solver.RHO = dc.RHO_CU * 1e3
+    solver.SIGMA = 1 / solver.RHO
+    cu = [stackup.Layer(n, "copper", ctx.stack.copper_um[n] * 1e-3) for n in ctx.stack.names]
+    stack = stackup.Stackup([cu[0], stackup.Layer("core", "core", ctx.stack.gaps_mm[0]), cu[1]])
+    for net, source, loads, amps, grid, tol in (("/V_Load", "J1", ["Q1", "Q2"], 14.5, 0.1, DC_TOL), ("/SP1", "Q1", ["R5"], 7.25, 0.05, DC_TOL),
+                                                ("/SP2", "Q2", ["R41"], 7.25, 0.05, DC_TOL), ("GND", "J1", ["R5", "R41"], 14.5, 0.2, SPOKES_TOL)):
+        ref = solver.solve(ctx.board, stack, solver.Rail(net, source, amps, loads), grid=grid, plating=dc.PLATING_UM * 1e-3)
+        res = ctx.dc(next(c for c in ctx.cases() if c.net == net))
+        mine = next(abs(d["mv"]) for d in res.drops if d["label"] == ref.worst_pad)
+        yield Row("DC drop", f"`Load` {net} to {ref.worst_pad}", "kicad-irdrop", "mV", ref.worst_mv, mine, tol)
+
+
+def thermal_formulas(_tmp):
+    from cuprum.solvers import thermal as th
+    h, t_cu, step, board = 10.0, 70e-6, 1.0, 1.6e-3
+
+    def model(ny, nx, q):
+        return th.Model(step, np.ones((ny, nx), bool), [t_cu], [np.ones((ny, nx))], [], board, [q], 25.0)
+    q = np.full((40, 40), 2.0 / 1600)
+    rise = th.solve(model(40, 40, q), radiation=False, h_fixed=h).T[0].mean() - 25
+    yield Row("Thermal", "plate heated evenly, 2 W", "ΔT = P/(2hA)", "K", 2.0 / (2 * h * 0.04 ** 2), rise, THERMAL_TOL)
+    # a fin heated at one end, losing heat by both faces: dT(x) = P cosh(m (L - x)) / (G w m sinh(m L)), G the sheet conductance
+    ny, nx, watts = 10, 100, 0.5
+    q = np.zeros((ny, nx))
+    q[:, 0] = watts / ny
+    T = th.solve(model(ny, nx, q), radiation=False, h_fixed=h).T[0].mean(axis=0) - 25
+    sheet = th.K_CU * t_cu + th.K_FR4 * board
+    m, length, w = math.sqrt(2 * h / sheet), nx * step * 1e-3, ny * step * 1e-3
+    for j, where in ((10, "near the source"), (nx - 1, "at the far end")):
+        x = j * step * 1e-3             # from the centre of the heated cells
+        yield Row("Thermal", f"fin 100 x 10 mm, {where}", "fin equation", "K",
+                  watts * math.cosh(m * (length - step * 5e-4 - x)) / (sheet * w * m * math.sinh(m * length)), T[j], THERMAL_TOL)
+
+
+def thermal_fem(tmp):
+    """`heat`: 1 W into a pour over a ground plane, against a 3D finite element model."""
+    import fem3d
+
+    from cuprum.checks import thermal_data as td
+    from cuprum.solvers import thermal as th
+    ctx = _env(tmp, "heat")
+    res = td.outcome(ctx, "main", copper_loss=False, radiation=False, h_fixed=10.0).result
+    points = {(30, 30): "under the part", (40, 30): "on its pour", (52, 30): "outside the pour"}
+    ref = fem3d.rises(C.heat_dims(), points, th.K_CU, th.K_FR4, C.CU_UM * 1e-6, ctx.stack.gaps_mm[0] * 1e-3, 10.0)
+    for p, where in points.items():
+        for k, layer in enumerate(("F.Cu", "B.Cu")):
+            yield Row("Thermal", f"`heat` {where}, {layer}", "3D FEM (scikit-fem)", "K", ref[p][k],
+                      res.temp_at(*p, layer) - res.ambient, FEM_TOL_K, absolute=True)
+
+
+GROUPS = {f.__name__: f for f in (dc_formulas, dc_irdrop, thermal_formulas, thermal_fem)}
+
+
+def table(rows):
+    out = ["| Check | Case | Against | Reference | Cuprum | Error | Allowed |", "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        out.append(f"| {r.check} | {r.case} | {r.against} | {r.reference:.2f} {r.unit} | {r.cuprum:.2f} {r.unit} | "
+                   f"{r.error:+.1f} {r.error_unit} | ±{r.tolerance:g} {r.error_unit} |")
+    return "\n".join(out)
+
+
+def summary(rows):
+    out = ["| Check | Against | Cases | Mean error | Largest error |", "|---|---|---|---|---|"]
+    for key in dict.fromkeys((r.check, r.against, r.error_unit) for r in rows):
+        e = [abs(r.error) for r in rows if (r.check, r.against, r.error_unit) == key]
+        out.append(f"| {key[0]} | {key[1]} | {len(e)} | {sum(e) / len(e):.1f} {key[2]} | {max(e):.1f} {key[2]} |")
+    return "\n".join(out)
+
+
+TEXT = """# Accuracy
+
+Written by `tests/validation/accuracy.py --write`; do not edit by hand. `tests/test_validation.py` runs the same cases on every
+pull request and daily, and fails when one leaves its tolerance.
+
+## Per check
+
+{summary}
+
+## Every case
+
+{table}
+
+## How to read it
+
+- The formulas are the solution of the same model worked out by hand: they check the solver, not the assumptions.
+- [kicad-irdrop](https://github.com/firedanceio/kicad-irdrop) is another grid solver, written independently; its authors checked it
+  against padne, a finite element one. Both run here with the same resistivity and plating.
+- `Load` GND is the hard case: the whole board plane, returning through the 0.5 mm thermal spokes of J1.3. With finer grids (0.25 to
+  0.1 mm) Cuprum stays at 23.8 to 24.1 mV and kicad-irdrop comes down from 26.4 to 25.5 mV, so part of the difference is the grid of
+  the reference and about 5 % is not explained yet. Hence the wider tolerance.
+- The 3D model has the same materials and a fixed 10 W/m²K on both faces. It checks conduction and spreading, **not** the
+  convection and radiation coefficients, which are textbook correlations: a real board in still air can be several degrees off.
+  Comparing with measurements is issue #52.
+- Not covered yet: temperature of vias under a part, inner layers, and the checks that are rules rather than numbers.
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--write", action="store_true", help="write docs/ACCURACY.md")
+    args = ap.parse_args()
+    rows = []
+    for name, group in GROUPS.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            rows += list(group(tmp))
+    print(table(rows))
+    if args.write:
+        (REPO / "docs" / "ACCURACY.md").write_text(TEXT.format(summary=summary(rows), table=table(rows)), encoding="utf-8")
+    return 0 if all(r.ok for r in rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

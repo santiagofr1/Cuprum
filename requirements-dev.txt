@@ -1,3 +1,6 @@
 pytest
 playwright
 pytest-xdist
+# the references of tests/validation
+scikit-fem>=11,<13
+kicad-irdrop @ https://github.com/firedanceio/kicad-irdrop/archive/f1dc4b63ee128876d9d0b257dada8aa996031322.tar.gz

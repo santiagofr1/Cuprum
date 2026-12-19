@@ -32,6 +32,7 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
    ```
    .venv/bin/python -m pytest -q -n 6 --dist loadfile     # 4 min with 12 threads and 14 GB; fewer workers with less memory
    ```
+   only the quick ones, under a minute: `-m "not slow"`;
    and inside the image as well (`docker compose run --rm test -q`; the real docker tests: `CUPRUM_DOCKER_TESTS=1 .venv/bin/python -m pytest tests/test_docker.py`).
 4. Nothing outside `cuprum/ingest/` imports `pcbnew` or the KiCad IPC client (from F1 on).
 5. `DESIGN.md` describes the code as merged; `ROADMAP.md` and `ARCHITECTURE.md` are updated when the

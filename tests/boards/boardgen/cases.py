@@ -282,7 +282,26 @@ def plane_expected():
     return _drop(plane_dims())
 
 
+# ---------------------------------------------------------------------------------------------- heat
+def heat_dims():
+    return dict(board=60.0, pour=30.0, pad=5.0, watts=1.0)
+
+
+def heat():
+    """1 W in a 5 x 5 mm pad at the centre of a 30 x 30 mm pour, over a full ground plane on the other side and no vias."""
+    d = heat_dims()
+    c, half = d["board"] / 2, d["pour"] / 2
+    p = _P("heat", d["board"], d["board"], toml=_toml(f'\n[parts.J1]\npower_w = {d["watts"]:g}\n'), stackup=STACKUP)
+    p.add("J1", "Conn_01x01", f"TestPad_Rect_{d['pad']:g}x{d['pad']:g}mm", "HEAT", c, c, nets={"1": "/HEAT"})
+    p.add("J2", "Conn_01x01", "TestPad_Rect_1x1mm", "SENSE", c + 10, c + 10, nets={"1": "/HEAT"})
+    p.add("J3", "Conn_01x02", HEADER, "GND", 4, 4, nets={"1": "GND", "2": "GND"})
+    p.zone("/HEAT", "F.Cu", _box(c - half, c - half, c + half, c + half), connect="solid", name="HEAT")
+    p.zone("GND", "B.Cu", _box(0.5, 0.5, d["board"] - 0.5, d["board"] - 0.5), connect="solid", name="GND")
+    return p
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
-                                 flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane)}
+                                 flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
+                                 heat)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
             "plane": plane_expected}

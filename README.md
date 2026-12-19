@@ -1,5 +1,7 @@
 # Cuprum
 
+[![tests](https://github.com/santiagofr1/Cuprum/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/santiagofr1/Cuprum/actions/workflows/tests.yml)
+
 Cuprum checks a KiCad 10 project the way a bench test would, before the board is made. Many
 problems in a PCB (a trace too thin for its current, a hot spot, a switching loop that is too
 large, a decoupling capacitor too far from its chip) only show up once the board is built.

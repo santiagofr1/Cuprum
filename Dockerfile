@@ -30,6 +30,7 @@ COPY requirements-dev.txt /tmp/requirements-dev.txt
 RUN uv pip install --python /opt/venv/bin/python -r /tmp/requirements-dev.txt && rm /tmp/requirements-dev.txt \
     && /opt/venv/bin/playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 COPY tests /opt/cuprum/tests
+COPY CHANGELOG.md /opt/cuprum/
 RUN chown 1000:1000 /opt/cuprum
 USER 1000
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "pytest"]

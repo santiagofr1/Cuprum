@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -193,7 +194,7 @@ def test_server_run_and_sse(tmp_path):
 def test_cli_run(tmp_path):
     folder = copy_project(tmp_path)
     t = time.time()
-    p = subprocess.run([str(REPO / "cuprum.sh"), str(folder), "--run"], capture_output=True, text=True, timeout=300)
+    p = subprocess.run([sys.executable, "-m", "cuprum", str(folder), "--run"], cwd=REPO, capture_output=True, text=True, timeout=300)
     print(f"\n--run took {time.time() - t:.1f}s exit {p.returncode}\n{p.stdout}")
     assert p.returncode in (0, 1)
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[")]

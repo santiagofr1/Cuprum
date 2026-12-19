@@ -509,7 +509,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   the scenario from the DC solver (via barrel loss is reported but not injected: milliwatts). Two passes: the DC cases
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
   from the thermal one), the loss change is reported, and the network is solved again. Direct solve
-  (`spsolve`), Jacobi-preconditioned CG above 400 k nodes. Output per scenario: temperature per cell and layer, board
+  (`splu`), multigrid-preconditioned CG (pyamg) above 100 k nodes (400 k in dc.py). Output per scenario: temperature per cell and layer, board
   temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance of the final
   pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (`loss2_w - lost_w`, or `loss1_w` without a
   second pass), `solver_in` = the heat the solver really put on the nodes and `unplaced` = `in_total - solver_in` (about 0: a part or copper

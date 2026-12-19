@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Large boards are solved instead of ending in "the solver did not converge".
+- Runs are faster: the electrical solve of a large net takes about a fifth of the time.
+
 ## 0.1.0
 
 First version. Cuprum reads a KiCad 10 project, asks for the currents, voltages and powers it cannot work out by itself, runs its

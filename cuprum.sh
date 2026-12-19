@@ -56,7 +56,8 @@ if [ "$use_docker" = 1 ]; then
   dirty="$(git status --porcelain 2>/dev/null | head -c1)"
   have="$(docker image inspect cuprum:local --format '{{index .Config.Labels "cuprum.commit"}}' 2>/dev/null || true)"
   if [ -n "$dirty" ] || [ "$have" != "$commit" ]; then
-    docker build -q --target runtime -t cuprum:local --build-arg CUPRUM_COMMIT="$commit" . >/dev/null
+    docker build -q --target runtime -t cuprum:local --build-arg CUPRUM_COMMIT="$commit" \
+      --build-arg CUPRUM_VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cuprum/__init__.py)" . >/dev/null
   fi
   recents="$HOME/.config/cuprum-docker"
   mkdir -p "$recents"

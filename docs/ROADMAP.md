@@ -12,7 +12,7 @@ Rules for every phase:
 - Documentation (`DESIGN.md`, this file, `ARCHITECTURE.md`) is updated in the same pull request.
 
 ```
-F0 ─► F1 ─► F2 ─┬─► F4 ─► F5 ─► F8
+F0 ─► F1 ─► F2 ─┬─► F4 ─► F5 ─► F8 ─► F9
             F3 ─┘      └──► F6 ─► F7
 ```
 
@@ -168,3 +168,24 @@ Exit: the old `cuprum/web/*.js` and `report.js` are deleted.
 | 1 | #79 Packaging with uv and pyproject; plugin in KiCad's content manager | #63, #72 |
 | 2 | #101 User guide | F5 |
 | 3 | #80 Publish the repository | #79 |
+
+## F9 · Outreach
+
+Present the work so that people who design boards find Cuprum, understand it and use it.
+
+| Order | Issue | Depends on |
+|---|---|---|
+| 1 | #127 README captures of the test board, and the old ones out of the history | — |
+| 2 | #118 The whole repository in English: issues, milestones, labels | — |
+| 3 | #119 Message: which problem it solves and for whom | — |
+| 4 | #121 Findable: description, topics, share image, search words | #119 |
+| 5 | #120 Presentation README | #119, #79, #101 |
+| 6 | #122 Project web page with a sample report | #119, #78, #101 |
+| 7 | #123 Articles and a demo video | #119 |
+| 8 | #125 Templates, contributing guide and a place for questions | #99 |
+| 9 | #124 Where to publish: rules, audience and a text for each place | #119 |
+| 10 | #126 Launch and follow-up | all of the above |
+
+#118, #119 and #121 can be pulled earlier.
+
+Exit: someone who does not know the project installs it from the README alone, and it is published in the places chosen in #124.

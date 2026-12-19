@@ -6,7 +6,7 @@ and their angles already include its rotation. Footprints on the back are writte
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
-from ...model.board import BoardModel, Footprint, Layer, Pad, Track, Via, Zone
+from ...model.board import BoardModel, Drawing, Footprint, Layer, Pad, Track, Via, Zone
 from .stackup import read_stackup
 from .sexpr import atom, child, children, flag, number, parse, point
 from .shapes import around, closed_areas, drawing, drawing_bounds, grow, line_of, pad_outline, placed, points_of, polygon, turned
@@ -155,37 +155,44 @@ class _Reader:
                          around([b for d in on(f"{side}.Fab", shapes) if (b := drawing_bounds(d, pos, angle))]),
                          bool(on("F.SilkS", drawings) or on("B.SilkS", drawings)))
 
-    # ---- solder mask drawings ----
-    def mask_area(self, mask):
-        """What is drawn on a mask layer: shapes, texts and zones of the board and of its footprints."""
-        parts = []
+    # ---- drawings on copper and on the solder mask ----
+    def placements(self):
+        """(node, prefix of its drawings, origin, angle) of the board itself and of every footprint."""
+        yield self.root, "gr", (0, 0), 0.0
+        for fp in children(self.root, "footprint"):
+            at = child(fp, "at")
+            yield fp, "fp", (float(at[1]), float(at[2])), float(at[3]) if len(at) > 3 else 0.0
 
-        def collect(node, prefix, at, angle):
+    def drawn(self, layer):
+        """(net, area) of every shape and text drawn on a layer, by the board and by its footprints."""
+        for node, prefix, at, angle in self.placements():
             for d in node[1:]:
-                if type(d) is not list or not _on(_named_layers(d), mask):
+                if type(d) is not list or not _on(_named_layers(d), layer):
                     continue
                 if d[0] in (f"{prefix}_text", f"{prefix}_text_box", "property"):
                     if not flag(d, "hide"):
-                        parts.append(placed(_text_box(d, -angle), at, angle))
+                        yield "", placed(_text_box(d, -angle), at, angle)
                 elif d[0].startswith(f"{prefix}_"):
-                    parts.append(placed(drawing(d), at, angle))
-                elif d[0] == "zone" and child(d, "keepout") is None:         # its points are on the board also inside a footprint
-                    fill = [polygon(points_of(f)) for f in children(d, "filled_polygon") if atom(f, "layer") == mask]
-                    parts.extend(fill or [polygon(points_of(p)) for p in children(d, "polygon")])
-        collect(self.root, "gr", (0, 0), 0)
-        for fp in children(self.root, "footprint"):
-            at = child(fp, "at")
-            collect(fp, "fp", (float(at[1]), float(at[2])), float(at[3]) if len(at) > 3 else 0.0)
+                    yield self.net(d), placed(drawing(d), at, angle)
+
+    def copper_drawings(self):
+        return tuple(Drawing(net, name, g) for std, name in self.names.items() for net, g in self.drawn(std) if not g.is_empty)
+
+    def mask_area(self, mask):
+        """What is drawn on a mask layer: shapes, texts and zones of the board and of its footprints."""
+        parts = [g for _net, g in self.drawn(mask)]
+        for node, *_ in self.placements():                  # the points of a zone are on the board also inside a footprint
+            for z in children(node, "zone"):
+                if _on(_named_layers(z), mask) and child(z, "keepout") is None:
+                    fill = [polygon(points_of(f)) for f in children(z, "filled_polygon") if atom(f, "layer") == mask]
+                    parts.extend(fill or [polygon(points_of(p)) for p in children(z, "polygon")])
         return unary_union(parts)
 
     # ---- board ----
     def edges(self):
         """[(drawing, origin, angle)] on Edge.Cuts, of the board and of its footprints."""
-        found = [(d, (0, 0), 0.0) for d in self.root[1:] if type(d) is list and d[0].startswith("gr_") and _on(_named_layers(d), "Edge.Cuts")]
-        for fp in children(self.root, "footprint"):
-            at = child(fp, "at")
-            found += [(d, (float(at[1]), float(at[2])), float(at[3]) if len(at) > 3 else 0.0) for d in fp[1:]
-                      if type(d) is list and d[0].startswith("fp_") and _on(_named_layers(d), "Edge.Cuts")]
+        found = [(d, at, angle) for node, prefix, at, angle in self.placements() for d in node[1:]
+                 if type(d) is list and d[0].startswith(f"{prefix}_") and _on(_named_layers(d), "Edge.Cuts")]
         return [e for e in found if line_of(e[0])]
 
     def outline(self):
@@ -209,7 +216,7 @@ class _Reader:
         zones = tuple(self.zone(z) for z in children(self.root, "zone") if child(z, "keepout") is None)
         return BoardModel(layers=tuple(Layer(n, std) for std, n in self.names.items()), nets=self.nets,
                           stackup=read_stackup(child(child(self.root, "setup") or [], "stackup")), bbox=bounds, outline=outline,
-                          tracks=tracks, vias=vias, zones=zones, footprints=footprints,
+                          tracks=tracks, vias=vias, zones=zones, footprints=footprints, drawings=self.copper_drawings(),
                           mask_drawings={self.names[std]: self.mask_area(mask) for std, (mask, _s) in SIDES.items() if std in self.names})
 
 

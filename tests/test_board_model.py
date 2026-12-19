@@ -66,3 +66,21 @@ def test_the_pour_keeps_its_clearance(board):
 def test_nothing_uses_the_library_kicad_11_removes():
     for path in (REPO / "cuprum").rglob("*.py"):
         assert "pcbnew" not in path.read_text(), path
+
+
+def test_copper_drawn_as_a_graphic(tmp_path):
+    """Two pads joined by a drawn rectangle: it carries current like a track, also after a snapshot. Without a net it is loose copper."""
+    from cuprum.model.encode import pack, unpack
+    from cuprum.solvers import dc
+    bar = ('(gr_rect (start 5 9) (end 25 11) (stroke (width 0) (type solid)) (fill yes) (layer "F.Cu") (net "A"))')
+    loose = '(gr_text "AB" (at 15 4 0) (layer "F.Cu") (effects (font (size 2 2) (thickness 0.3))))'
+    pads = [f'(pad "{n}" smd rect (at {x} 0) (size 2 2) (layers "F.Cu" "F.Mask") (net "A"))' for n, x in ((1, 0), (2, 20))]
+    path = write_board(tmp_path / "T.kicad_pcb", edges(0, 0, 30, 20) + [bar, loose, footprint("J1", 5, 10, pads)])
+    read = load_board(path)
+    for board in (read, unpack(*pack(read))):
+        assert board.copper("A", "F.Cu").area == pytest.approx(22 * 2)
+        assert board.copper("", "F.Cu").bounds == pytest.approx((13, 2.3, 17, 5.7)) and "" not in board.copper_by_net("F.Cu")
+        stack = dc.Stack.from_board(board, {"F.Cu": 35})
+        ends = [dc.Injection(i, a, [p for p in board.pads() if p.id == i]) for i, a in (("J1.1", 1.0), ("J1.2", -1.0))]
+        res = dc.solve(board, "A", ends, stack)
+        assert not res.errors and abs(res.drops[1]["mv"]) == pytest.approx(1.72e-8 * 18e-3 / (2e-3 * 35e-6) * 1e3, rel=0.05)

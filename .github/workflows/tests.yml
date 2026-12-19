@@ -31,3 +31,15 @@ jobs:
         run: docker build --target test -t cuprum:test --build-arg CUPRUM_COMMIT="${GITHUB_SHA::7}" .
       - name: Tests
         run: docker run --rm --shm-size 1g cuprum:test -q -p no:cacheprovider -W ignore -n 4 --dist loadfile --durations 10 -m "$SELECT"
+      - name: Time and memory
+        if: ${{ !(github.event_name == 'push' && github.ref != 'refs/heads/main') }}
+        run: |
+          mkdir -p perf && chmod 777 perf
+          docker run --rm -e CUPRUM_PERF=1 -e CUPRUM_PERF_OUT=/perf -v "$PWD/perf:/perf" cuprum:test tests/perf -q -s -p no:cacheprovider
+      - name: Keep the times
+        if: ${{ !cancelled() && hashFiles('perf/perf.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf
+          path: perf/perf.json
+          retention-days: 90

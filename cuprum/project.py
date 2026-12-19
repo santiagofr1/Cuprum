@@ -4,6 +4,9 @@ from pathlib import Path
 from typing import Optional
 
 
+SNAPSHOT = ".cuprum"                  # a board and its netlist in one file, see ingest/snapshot.py
+
+
 class ProjectError(Exception):
     pass
 
@@ -16,6 +19,11 @@ class Project:
     pcb: Path
     sch: Optional[Path]
 
+    @property
+    def is_snapshot(self):
+        """Opened from a snapshot: `pcb` is that file and there are no KiCad files to work with."""
+        return self.pcb.suffix == SNAPSHOT
+
 
 def find_project(arg) -> Project:
     from .roots import ensure_inside
@@ -23,8 +31,10 @@ def find_project(arg) -> Project:
     if not p.exists():
         raise ProjectError(f"Does not exist: {p}")
     if p.is_file():
+        if p.suffix == SNAPSHOT:
+            return Project(p.parent, p.stem, None, p, None)
         if p.suffix not in (".kicad_pro", ".kicad_pcb"):
-            raise ProjectError(f"Expected a .kicad_pro or .kicad_pcb file: {p}")
+            raise ProjectError(f"Expected a .kicad_pro, .kicad_pcb or {SNAPSHOT} file: {p}")
         folder, stem = p.parent, p.stem
     else:
         folder = p

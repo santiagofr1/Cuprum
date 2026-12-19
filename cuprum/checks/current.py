@@ -4,7 +4,7 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from ..geometry import MM, Grid, net_copper, pad_geom
+from ..geometry import Grid
 from ..solvers import width as W
 from ..solvers.dc import pad_cells
 from ..solvers.sections import cross_sections
@@ -171,24 +171,23 @@ def _capacity(ctx):
     for net in nets:
         ctx.progress(f"Narrowest neck of {net}")
         best = None
-        for lid, name in zip(ctx.stack.ids, ctx.stack.names):
-            geom = net_copper(ctx.board, net, lid)
+        for name in ctx.stack.names:
+            geom = ctx.board.copper(net, name)
             if geom.is_empty:
                 continue
             b = geom.bounds
             step = 0.2
             if ((b[2] - b[0]) / step) * ((b[3] - b[1]) / step) > 2_000_000:
                 step = 0.5
-            grid = Grid(ctx.board, step, (b[0] - 1, b[1] - 1, b[2] + 1, b[3] + 1))
+            grid = Grid(step, (b[0] - 1, b[1] - 1, b[2] + 1, b[3] + 1))
             mask = grid.raster(geom)
             term = np.zeros_like(mask)
-            for fp in ctx.board.GetFootprints():
-                for p in fp.Pads():
-                    if p.GetNetname() == net and p.IsOnLayer(lid):
-                        term |= grid.raster(pad_geom(p, lid))
-            for t in ctx.board.GetTracks():
-                if t.GetClass() == "PCB_VIA" and t.GetNetname() == net:
-                    i, j = grid.cell(MM(t.GetPosition().x), MM(t.GetPosition().y))
+            for p in ctx.board.pads():
+                if p.net == net and name in p.shapes:
+                    term |= grid.raster(p.shapes[name])
+            for v in ctx.board.vias:
+                if v.net == net:
+                    i, j = grid.cell(v.x, v.y)
                     if 0 <= i < grid.ny and 0 <= j < grid.nx:
                         term[i, j] = True
             term &= mask

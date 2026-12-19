@@ -1,9 +1,7 @@
 """One toml and one results folder per project, also when a folder holds several (synthetic boards in tmp_path)."""
-import sys
 import tomllib
 
-sys.path.append("/usr/lib/python3/dist-packages")
-import pcbnew  # noqa: E402
+from pcb_text import write_board
 
 from cuprum import config  # noqa: E402
 from cuprum.checks import all_checks  # noqa: E402
@@ -14,8 +12,7 @@ from cuprum.server import BoardStore  # noqa: E402
 
 def make_project(folder, name):
     folder.mkdir(exist_ok=True)
-    pcbnew.SaveBoard(str(folder / f"{name}.kicad_pcb"), pcbnew.NewBoard(str(folder / f"{name}.kicad_pcb")))
-    (folder / f"{name}.kicad_pro").touch(exist_ok=True)
+    write_board(folder / f"{name}.kicad_pcb")
     return folder / f"{name}.kicad_pro"
 
 

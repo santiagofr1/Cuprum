@@ -39,7 +39,11 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh <project> --run       # headless: run the selected checks, write the report, exit code 1 on errors
 ./cuprum.sh <project> --run --only current,thermal    # only these groups or check ids
 ./cuprum.sh <project> --run --skip emc,integrity.erc  # all selected checks but these
+./cuprum.sh <project> --snapshot board.cuprum         # save what Cuprum reads in one file
 ```
+
+A `.cuprum` file opens like a project, without KiCad: use it to share a board or a problem. Send the `cuprum.toml` with it, since the
+values you declared are not inside.
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
 `http://127.0.0.1:8765` (`--port`, `--no-browser`). The picker searches for projects, lists

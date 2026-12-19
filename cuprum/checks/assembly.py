@@ -1,15 +1,11 @@
 """Assembly checks: fiducials, test points on power and ground nets, courtyard overlaps, polarity marks on the silkscreen."""
 import re
-import sys
 
-sys.path.append("/usr/lib/python3/dist-packages")
-import pcbnew  # noqa: E402
-from shapely.strtree import STRtree  # noqa: E402
+from shapely.strtree import STRtree
 
-from ..geometry import poly_set  # noqa: E402
-from . import Check, Finding, Result, fmt, register  # noqa: E402
-from .integrity import drc_courtyards  # noqa: E402
-from .parts import cap_kind, part_where  # noqa: E402
+from . import Check, Finding, Result, fmt, register
+from .integrity import drc_courtyards
+from .parts import cap_kind, part_where
 
 FIDUCIAL = re.compile(r"^FID|Fiducial", re.I)
 TESTPOINT = re.compile(r"^TP\d|TestPoint", re.I)
@@ -18,18 +14,14 @@ OVERLAP_MIN_MM2 = 0.01
 MAX_LISTED = 40
 
 
-def _side(fp):
-    return "B" if fp.IsFlipped() else "F"
-
-
 def _fiducials(ctx):
     count = {"F": 0, "B": 0}
     smd = {"F": 0, "B": 0}
-    for fp in ctx.board.GetFootprints():
-        s = _side(fp)
-        if FIDUCIAL.search(fp.GetReference()) or FIDUCIAL.search(fp.GetFPIDAsString()):
+    for fp in ctx.board.footprints:
+        s = fp.side
+        if FIDUCIAL.search(fp.ref) or FIDUCIAL.search(fp.fpid):
             count[s] += 1
-        elif fp.GetAttributes() & pcbnew.FP_SMD:
+        elif fp.smd:
             smd[s] += 1
     findings = [Finding("warning", f"{'front' if s == 'F' else 'back'} side has {smd[s]} SMD parts and {count[s]} fiducials; "
                         "machine assembly needs at least 2 (it does not matter for hand assembly)", {}, [ctx.prov("footprints", "declared")])
@@ -67,11 +59,9 @@ def _test_points(ctx):
 
 def _courtyards(ctx):
     items = []
-    for fp in ctx.board.GetFootprints():
-        s = _side(fp)
-        poly = poly_set(fp.GetCourtyard(pcbnew.F_CrtYd if s == "F" else pcbnew.B_CrtYd))
-        if not poly.is_empty:
-            items.append((fp.GetReference(), s, poly))
+    for fp in ctx.board.footprints:
+        if not fp.courtyard.is_empty:
+            items.append((fp.ref, fp.side, fp.courtyard))
     drc = drc_courtyards(ctx)
     seen_drc = {frozenset(refs) for refs, _x, _y in drc}
     findings, pairs = [], 0
@@ -98,9 +88,8 @@ def _courtyards(ctx):
 
 def _polarity(ctx):
     findings, polarized = [], 0
-    silk = {pcbnew.F_SilkS, pcbnew.B_SilkS}
-    for fp in ctx.board.GetFootprints():
-        ref = fp.GetReference()
+    for fp in ctx.board.footprints:
+        ref = fp.ref
         part = ctx.inferred.parts.get(ref)
         if part is None:
             continue
@@ -108,7 +97,7 @@ def _polarity(ctx):
         if not pol:
             continue
         polarized += 1
-        if not any(it.GetLayer() in silk for it in fp.GraphicalItems()):
+        if not fp.silkscreen:
             findings.append(Finding("warning", f"{ref} ({part.value}) has no polarity or pin 1 mark on the silkscreen",
                                     part_where(ctx, ref), [ctx.prov(f"role of {ref}", "inferred")]))
     return findings, f"{polarized} polarized parts, {len(findings)} without a silkscreen mark", {}

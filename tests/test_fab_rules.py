@@ -1,24 +1,21 @@
 """Fab rules by via/pad and copper weight: the tables, and kicad-cli DRC on small synthetic boards."""
 import re
 import shutil
-import sys
 
 import pytest
 
-sys.path.append("/usr/lib/python3/dist-packages")
-import pcbnew  # noqa: E402
+from pcb_text import edges, footprint, track, via, write_board
 
-from cuprum import fab_rules  # noqa: E402
-from cuprum.board import board_facts, load_board  # noqa: E402
-from cuprum.checks import all_checks  # noqa: E402
-from cuprum.infer import infer  # noqa: E402
-from cuprum.project import find_project  # noqa: E402
-from cuprum.runner import RunInput, make_context  # noqa: E402
-from cuprum.schematic import load_netlist  # noqa: E402
+from cuprum import fab_rules
+from cuprum.board import board_facts
+from cuprum.checks import all_checks
+from cuprum.ingest import load_board
+from cuprum.infer import infer
+from cuprum.project import find_project
+from cuprum.runner import RunInput, make_context
+from cuprum.schematic import load_netlist
 
 need_cli = pytest.mark.skipif(not shutil.which("kicad-cli"), reason="kicad-cli not found")
-V = pcbnew.VECTOR2I_MM
-MM = pcbnew.FromMM
 
 
 def test_weight_classes():
@@ -41,65 +38,22 @@ def test_limits(fab, um, n, track, space, via, pth):
     assert (lim["via_ring_mm"], lim["pth_ring_mm"]) == (via, pth)
 
 
-def track(board, x0, y, layer, width):
-    t = pcbnew.PCB_TRACK(board)
-    t.SetStart(V(x0, y))
-    t.SetEnd(V(x0 + 5, y))
-    t.SetWidth(MM(width))
-    t.SetLayer(layer)
-    board.Add(t)
-    return t
-
-
 def fab_check(folder, copper, width=0.12, layers=2, fab="jlcpcb", rename=False):
     """A board with a 0.6/0.3 via at x=2, a 0.36/0.3 via at x=14, a PTH pad with a 0.15 ring at x=8, a `width` track on F.Cu (y=10) and B.Cu
     (y=15), and on both layers a pair of 0.3 mm tracks 0.12 mm apart (y=20)."""
     folder.mkdir()
-    path = str(folder / "T.kicad_pcb")
-    board = pcbnew.NewBoard(path)
-    board.SetCopperLayerCount(layers)
-    if rename:
-        board.SetLayerName(pcbnew.F_Cu, "Top")
-    for a, b in (((-5, -5), (30, -5)), ((30, -5), (30, 30)), ((30, 30), (-5, 30)), ((-5, 30), (-5, -5))):
-        edge = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_SEGMENT)
-        edge.SetStart(V(*a))
-        edge.SetEnd(V(*b))
-        edge.SetLayer(pcbnew.Edge_Cuts)
-        board.Add(edge)
-    for x, dia in ((2, 0.6), (14, 0.36)):
-        via = pcbnew.PCB_VIA(board)
-        via.SetPosition(V(x, 2))
-        via.SetWidth(MM(dia))
-        via.SetDrill(MM(0.3))
-        board.Add(via)
-    fp = pcbnew.FOOTPRINT(board)
-    fp.SetReference("J1")
-    board.Add(fp)
-    pad = pcbnew.PAD(fp)
-    pad.SetNumber("1")
-    pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH)
-    pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
-    pad.SetSize(V(1.3, 1.3))
-    pad.SetDrillSize(V(1.0, 1.0))
-    pad.SetLayerSet(pcbnew.PAD.PTHMask())
-    pad.SetPosition(V(8, 2))
-    fp.Add(pad)
-    for k, layer in enumerate((pcbnew.F_Cu, pcbnew.B_Cu)):
-        track(board, 0, 10 + 5 * k, layer, width)
-        for j, name in enumerate(("A", "B")):
-            net = board.FindNet(f"{name}{k}")
-            if net is None:
-                net = pcbnew.NETINFO_ITEM(board, f"{name}{k}")
-                board.Add(net)
-            track(board, 10 * k, 20 + 0.42 * j, layer, 0.3).SetNet(net)
-    pcbnew.SaveBoard(path, board)
-    (folder / "T.kicad_pro").touch(exist_ok=True)
+    items = [*edges(-5, -5, 30, 30), via(2, 2, 0.6, 0.3), via(14, 2, 0.36, 0.3),
+             footprint("J1", 8, 2, ['(pad "1" thru_hole circle (at 0 0) (size 1.3 1.3) (drill 1) (layers "*.Cu" "*.Mask"))'], "through_hole")]
+    for k, layer in enumerate(("F.Cu", "B.Cu")):
+        items.append(track((0, 10 + 5 * k), (5, 10 + 5 * k), width, layer))
+        items += [track((10 * k, 20 + 0.42 * j), (10 * k + 5, 20 + 0.42 * j), 0.3, layer, f"{name}{k}") for j, name in enumerate("AB")]
+    write_board(folder / "T.kicad_pcb", items, layers, {"F.Cu": "Top"} if rename else None)
     names = ("Top" if rename else "F.Cu", "B.Cu")
     cu = ", ".join(f'"{n}" = {um}' for n, um in zip(names, copper))
     (folder / "cuprum.toml").write_text(f'[environment]\nfab = "{fab}"\ncopper_um = {{ {cu} }}\n')
     project = find_project(folder)
     board = load_board(project.pcb)
-    facts = board_facts(project, board)
+    facts = board_facts(board)
     netlist = load_netlist(project)
     ctx = make_context(project, RunInput(board, facts, netlist, infer(project, facts, netlist)))
     return next(c for c in all_checks() if c.id == "integrity.fab").run(ctx)

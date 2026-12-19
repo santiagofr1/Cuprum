@@ -47,10 +47,14 @@ cuprum/
                           netlist, inferred, cached board JSON, last results) replaced as a whole when a
                           project is opened; `Busy` while a run is active
   picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
-  board.py                load with pcbnew, fill zones, stackup from the .kicad_pcb s-expression,
-                          board_facts(): plain-python pads/nets/tracks summary for the inference
-  geometry.py             shapely geometry per (net, layer); outline; pads; vias; solder mask openings; Grid rasterizer (cells whose
-                          centre is in the copper; parts under 1.5 cells are widened to that, so tracks stay whole)
+  model/board.py          BoardModel and its parts (layers, tracks, vias, zones, pads, footprints): plain data in mm, the only
+                          board the rest of the program sees; copper(net, layer) and mask_openings(layer), worked out once
+  model/encode.py         BoardModel to bytes and back (JSON + WKB), also the base of BoardModel.content_hash
+  ingest/                 readers that make a BoardModel: load_board(path); snapshot.py (see "Snapshots"); pcbnew_adapter.py (fills the zones and converts the
+                          KiCad board) and stackup.py (from the .kicad_pcb s-expression). No other module touches KiCad objects
+  board.py                board_facts(): pads/nets/tracks summary for the inference
+  geometry.py             Grid rasterizer (cells whose centre is in the copper; parts under 1.5 cells are widened to that, so
+                          tracks stay whole)
   board_json.py           geometry -> JSON for the viewer (SVG path strings, mm, y down)
   values.py               Value(value, source, why): the provenance carrier
   schematic.py            netlist via kicad-cli (kicadxml): components, values, fields, pins, nets;
@@ -84,14 +88,24 @@ docs/DESIGN.md            this file
 
 ## Board model
 
-- Copper layers: `board.GetEnabledLayers().CuStack()`, in stack order. Names `F.Cu`, `In1.Cu`… `B.Cu`.
+- `cuprum/ingest` reads a file into a `BoardModel` (`cuprum/model/board.py`); solvers, checks, viewer and server only know the model, and
+  a test fails if a KiCad object shows up anywhere else. The model does not change after loading, so a run and a request can read it at
+  the same time.
+- Copper layers in stack order, each with the name the user gave it and its standard name (`F.Cu`, `In1.Cu`… `B.Cu`).
 - Copper thickness and dielectric thickness per layer: parsed from `(setup (stackup (layer …)))`
   in the `.kicad_pcb` file. When missing: 35 µm, 1.6 mm board, `default` provenance.
-- Zones are filled with `pcbnew.ZONE_FILLER` before reading.
+- Zones are filled again by KiCad before reading.
 - Geometry per (net, layer) = union of filled zone polygons + tracks (segment buffered by
   width/2; arcs approximated) + pads on that layer. Vias join the layers they span.
 - Coordinates: millimetres, KiCad orientation (y grows down). No origin offset anywhere:
   points the user clicks are stored in board coordinates as KiCad shows them.
+
+## Snapshots
+
+`cuprum.sh <project> --snapshot board.cuprum` writes what Cuprum reads from a project (board model and netlist, no paths) to a zip:
+`snapshot.json` (format version), `model.json`, `geometry.bin` (WKB) and `netlist.json`. Opening that file works like opening a project, with no
+KiCad installed; the declared values are read from the `cuprum.toml` next to it, which is not inside. The checks that work on the KiCad files
+(DRC, ERC, fab rules, SPICE, kicad-happy) have the need `kicad_files` and are skipped with that reason. The same board always gives the same file.
 
 ## API (server.py)
 
@@ -100,9 +114,7 @@ Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:
 `Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
 
 Forms during a run: `GET /api/config`, `GET /api/infer`, `GET /api/report` and `PUT /api/config` never take the board lock a run holds. They
-use the cached state (board facts, inference, results JSON) and the toml lock. Only a free point (`x, y, layer`) of a current case needs
-pcbnew, unless the copper of its net and layer is already cached; during a run that save answers 409 ("A free point cannot be checked
-while a run is in progress; wait for it to finish or cancel it") and works afterwards.
+use the cached state (board model and facts, inference, results JSON) and the toml lock.
 
 Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
 process, skipping a name whose file exists). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
@@ -135,7 +147,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`); the run holds the board lock |
 | GET | `/api/results/latest` | last results JSON |
-| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, no pcbnew, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
+| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. All pcbnew access happens in the loader/runner thread, never in
@@ -493,7 +505,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 - **width.py** `local_width`: local thickness, 2 × the radius of the largest inscribed disk containing the cell (disk
   radii quantized above 8 cells); right-angle corners stay narrower. The capacity check uses only the distance
   transform it returns with it.
-- **thermal.py** (pure numpy, no pcbnew; `thermal_board.py` builds the model from the board). Grid over the whole
+- **thermal.py** (pure numpy; `thermal_board.py` builds the model from the board). Grid over the whole
   board, step 0.5 mm, coarsened (steps of 0.05 mm) until at most 400 k cells per layer; one node per cell per copper layer
   inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4·t_share`, `t_share` = board thickness /
   number of copper layers, `fill` = copper fraction of the cell (all nets rasterized at 2× resolution and averaged),

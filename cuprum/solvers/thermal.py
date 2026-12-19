@@ -1,4 +1,4 @@
-"""Thermal network of the board (steady state), pure numpy/scipy: no pcbnew in here.
+"""Thermal network of the board (steady state), pure numpy/scipy.
 
 One node per grid cell per copper layer inside the outline. Joined by
   - in-plane conductance of each layer: k_Cu*t_cu*fill + k_FR4*t_share (the layer's share of the board thickness),

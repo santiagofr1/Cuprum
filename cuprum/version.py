@@ -1,4 +1,4 @@
-"""The version (one source: cuprum/__init__.py) and the commit it was built from. Light: no numpy, no pcbnew."""
+"""The version (one source: cuprum/__init__.py) and the commit it was built from. Light: no numpy."""
 import functools
 import os
 import subprocess

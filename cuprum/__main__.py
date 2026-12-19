@@ -1,9 +1,9 @@
-"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST]]."""
+"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST]] [--snapshot FILE]."""
 import argparse
 import sys
 import webbrowser
 
-from .project import ProjectError, find_project
+from .project import SNAPSHOT, ProjectError, find_project
 from .version import version_line
 
 
@@ -34,9 +34,10 @@ def select_checks(project, only=None, skip=None):
 
 def run_headless(project, only=None, skip=None):
     """Load, run the selected checks, print one line per check and write the results. Exit 1 on any FAIL."""
-    from .board import board_facts, load_board
+    from .board import board_facts
     from .config import results_dir
     from .infer import infer
+    from .ingest import load_board
     from .runner import RunInput, format_line, run_all
     from .schematic import load_netlist
     try:
@@ -49,7 +50,7 @@ def run_headless(project, only=None, skip=None):
     except Exception as e:
         print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
         return 1
-    facts = board_facts(project, board)
+    facts = board_facts(board)
     netlist = load_netlist(project)
     results = run_all(project, RunInput(board, facts, netlist, infer(project, facts, netlist)),
                       lambda kind, data: None, selected=selected)
@@ -60,15 +61,29 @@ def run_headless(project, only=None, skip=None):
     return 1 if results["counts"]["fail"] else 0
 
 
+def save_snapshot(project, path):
+    from .ingest import load_board
+    from .ingest.snapshot import save
+    from .schematic import load_netlist
+    try:
+        save(path, load_board(project.pcb), load_netlist(project))
+    except Exception as e:
+        print(f"Cuprum: could not save a snapshot of {project.pcb}: {e}", file=sys.stderr)
+        return 1
+    print(f"Snapshot: {path}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
     ap.add_argument("--version", action="version", version=version_line())
-    ap.add_argument("project", nargs="?", help="project folder, or a .kicad_pro / .kicad_pcb (omit to pick one in the browser)")
+    ap.add_argument("project", nargs="?", help="project folder, or a .kicad_pro / .kicad_pcb / .cuprum snapshot (omit to pick one in the browser)")
     ap.add_argument("--port", type=int, default=8765, help="port (if busy, the next 20 are tried)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
     ap.add_argument("--run", action="store_true", help="headless: run the selected checks and write the results")
     ap.add_argument("--only", action="append", metavar="LIST", help="with --run: only these groups or check ids (comma separated)")
     ap.add_argument("--skip", action="append", metavar="LIST", help="with --run: leave out these groups or check ids")
+    ap.add_argument("--snapshot", metavar="FILE.cuprum", help="save what Cuprum reads from the project in one file, which opens without KiCad")
     args = ap.parse_args(argv)
 
     if not args.run and (args.only is not None or args.skip is not None):
@@ -78,6 +93,9 @@ def main(argv=None):
     if args.run and not args.project:
         print("Cuprum: --run needs a project (folder, .kicad_pro or .kicad_pcb)", file=sys.stderr)
         return 1
+    if args.snapshot and (args.run or not args.project or not args.snapshot.endswith(SNAPSHOT)):
+        print(f"Cuprum: --snapshot needs a project and a file name that ends in {SNAPSHOT}, without --run", file=sys.stderr)
+        return 1
     project = None
     if args.project:
         try:
@@ -85,6 +103,8 @@ def main(argv=None):
         except ProjectError as e:
             print(f"Cuprum: {e}", file=sys.stderr)
             return 1
+    if args.snapshot:
+        return save_snapshot(project, args.snapshot)
     if args.run:
         return run_headless(project, args.only, args.skip)
 
@@ -93,7 +113,7 @@ def main(argv=None):
     store = BoardStore(project)
     try:
         store.load()
-    except Exception as e:  # pcbnew raises plain RuntimeError/IOError
+    except Exception as e:  # a board that cannot be read
         print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
         return 1
     if project:

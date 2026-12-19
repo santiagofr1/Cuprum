@@ -11,9 +11,8 @@ from typing import Dict, List, Optional
 import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.csgraph import connected_components
-from shapely.geometry import Point
 
-from ..geometry import MM, Grid, net_copper, pad_geom, via_layer_ids
+from ..geometry import Grid
 from .linear import solve_spd
 
 RHO_CU = 1.72e-8        # ohm * m at 20 C
@@ -31,15 +30,13 @@ def rho_at(temp_c):
 @dataclass
 class Stack:
     """Copper layers in stack order with thickness (um) and the dielectric gap (mm) between neighbours."""
-    ids: List[int]
     names: List[str]
     copper_um: Dict[str, float]
     gaps_mm: List[float]
 
     @classmethod
     def from_board(cls, board, copper_um, stackup=None, default_um=35.0):
-        layers = [(i, board.GetLayerName(i)) for i in board.GetEnabledLayers().CuStack()]
-        ids, names = [i for i, _ in layers], [n for _, n in layers]
+        names = board.layer_names
         thick = {n: float(copper_um.get(n) or default_um) for n in names}
         stackup = stackup or {}
         total = float(stackup.get("board_thickness_mm", 1.6))
@@ -51,14 +48,14 @@ class Stack:
             gaps = diel
         else:
             gaps = [total / (n - 1)] * (n - 1)
-        return cls(ids, names, thick, gaps)
+        return cls(names, thick, gaps)
 
 
 @dataclass
 class Injection:
     label: str
     amps: float
-    pads: list = field(default_factory=list)   # pcbnew pads (all pads of a pad number)
+    pads: list = field(default_factory=list)   # model pads (all pads of a pad number)
     point: Optional[tuple] = None              # (x, y, layer name) of a free point
 
 
@@ -102,14 +99,14 @@ class DCResult:
 def pad_cells(grid, stack, pads, avail):
     """[(layer name, bool mask)] of the grid cells under the pads that are available in `avail` (layer -> mask)."""
     out = []
-    for lid, name in zip(stack.ids, stack.names):
+    for name in stack.names:
         m = np.zeros((grid.ny, grid.nx), bool)
         for p in pads:
-            if not p.IsOnLayer(lid):
+            if name not in p.shapes:
                 continue
-            pm = grid.raster(pad_geom(p, lid)) & avail[name]
+            pm = grid.raster(p.shapes[name]) & avail[name]
             if not pm.any():  # pad smaller than a cell
-                i, j = grid.cell(MM(p.GetPosition().x), MM(p.GetPosition().y))
+                i, j = grid.cell(p.x, p.y)
                 if 0 <= i < grid.ny and 0 <= j < grid.nx and avail[name][i, j]:
                     pm[i, j] = True
             m |= pm
@@ -118,23 +115,14 @@ def pad_cells(grid, stack, pads, avail):
     return out
 
 
-def _bridges(board, net, stack):
-    """Vias and plated holes of the net: dicts with position, drill, kind, label and the stack indices they span."""
-    import pcbnew
-    out = []
-    pos = {i: k for k, i in enumerate(stack.ids)}
-    for t in board.GetTracks():
-        if t.GetClass() == "PCB_VIA" and t.GetNetname() == net:
-            span = sorted(pos[i] for i in via_layer_ids(board, t) if i in pos)
-            out.append(dict(kind="via", x=MM(t.GetPosition().x), y=MM(t.GetPosition().y),
-                            drill=MM(t.GetDrillValue()), span=span, label="via"))
-    for fp in board.GetFootprints():
-        for p in fp.Pads():
-            if p.GetNetname() == net and p.HasHole() and p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH:
-                d = p.GetDrillSize()
-                span = sorted(pos[i] for i in stack.ids if p.IsOnLayer(i))
-                out.append(dict(kind="pad", x=MM(p.GetPosition().x), y=MM(p.GetPosition().y),
-                                drill=MM(max(d.x, d.y)), span=span, label=f"{fp.GetReference()}.{p.GetNumber()}"))
+def bridges(board, net, stack):
+    """Vias and plated holes of a net (of every net when None) that join layers: dicts with position, drill, kind, label and the
+    stack indices they span."""
+    pos = {n: k for k, n in enumerate(stack.names)}
+    out = [dict(kind="via", x=v.x, y=v.y, drill=v.drill, span=sorted(pos[n] for n in v.layers), label="via")
+           for v in board.vias if net is None or v.net == net]
+    out += [dict(kind="pad", x=p.x, y=p.y, drill=max(p.drill), span=sorted(pos[n] for n in p.layers), label=p.id)
+            for p in board.pads() if p.plated_hole and (net is None or p.net == net)]
     return [b for b in out if len(b["span"]) >= 2]
 
 
@@ -181,7 +169,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
           stop=None):
     """Solve one case. `temperature`: None, a scalar C, or {layer name: array} on the result grid (phase 4)."""
     say = progress or (lambda m: None)
-    geoms = {n: net_copper(board, net, i) for i, n in zip(stack.ids, stack.names)}
+    geoms = {n: board.copper(net, n) for n in stack.names}
     bounds = [g.bounds for g in geoms.values() if not g.is_empty]
     if not bounds:
         raise ValueError(f"net {net} has no copper")
@@ -191,7 +179,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     cells = ((x1 - x0) / step + 1) * ((y1 - y0) / step + 1)
     if cells > max_cells:
         used = math.ceil(math.sqrt((x1 - x0) * (y1 - y0) / max_cells) / 0.05) * 0.05
-    grid = Grid(board, used, (x0, y0, x1, y1))
+    grid = Grid(used, (x0, y0, x1, y1))
     ny, nx = grid.ny, grid.nx
     mask = {n: grid.raster(geoms[n]) for n in stack.names}
     idx, n = {}, 0
@@ -225,9 +213,9 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
     vals_l = np.concatenate(vals) if vals else np.array([])
 
     # vias and plated holes: every pair of adjacent layers they span, split over the cells of the barrel
-    bridges = _bridges(board, net, stack)
+    holes = bridges(board, net, stack)
     brows, bcols, bvals, bmap = [], [], [], []
-    for bi, b in enumerate(bridges):
+    for bi, b in enumerate(holes):
         radius = max(b["drill"] / 2 + 0.025, 0.55 * used)
         ci, cj = grid.cell(b["x"], b["y"])
         r = int(math.ceil(radius / used)) + 1
@@ -329,7 +317,7 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
         per[bi][k] += g * dv
         via_loss += g * dv * dv
     for bi, segs in per.items():
-        b = bridges[bi]
+        b = holes[bi]
         amps = [segs.get(k, 0.0) for k in range(b["span"][0], b["span"][-1])]
         res.vias.append(dict(kind=b["kind"], label=b["label"], x=b["x"], y=b["y"], drill=b["drill"],
                              layers=[stack.names[k] for k in b["span"]], segments=amps,

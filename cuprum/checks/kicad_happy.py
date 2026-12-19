@@ -122,4 +122,4 @@ def _kicad_happy(ctx):
     return Result("warn" if warnings else "info", summary, findings, [], {"version": skills.parent.name, "total": len(items)})
 
 
-register(Check("emc.kicad_happy", "EMC", "kicad-happy", [], _kicad_happy))
+register(Check("emc.kicad_happy", "EMC", "kicad-happy", ["kicad_files"], _kicad_happy))

@@ -5,7 +5,6 @@ from shapely.geometry import MultiPolygon, Point
 from shapely.ops import nearest_points
 from shapely.strtree import STRtree
 
-from ..geometry import copper_all_by_net, mask_openings
 
 from . import Check, Finding, Result, fmt, register
 
@@ -51,8 +50,7 @@ def held_voltage(spacing_mm, outer, coated=False):
 
 def _layer_geoms(ctx):
     if "layer_geoms" not in ctx.cache:
-        ctx.cache["layer_geoms"] = {n: {k: g for k, g in copper_all_by_net(ctx.board, i).items() if not g.is_empty}
-                                    for i, n in zip(ctx.stack.ids, ctx.stack.names)}
+        ctx.cache["layer_geoms"] = {n: ctx.board.copper_by_net(n) for n in ctx.stack.names}
     return ctx.cache["layer_geoms"]
 
 
@@ -61,7 +59,7 @@ def _exposed(ctx, layer, net):
     key = ("exposed", layer, net)
     if key not in ctx.cache:
         if ("openings", layer) not in ctx.cache:
-            ctx.cache[("openings", layer)] = mask_openings(ctx.board, ctx.stack.ids[ctx.stack.names.index(layer)])
+            ctx.cache[("openings", layer)] = ctx.board.mask_openings(layer)
         g = _layer_geoms(ctx)[layer][net].intersection(ctx.cache[("openings", layer)])
         # copper that only touches the edge of an opening leaves lines and slivers: not exposed
         ctx.cache[key] = MultiPolygon([p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1e-6])

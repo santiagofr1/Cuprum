@@ -10,18 +10,11 @@ import scipy.sparse as sp
 from scipy.sparse.csgraph import dijkstra
 from shapely.geometry import box
 
-from ..geometry import Grid, net_copper
-from ..solvers.dc import _bridges, pad_cells
+from ..geometry import Grid
+from ..solvers.dc import bridges, pad_cells
 
 SQRT2 = math.sqrt(2.0)
 NO_PRED = -9999
-
-
-def net_layer_copper(ctx, net, layer_id):
-    key = ("netcu", net, layer_id)
-    if key not in ctx.cache:
-        ctx.cache[key] = net_copper(ctx.board, net, layer_id)
-    return ctx.cache[key]
 
 
 def get_graph(ctx, net, bbox, step=0.1):
@@ -42,14 +35,14 @@ class NetGraph:
     def __init__(self, ctx, net, bbox, step=0.1):
         stack = ctx.stack
         self.stack, self.step, self.net = stack, step, net
-        self.grid = Grid(ctx.board, step, bbox)
+        self.grid = Grid(step, bbox)
         g = self.grid
         win = box(*bbox)
         self.mask, self.idx = {}, {}
         xs, ys = [], []
         n = 0
-        for lid, name in zip(stack.ids, stack.names):
-            m = g.raster(net_layer_copper(ctx, net, lid).intersection(win))
+        for name in stack.names:
+            m = g.raster(ctx.board.copper(net, name).intersection(win))
             ii = np.full(m.shape, -1, dtype=np.int64)
             ii[m] = np.arange(n, n + int(m.sum()))
             n += int(m.sum())
@@ -81,7 +74,7 @@ class NetGraph:
 
     def _vias(self, ctx, rows, cols, ws):
         st, g = self.stack, self.grid
-        for b in _bridges(ctx.board, self.net, st):
+        for b in bridges(ctx.board, self.net, st):
             ci, cj = g.cell(b["x"], b["y"])
             radius = max(b["drill"] / 2 + 0.15, 1.2 * self.step)
             r = int(math.ceil(radius / self.step))
@@ -95,7 +88,7 @@ class NetGraph:
                             ws.append(np.array([max(st.gaps_mm[k], 0.05)]))
 
     def nodes(self, pads):
-        """Node indices under pcbnew pads (empty when the pads touch no copper of the net inside the window)."""
+        """Node indices under the pads (empty when the pads touch no copper of the net inside the window)."""
         out = [self.idx[name][m] for name, m in pad_cells(self.grid, self.stack, pads, self.mask)]
         return np.unique(np.concatenate(out)) if out else np.array([], dtype=np.int64)
 

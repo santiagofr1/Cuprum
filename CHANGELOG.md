@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- A project can be saved as one `.cuprum` file (`--snapshot`) that opens and runs without KiCad, to share a board or a problem.
+
 ### Fixed
 
 - Large boards are solved instead of ending in "the solver did not converge".
 - Runs are faster: the electrical solve of a large net takes about a fifth of the time.
+- A board file KiCad cannot read gives an error instead of closing the program.
 
 ## 0.1.0
 

@@ -1,30 +1,18 @@
 """Track corners on synthetic boards: chamfered tees are fine, tracks ending on the middle of another one count."""
-import sys
-
 import pytest
+from shapely.geometry import Polygon
 
-sys.path.append("/usr/lib/python3/dist-packages")
-pcbnew = pytest.importorskip("pcbnew")
-
-from cuprum.checks.integrity import track_corners  # noqa: E402
+from cuprum.checks.integrity import track_corners
+from cuprum.model.board import BoardModel, Layer, Track
 
 TRUNK = [((0, 0), (10, 0)), ((10, 0), (20, 0))]
 WHOLE = [((0, 0), (20, 0))]
 
 
 def corners(segments):
-    board = pcbnew.BOARD()
-    net = pcbnew.NETINFO_ITEM(board, "/N")
-    board.Add(net)
-    point = lambda p: pcbnew.VECTOR2I(pcbnew.FromMM(50 + p[0]), pcbnew.FromMM(50 + p[1]))
-    for a, b in segments:
-        t = pcbnew.PCB_TRACK(board)
-        t.SetStart(point(a))
-        t.SetEnd(point(b))
-        t.SetWidth(pcbnew.FromMM(0.4))
-        t.SetLayer(pcbnew.F_Cu)
-        t.SetNet(net)
-        board.Add(t)
+    at = lambda p: (50 + p[0], 50 + p[1])
+    board = BoardModel((Layer("F.Cu", "F.Cu"),), {"/N": 1}, {}, (0, 0, 100, 100), Polygon(),
+                       tuple(Track("/N", "F.Cu", at(a), at(b), 0.4) for a, b in segments))
     return [(kind, round(x - 50, 2), round(y - 50, 2)) for kind, _net, _layer, x, y in track_corners(board)]
 
 

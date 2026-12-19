@@ -102,6 +102,9 @@ def _stamp(project):
 
 def load_netlist(project) -> Netlist:
     """Netlist of the project schematic; empty when there is no schematic or kicad-cli fails."""
+    if project.is_snapshot:
+        from .ingest.snapshot import load_netlist as from_snapshot
+        return from_snapshot(project.pcb)
     if project.sch is None or not project.sch.exists():
         return Netlist()
     key = str(project.sch)

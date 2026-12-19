@@ -5,7 +5,6 @@ import numpy as np
 from shapely.geometry import Point
 
 from ..config import is_heatsinked
-from ..geometry import MM, net_copper, pad_geom
 from . import Check, Finding, Result, fmt, register, worst_status
 from .context import MISSING_TEXT
 from .maps import colorize, overlay
@@ -264,38 +263,31 @@ SINK_COVER = 0.5       # share of a thermal pad that copper on another layer mus
 
 
 def exposed_pad(fp):
-    """The thermal/exposed pad of a footprint (pcbnew pad) or None: SMD footprints with 3+ pads."""
-    import pcbnew
-    pads = list(fp.Pads())
-    smd = [p for p in pads if p.GetAttribute() == pcbnew.PAD_ATTRIB_SMD]
-    if len(pads) < 3 or not smd:
+    """The thermal/exposed pad of a footprint or None: SMD footprints with 3+ pads."""
+    smd = [p for p in fp.pads if p.kind == "smd"]
+    if len(fp.pads) < 3 or not smd:
         return None
-    named = [p for p in smd if str(p.GetNumber()).upper() in ("EP", "0", "PAD")]
+    named = [p for p in smd if p.number.upper() in ("EP", "0", "PAD")]
     if named:
         return named[0]
-    area = lambda p: MM(p.GetSize().x) * MM(p.GetSize().y)
+    area = lambda p: p.size[0] * p.size[1]
     big = max(smd, key=area)
-    return big if area(big) >= PAD_AREA_MM2 or EXPOSED_PKG.search(fp.GetFPIDAsString()) else None
+    return big if area(big) >= PAD_AREA_MM2 or EXPOSED_PKG.search(fp.fpid) else None
 
 
 def _vias_in(ctx, pad):
-    geom = pad_geom(pad, pad.GetLayer()).buffer(0.05)
-    n = 0
-    for t in ctx.board.GetTracks():
-        if t.GetClass() == "PCB_VIA" and geom.contains(Point(MM(t.GetPosition().x), MM(t.GetPosition().y))):
-            n += 1
-    return n
+    geom = pad.shapes[pad.layers[0]].buffer(0.05)
+    return sum(geom.contains(Point(v.x, v.y)) for v in ctx.board.vias)
 
 
 def _heat_exit(ctx, pad):
     """Does copper of the pad's net on another layer cover enough of the pad to take its heat (vias aside)? A track that
     only passes under it does not."""
-    if not pad.GetNetname():
+    if not pad.net:
         return False
-    under = pad_geom(pad, pad.GetLayer())
-    return any(net_copper(ctx.board, pad.GetNetname(), layer, include_vias=False).intersection(under).area
-               >= SINK_COVER * under.area
-               for layer in ctx.board.GetEnabledLayers().CuStack() if layer != pad.GetLayer())
+    under = pad.shapes[pad.layers[0]]
+    return any(ctx.board.copper(pad.net, layer, vias=False).intersection(under).area >= SINK_COVER * under.area
+               for layer in ctx.board.layer_names if layer != pad.layers[0])
 
 
 def _vias(ctx):
@@ -308,7 +300,7 @@ def _vias(ctx):
                     power[row["ref"]] = row
     findings, rows, status = [], [], "pass"
     for ref, row in sorted(power.items()):
-        fp = ctx.board.FindFootprintByReference(ref)
+        fp = ctx.board.footprint(ref)
         pad = exposed_pad(fp) if fp else None
         if pad is None:
             continue
@@ -319,11 +311,11 @@ def _vias(ctx):
         status = "warn" if not ok else status
         text = (f"{ref} ({row['value']}): {have} vias under its thermal pad for {fmt(row['power'].value, 3)} W "
                 f"(at least {need}, one per {VIA_W_PER_VIA} W)" if sink else
-                f"{ref} ({row['value']}): no copper of {pad.GetNetname() or 'its pad'} on another layer to take its "
+                f"{ref} ({row['value']}): no copper of {pad.net or 'its pad'} on another layer to take its "
                 f"{fmt(row['power'].value, 3)} W through vias; give the pad more copper area on "
-                f"{ctx.board.GetLayerName(pad.GetLayer())}, or add copper on another layer and stitch it")
+                f"{pad.layers[0]}, or add copper on another layer and stitch it")
         findings.append(Finding("info" if ok else "warning", text,
-                                {"x": round(MM(pad.GetPosition().x), 3), "y": round(MM(pad.GetPosition().y), 3),
+                                {"x": round(pad.x, 3), "y": round(pad.y, 3),
                                  "layer": ctx.stack.names[0], "refs": [ref]}, _prov(ctx, row)[:1], {"vias": have, "needed": need}))
     if not rows:
         return Result("info", f"no part above {VIA_MIN_W} W with an exposed pad")

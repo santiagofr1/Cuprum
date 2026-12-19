@@ -181,6 +181,6 @@ def _sims(ctx):
 
 
 register(
-    Check("circuit.spice", "Circuit", "SPICE operating point", ["schematic", "kicad_cli"], _op),
+    Check("circuit.spice", "Circuit", "SPICE operating point", ["schematic", "kicad_files", "kicad_cli"], _op),
     Check("circuit.sims", "Circuit", "User simulations", [], _sims),
 )

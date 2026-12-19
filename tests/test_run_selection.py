@@ -1,7 +1,6 @@
 """Choosing which checks run: toml, server, runner, check dependencies, history, command line and the Run tab (issue #12)."""
 import json
 import re
-import sys
 import threading
 import time
 import tomllib
@@ -11,20 +10,18 @@ import urllib.request
 
 import pytest
 
-sys.path.append("/usr/lib/python3/dist-packages")
-import pcbnew  # noqa: E402
+from phase5_common import SHOTS, copy_load, TOML5, make_env
+from test_project_files import make_project, opened
 
-from phase5_common import SHOTS, copy_load, TOML5, make_env  # noqa: E402
-from test_project_files import make_project, opened  # noqa: E402
-
-from cuprum import config  # noqa: E402
-from cuprum.__main__ import main  # noqa: E402
-from cuprum.board import board_facts, load_board  # noqa: E402
-from cuprum.checks import Check, Finding, Result, all_checks  # noqa: E402
-from cuprum.infer import infer  # noqa: E402
-from cuprum.project import find_project  # noqa: E402
-from cuprum.runner import RunInput, check_plan, format_line, latest, run_all  # noqa: E402
-from cuprum.server import BoardStore, make_server  # noqa: E402
+from cuprum import config
+from cuprum.__main__ import main
+from cuprum.board import board_facts
+from cuprum.checks import Check, Finding, Result, all_checks
+from cuprum.ingest import load_board
+from cuprum.infer import infer
+from cuprum.project import find_project
+from cuprum.runner import RunInput, check_plan, format_line, latest, run_all
+from cuprum.server import BoardStore, make_server
 
 SELECTABLE = [c.id for c in all_checks() if c.selectable]
 HISTORY = "history.changes"
@@ -264,11 +261,13 @@ def rows_of(project, inp, *selected):
 
 def test_courtyards_same_without_the_drc_check(tmp_path):
     project, inp, _ctx = make_env(tmp_path, TOML5)
-    board = pcbnew.LoadBoard(str(project.pcb))
-    board.FindFootprintByReference("C13").SetPosition(board.FindFootprintByReference("C12").GetPosition())
-    pcbnew.SaveBoard(str(project.pcb), board)
+    text = project.pcb.read_text()
+    at = {ref: [m for m in re.finditer(r'\(footprint "[^"]*"\s*\(layer "[^"]*"\)\s*\(uuid "[^"]*"\)\s*(\(at [^()]*\)).*?"Reference" "([^"]*)"',
+                                       text, re.S) if m.group(2) == ref][0] for ref in ("C12", "C13")}
+    a, b = at["C13"].span(1)
+    project.pcb.write_text(text[:a] + at["C12"].group(1) + text[b:])
     board = load_board(project.pcb)
-    facts = board_facts(project, board)
+    facts = board_facts(board)
     inp = RunInput(board, facts, inp.netlist, infer(project, facts, inp.netlist))
     alone = rows_of(project, inp, "assembly.courtyards")
     both = rows_of(project, inp, "integrity.drc", "assembly.courtyards")

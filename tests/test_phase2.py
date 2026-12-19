@@ -12,7 +12,8 @@ import pytest
 
 from phase5_common import BOARDS, copy_load  # noqa: E402
 from cuprum import config  # noqa: E402
-from cuprum.board import board_facts, load_board  # noqa: E402
+from cuprum.board import board_facts
+from cuprum.ingest import load_board  # noqa: E402
 from cuprum.infer import KIND_ORDER, infer, name_voltage  # noqa: E402
 from cuprum.infer_parts import part_power  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
@@ -46,7 +47,7 @@ def test_name_voltage():
 
 def _load(name):
     p = find_project(BOARDS / name)
-    facts = board_facts(p, load_board(p.pcb, fill=False))
+    facts = board_facts(load_board(p.pcb))
     nl = load_netlist(p)
     return p, facts, nl, infer(p, facts, nl)
 

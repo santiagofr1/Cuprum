@@ -1,6 +1,7 @@
 """Phase 5: thermal solver (analytic + old termico.py), thermal checks, parts checks, scenarios (on tmp copies)."""
 import math
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -321,7 +322,7 @@ def test_soa(tmp_path):
 def test_cli_run_lines(tmp_path):
     project, inp, ctx = make_env(tmp_path, TOML5)
     t = time.time()
-    p = subprocess.run([str(REPO / "cuprum.sh"), str(project.dir), "--run"], capture_output=True, text=True, timeout=600)
+    p = subprocess.run([sys.executable, "-m", "cuprum", str(project.dir), "--run"], cwd=REPO, capture_output=True, text=True, timeout=600)
     print(f"\n--run took {time.time() - t:.1f}s exit {p.returncode}\n{p.stdout}")
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[") and ("Thermal ·" in ln or "Parts ·" in ln)]
     assert len(lines) == 7

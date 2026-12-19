@@ -158,7 +158,7 @@ table.inj td.pickable { cursor: pointer; }
 #dirty { font-size: 12px; }
 #dirty.dirty { color: #d29922; }
 #dirty.clean { color: var(--muted); }
-table.parts .ring input.num { width: 50px; }
+table.parts .ring input.num { width: 46px; }
 table.parts .ring input[type=checkbox] { margin: 4px 6px; }
 table.parts th, table.parts td { padding-left: 2px; padding-right: 2px; }
 #form-footer button { font-size: 12px; padding: 5px 9px; white-space: nowrap; }

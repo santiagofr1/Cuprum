@@ -142,8 +142,8 @@ def summary(rows):
 
 TEXT = """# Accuracy
 
-Written by `tests/validation/accuracy.py --write`; do not edit by hand. `tests/test_validation.py` runs the same cases in every
-build and fails when one leaves its tolerance.
+Written by `tests/validation/accuracy.py --write`; do not edit by hand. `tests/test_validation.py` runs the same cases on every
+pull request and daily, and fails when one leaves its tolerance.
 
 ## Per check
 

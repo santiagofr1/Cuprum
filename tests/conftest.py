@@ -2,7 +2,23 @@
 one thread per core in every worker."""
 import os
 
+import pytest
+
 if os.environ.get("PYTEST_XDIST_WORKER"):
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(name, str(max(1, (os.cpu_count() or 1) // workers)))
+
+# Whole runs on Load, browsers and the reference tools: `pytest -m "not slow"` leaves them out.
+SLOW = {"test_erc", "test_group_views", "test_heatsinks", "test_interface", "test_phase3", "test_phase5", "test_phase5_ui", "test_phase6",
+        "test_phase6_ui", "test_report_ui", "test_run_selection", "test_ui", "test_validation"}
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: whole runs, browsers and reference tools; CI runs them on pull requests and daily")
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if item.module.__name__ in SLOW or item.name == "test_load_full_run":
+            item.add_marker(pytest.mark.slow)

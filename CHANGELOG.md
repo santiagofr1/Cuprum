@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.1.0
+
+First version. Cuprum reads a KiCad 10 project, asks for the currents, voltages and powers it cannot work out by itself, runs its
+checks and draws the results on the board.
+
+### What it does
+
+- Checks of integrity (DRC, ERC, fab rules, track angles, stackup), current (density, capacity, vias, fusing), voltage (clearance,
+  drop, ground offset, Kelvin sense), temperature (coupled heat map, junctions, thermal vias), part ratings, switching loops, EMC,
+  assembly and circuit.
+- Every value says where it comes from: declared by you, inferred, default or missing.
+- Report in a single HTML file, and a history of what is new and what was fixed since the last run.
+- Energy balance of the thermal solve: the heat that goes in, where it comes out, and what is left out.
+- A run can be cancelled, and the forms stay usable while it runs.
+- Runs in Docker with `cuprum.sh --docker`, without installing KiCad.
+- Known accuracy: the solvers are compared with formulas, another tool and a 3D model, see `docs/ACCURACY.md`.
+
+### Fixed
+
+- Copper surrounded by a plane could be left out of the thermal map, which gave temperatures far too high under some parts.
+- Tracks and small pours were taken up to a grid cell wider than they are, so drop and current density came out too low.
+- Closing the program while saving no longer leaves a half-written settings or results file.
+- Saving from the page no longer overwrites changes made to `cuprum.toml` elsewhere.
+- Two runs started in the same second keep their own results.
+- Other web pages open in the browser cannot send orders to Cuprum.

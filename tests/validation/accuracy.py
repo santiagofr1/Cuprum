@@ -23,7 +23,7 @@ import numpy as np  # noqa: E402
 from boardgen import cases as C  # noqa: E402
 from boards_common import copy_board, load_env  # noqa: E402
 
-DC_TOL, SPOKES_TOL = 3.0, 10.0      # %
+DC_TOL = 3.0                        # %
 THERMAL_TOL = 5.0                   # % against formulas
 FEM_TOL_K = 1.0                     # K against the 3D model, on a rise of 28 K
 
@@ -64,6 +64,21 @@ def dc_formulas(tmp):
         yield Row("DC drop", f"`{name}`", "R = ρL/(wt)", "mV", expected["drop_mv"], abs(ctx.dc(ctx.cases()[0]).drops[1]["mv"]), DC_TOL)
 
 
+def _holes_as_vias(board, ends):
+    """kicad-irdrop joins the layers only at vias: give it one in every plated hole of the other
+    parts, which also conduct. Not in the `ends` of the cases: there it already feeds the pad on every layer."""
+    import pcbnew
+    for pad in [p for fp in board.GetFootprints() if fp.GetReference() not in ends for p in fp.Pads()
+                if p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH and p.GetNetCode() > 0]:
+        via = pcbnew.PCB_VIA(board)
+        via.SetPosition(pad.GetPosition())
+        via.SetNetCode(pad.GetNetCode())
+        via.SetDrill(pad.GetDrillSize().x)
+        via.SetWidth(min(pad.GetSize().x, pad.GetSize().y))
+        board.Add(via)
+    return board
+
+
 def dc_irdrop(tmp):
     """The power nets of Load against kicad-irdrop, with Cuprum's resistivity and via plating."""
     from kicad_irdrop import solver, stackup
@@ -71,13 +86,15 @@ def dc_irdrop(tmp):
     from cuprum.solvers import dc
     from phase5_common import TOML5
     ctx = _env(tmp, "Load", TOML5)
+    (Path(tmp) / "reference").mkdir()
+    board = _holes_as_vias(_env(Path(tmp) / "reference", "Load", TOML5).board, ("J1", "Q1", "Q2", "R5", "R41"))
     solver.RHO = dc.RHO_CU * 1e3
     solver.SIGMA = 1 / solver.RHO
     cu = [stackup.Layer(n, "copper", ctx.stack.copper_um[n] * 1e-3) for n in ctx.stack.names]
     stack = stackup.Stackup([cu[0], stackup.Layer("core", "core", ctx.stack.gaps_mm[0]), cu[1]])
     for net, source, loads, amps, grid, tol in (("/V_Load", "J1", ["Q1", "Q2"], 14.5, 0.1, DC_TOL), ("/SP1", "Q1", ["R5"], 7.25, 0.05, DC_TOL),
-                                                ("/SP2", "Q2", ["R41"], 7.25, 0.05, DC_TOL), ("GND", "J1", ["R5", "R41"], 14.5, 0.2, SPOKES_TOL)):
-        ref = solver.solve(ctx.board, stack, solver.Rail(net, source, amps, loads), grid=grid, plating=dc.PLATING_UM * 1e-3)
+                                                ("/SP2", "Q2", ["R41"], 7.25, 0.05, DC_TOL), ("GND", "J1", ["R5", "R41"], 14.5, 0.2, DC_TOL)):
+        ref = solver.solve(board, stack, solver.Rail(net, source, amps, loads), grid=grid, plating=dc.PLATING_UM * 1e-3)
         res = ctx.dc(next(c for c in ctx.cases() if c.net == net))
         mine = next(abs(d["mv"]) for d in res.drops if d["label"] == ref.worst_pad)
         yield Row("DC drop", f"`Load` {net} to {ref.worst_pad}", "kicad-irdrop", "mV", ref.worst_mv, mine, tol)
@@ -158,9 +175,8 @@ pull request and daily, and fails when one leaves its tolerance.
 - The formulas are the solution of the same model worked out by hand: they check the solver, not the assumptions.
 - [kicad-irdrop](https://github.com/firedanceio/kicad-irdrop) is another grid solver, written independently; its authors checked it
   against padne, a finite element one. Both run here with the same resistivity and plating.
-- `Load` GND is the hard case: the whole board plane, returning through the 0.5 mm thermal spokes of J1.3. With finer grids (0.25 to
-  0.1 mm) Cuprum stays at 23.8 to 24.1 mV and kicad-irdrop comes down from 26.4 to 25.5 mV, so part of the difference is the grid of
-  the reference and about 5 % is not explained yet. Hence the wider tolerance.
+- kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
+  board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
 - The 3D model has the same materials and a fixed 10 W/m²K on both faces. It checks conduction and spreading, **not** the
   convection and radiation coefficients, which are textbook correlations: a real board in still air can be several degrees off.
   Comparing with measurements is issue #52.

@@ -1,47 +1,44 @@
 {
- "speed_s": 0.397,
+ "speed_s": 0.42,
  "boards": {
   "Load": {
    "quick": {
-    "total_s": 4.12,
-    "memory_mb": 400,
+    "total_s": 3.88,
+    "memory_mb": 383,
     "checks": {}
    },
    "full": {
-    "total_s": 19.71,
-    "memory_mb": 838,
+    "total_s": 23.79,
+    "memory_mb": 818,
     "checks": {
-     "integrity.drc": 3.55,
-     "integrity.erc": 2.85,
-     "integrity.fab": 3.29,
-     "current.density": 5.68,
-     "thermal.map": 5.66,
-     "emc.kicad_happy": 0.62
+     "current.density": 7.22,
+     "integrity.drc": 2.1,
+     "integrity.fab": 2.44,
+     "thermal.map": 9.12
     }
    },
    "unchanged": {
-    "total_s": 0.6,
+    "total_s": 0.94,
     "memory_mb": 99,
     "checks": {}
    }
   },
   "flyback": {
    "quick": {
-    "total_s": 0.68,
-    "memory_mb": 323,
+    "total_s": 0.98,
+    "memory_mb": 316,
     "checks": {}
    },
    "full": {
-    "total_s": 5.96,
+    "total_s": 2.76,
     "memory_mb": 539,
     "checks": {
-     "integrity.drc": 2.9,
-     "integrity.erc": 2.77,
-     "integrity.fab": 2.16
+     "integrity.drc": 0.98,
+     "integrity.fab": 0.85
     }
    },
    "unchanged": {
-    "total_s": 0.39,
+    "total_s": 0.61,
     "memory_mb": 85,
     "checks": {}
    }

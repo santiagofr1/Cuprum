@@ -1,9 +1,9 @@
 """Time and memory of whole runs on the test boards, against tests/perf/budgets.json.
 
-    .venv/bin/python tests/perf/measure.py            # measures and compares
-    .venv/bin/python tests/perf/measure.py --write    # and makes what it measured the new budget
+    .venv/bin/python tests/perf/measure.py                            # measures and compares
+    .venv/bin/python tests/perf/measure.py --write perf.json ...      # new budgets, from the `perf` artifacts of one or more CI runs
 
-Budgets are seconds of the computer that wrote them. `speed()` times a fixed job there and here, and a slower computer gets more time in
+Budgets are seconds of the CI computer, which is where they count: one measured elsewhere says little of heavy solves side by side. `speed()` times a fixed job there and here, and a slower computer gets more time in
 proportion (a faster one does not get less). Run it with nothing else going on.
 
 Memory is that of the Docker image, where CI measures: outside it kicad-cli can take 1.5 GB more, so there memory is shown and not compared."""
@@ -99,7 +99,7 @@ def run(folder, args):
 
 
 def measure(board, times=2):
-    """{mode: the fastest of `times` runs}. Each quick and full run starts without anything kept."""
+    """{mode: the least of `times` runs}. Each quick and full run starts without anything kept."""
     from boards_common import copy_into
     from phase5_common import TOML5
     best = {}
@@ -110,8 +110,11 @@ def measure(board, times=2):
                 if mode != "unchanged":
                     shutil.rmtree(folder / "cuprum-results", ignore_errors=True)
                 got = run(folder, args)
-                if mode not in best or got["total_s"] < best[mode]["total_s"]:
-                    best[mode] = got
+                if mode in best:        # each number by itself: what else the computer was doing only adds
+                    old = best[mode]
+                    got = {"total_s": min(got["total_s"], old["total_s"]), "memory_mb": min(got["memory_mb"], old["memory_mb"]),
+                           "checks": {i: min(s, old["checks"].get(i, s)) for i, s in got["checks"].items()}}
+                best[mode] = got
     return best
 
 
@@ -132,18 +135,25 @@ def problems(board, mode, got, budget, slower, memory=IN_IMAGE):
     return out
 
 
+def new_budgets(runs):
+    """budgets.json from what test_perf.py kept in CI: the slowest run of each thing, plus MARGIN."""
+    def worst(board, mode):
+        all_ = [r["boards"][board][mode] for r in runs]
+        checks = {i: max(m["checks"].get(i, 0) for m in all_) for i in sorted({i for m in all_ for i in m["checks"]})}
+        return {"total_s": round(max(m["total_s"] for m in all_) * MARGIN, 2), "memory_mb": round(max(m["memory_mb"] for m in all_) * MARGIN),
+                "checks": {i: round(s * MARGIN, 2) for i, s in checks.items() if s >= SLOW_CHECK_S}}
+    return {"speed_s": min(r["speed_s"] for r in runs), "boards": {b: {m: worst(b, m) for m in MODES} for b in BOARDS}}
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="make this the new budget")
+    ap.add_argument("--write", nargs="+", metavar="perf.json", help="make the slowest of these CI runs the new budget, and measure nothing")
     args = ap.parse_args()
+    if args.write:
+        BUDGETS.write_text(json.dumps(new_budgets([json.loads(Path(p).read_text()) for p in args.write]), indent=1) + "\n")
+        return 0
     here = speed()
     results = {b: measure(b) for b in BOARDS}
-    if args.write:
-        old = json.loads(BUDGETS.read_text())["boards"]
-        data = {"speed_s": round(here, 3), "boards": {b: {m: {
-            "total_s": round(r["total_s"] * MARGIN, 2), "memory_mb": round(r["memory_mb"] * MARGIN) if IN_IMAGE else old[b][m]["memory_mb"],
-            "checks": {i: round(s * MARGIN, 2) for i, s in r["checks"].items() if s >= SLOW_CHECK_S}} for m, r in modes.items()} for b, modes in results.items()}}
-        BUDGETS.write_text(json.dumps(data, indent=1) + "\n")
     budgets = json.loads(BUDGETS.read_text())
     slower = max(1.0, here / budgets["speed_s"])
     print(f"this computer: {here:.2f} s, the one of the budgets: {budgets['speed_s']} s")

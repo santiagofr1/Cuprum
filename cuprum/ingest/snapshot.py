@@ -10,7 +10,7 @@ from pathlib import Path
 from shapely.errors import ShapelyError
 
 from ..model.encode import pack, unpack
-from ..schematic import Component, Netlist, Node
+from ..schematic import netlist_from
 
 FORMAT = 1
 MAX_BYTES = 1 << 30                     # of one entry once decompressed: a broken or hostile file must not fill the memory
@@ -49,7 +49,4 @@ def load_model(path):
 
 
 def load_netlist(path):
-    def build(text):
-        d = json.loads(text)
-        return Netlist({k: Component(**c) for k, c in d["components"].items()}, {k: [Node(**n) for n in v] for k, v in d["nets"].items()})
-    return _read(path, build, "netlist.json")
+    return _read(path, lambda text: netlist_from(json.loads(text)), "netlist.json")

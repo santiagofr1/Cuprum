@@ -150,15 +150,15 @@ def context(mask, src, snk, amps, fault=0.0):
     V, jx, jy, _, _ = solved(mask, src, snk, amps)
     grid = SimpleNamespace(x0=0.0, y0=0.0, nx=mask.shape[1], ny=mask.shape[0])
     stack = dc.Stack(["F.Cu"], {"F.Cu": UM}, [])
-    live = np.isfinite(V)
-    res = dc.DCResult("N", grid, stack, STEP, STEP, {"F.Cu": mask}, {"F.Cu": live}, {"F.Cu": V},
-                      {"F.Cu": np.hypot(jx, jy)}, {}, {"F.Cu": GS}, Jx={"F.Cu": jx}, Jy={"F.Cu": jy})
+    res = dc.DCResult("N", grid, stack, STEP, STEP, {"F.Cu": mask}, {"F.Cu": V}, {"F.Cu": GS})
+    res.derive()
     case = SimpleNamespace(index=0, name="load", net="N", injections=[], amps=amps, fault={"value": fault, "source": "declared"})
     env = {"copper_rise_c": DT, "ambient_c": 25.0}
     prov = lambda *a: {"what": "test", "source": "declared"}
-    return SimpleNamespace(cache={}, stack=stack, cases=lambda: [case], dc=lambda c: res, env=env.get, k_ipc=lambda n: K,
-                           progress=lambda m: None, nearest_pad=lambda *a: "J1.1", prov=prov, env_prov=prov,
-                           case_prov=lambda *a: [prov()])
+    sections = {"F.Cu": cross_sections(V, GS, jx, jy, STEP)}
+    return SimpleNamespace(cache={}, note=lambda *a: None, artifact=lambda *a: sections, stack=stack,
+                           cases=lambda: [case], dc=lambda c: res, env=env.get, k_ipc=lambda n: K, progress=lambda m: None,
+                           nearest_pad=lambda *a: "J1.1", prov=prov, env_prov=prov, case_prov=lambda *a: [prov()])
 
 
 def test_density_findings_name_sections_and_peaks():

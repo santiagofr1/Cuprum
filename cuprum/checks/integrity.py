@@ -12,6 +12,7 @@ from pathlib import Path
 from shapely.geometry import Point
 
 from .. import fab_rules
+from ..engine.registry import Artifact, register_artifact
 from . import Check, Finding, Result, fmt, register
 
 FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
@@ -104,29 +105,26 @@ def _courtyard_items(report):
     return out
 
 
-def _drc_report(ctx):
-    """JSON report of the board DRC (with schematic parity when there is a schematic), run once per run."""
-    if "drc_report" not in ctx.cache:
-        parity = ctx.project.sch is not None
-        ctx.progress("Running kicad-cli DRC" + (" with schematic parity" if parity else ""))
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                folder = _copy(ctx.project, tmp)
-                ctx.cache["drc_report"] = _drc_json(ctx, folder, parity, Path(tmp) / "drc.json")
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
-            ctx.cache["drc_report"] = e
-    if isinstance(ctx.cache["drc_report"], Exception):
-        raise ctx.cache["drc_report"]
-    return ctx.cache["drc_report"]
+def _drc_run(ctx, _arg):
+    """JSON report of the board DRC (with schematic parity when there is a schematic)."""
+    parity = ctx.project.sch is not None
+    ctx.progress("Running kicad-cli DRC" + (" with schematic parity" if parity else ""))
+    with tempfile.TemporaryDirectory() as tmp:
+        return _drc_json(ctx, _copy(ctx.project, tmp), parity, Path(tmp) / "drc.json")
+
+
+register_artifact(Artifact("drc", lambda ctx: [None] if ctx.has("kicad_files") and ctx.has("kicad_cli") else [],
+                           lambda ctx, _arg: [ctx.input_key("project.files"), ctx.input_key("tool.kicad_cli")], _drc_run))
 
 
 def drc_courtyards(ctx):
     """Courtyard overlaps DRC reports, whether or not the DRC check is selected; empty without kicad-cli or when DRC fails."""
+    ctx.note("drc")
     if "drc_courtyards" not in ctx.cache:
         items = []
         if ctx.has("kicad_files") and ctx.has("kicad_cli"):
             try:
-                items = _courtyard_items(_drc_report(ctx))
+                items = _courtyard_items(ctx.artifact("drc"))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass            # the DRC check reports the failure when it is selected
         ctx.cache["drc_courtyards"] = items
@@ -146,7 +144,7 @@ def _finding(v, prov):
 
 def _drc(ctx):
     parity = ctx.project.sch is not None
-    report = _drc_report(ctx)
+    report = ctx.artifact("drc")
     prov = [ctx.prov("board design rules (.kicad_pro, .kicad_dru)", "declared")]
     findings, counts = [], collections.Counter()
     for kind, v in _items(report):
@@ -400,9 +398,11 @@ def _stackup(ctx):
 
 
 register(
-    Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_files", "kicad_cli"], _drc),
-    Check("integrity.erc", "Integrity", "ERC", ["kicad_files", "kicad_cli", "schematic"], _erc),
-    Check("integrity.fab", "Integrity", "Fab rules", ["kicad_files", "kicad_cli"], _fab),
-    Check("integrity.angles", "Integrity", "Track angles", [], _angles),
-    Check("integrity.stackup", "Integrity", "Stackup", [], _stackup),
+    Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_files", "kicad_cli"], _drc, inputs=("project.files", "drc")),
+    Check("integrity.erc", "Integrity", "ERC", ["kicad_files", "kicad_cli", "schematic"], _erc, cost="slow",
+          inputs=("project.files", "tool.kicad_cli", "board")),
+    Check("integrity.fab", "Integrity", "Fab rules", ["kicad_files", "kicad_cli"], _fab, cost="slow",
+          inputs=("project.files", "tool.kicad_cli", "board", "settings.environment", "settings.stackup")),
+    Check("integrity.angles", "Integrity", "Track angles", [], _angles, inputs=("board",)),
+    Check("integrity.stackup", "Integrity", "Stackup", [], _stackup, inputs=("board", "settings.stackup")),
 )

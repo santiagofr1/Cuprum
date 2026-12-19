@@ -169,6 +169,6 @@ def _proximity(ctx):
 
 
 register(
-    Check("switching.hotloop", "Switching", "Hot loop", ["schematic"], _hot_loop),
-    Check("switching.proximity", "Switching", "Switch node proximity", ["schematic"], _proximity),
+    Check("switching.hotloop", "Switching", "Hot loop", ["schematic"], _hot_loop, inputs=("board", "inferred", "settings.nets", "settings.stackup")),
+    Check("switching.proximity", "Switching", "Switch node proximity", ["schematic"], _proximity, inputs=("board", "inferred", "settings.nets", "settings.stackup")),
 )

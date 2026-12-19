@@ -39,6 +39,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh <project> --run       # headless: run the selected checks, write the report, exit code 1 on errors
 ./cuprum.sh <project> --run --only current,thermal    # only these groups or check ids
 ./cuprum.sh <project> --run --skip emc,integrity.erc  # all selected checks but these
+./cuprum.sh <project> --run --quick   # only the checks that take no time, without the solvers and kicad-cli
 ./cuprum.sh <project> --snapshot board.cuprum         # save what Cuprum reads in one file
 ```
 
@@ -185,6 +186,15 @@ interpreter, `.cir` with `ngspice -b`) in that folder. A simulation passes when 
 prints no line starting with `FAIL`, `FALLA` or `ERROR`; the last 40 lines of output are shown in the results and the report.
 
 ## Results
+
+What did not change since an earlier run is not worked out again, and the slow checks run at the same time in several processes: as many as the cores
+and the free memory allow. To use fewer, add to `cuprum.toml`:
+
+```toml
+[run]
+jobs = 2            # worker processes; 1 = none
+memory_gb = 4       # memory they may take together
+```
 
 `cuprum-results/` next to the project holds one JSON per run, `latest.json` and `report.html`
 (`cuprum-results/<name>/` for each project of a folder that holds several). It is safe to add `cuprum-results/` to the

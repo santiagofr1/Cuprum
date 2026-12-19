@@ -1,4 +1,4 @@
-"""The loaded project: one State object replaced as a whole, loading and runs under one lock."""
+"""The loaded project: one State object replaced as a whole. A run works on the State it started with and holds no lock."""
 import gzip
 import json
 import threading
@@ -14,7 +14,7 @@ from .config import Ctx, inferred_json, load_declared, merged, results_dir, save
 from .infer import infer
 from .ingest import load_board
 from .project import find_project
-from .runner import NOTHING_SELECTED, RunInput, RunState, check_plan, latest
+from .runner import NOTHING_SELECTED, RunInput, RunState, check_plan, latest, store_of
 from .schematic import _stamp, load_netlist
 
 
@@ -45,7 +45,7 @@ class State:
     @classmethod
     def load(cls, project):
         mtime = project.pcb.stat().st_mtime
-        board = load_board(project.pcb)
+        board = load_board(project.pcb, store_of(project, create=False))
         raw = json.dumps(board_to_json(project, board), separators=(",", ":")).encode()
         st = cls(project, board, board_facts(board), raw, gzip.compress(raw, 5), mtime)
         st.reinfer()
@@ -54,7 +54,7 @@ class State:
 
     def reinfer(self):
         self.sch_stamp = _stamp(self.project)
-        self.netlist = load_netlist(self.project)
+        self.netlist = load_netlist(self.project, store_of(self.project, create=False))
         self.inferred = infer(self.project, self.facts, self.netlist)
 
     def run_input(self):
@@ -134,8 +134,8 @@ class BoardStore:
             self.lock.release()
 
     # ---- runs ----
-    def start_run(self):
-        """Start a run of the stored selection in a worker thread; None when one is already active. Raises ValueError
+    def start_run(self, mode="full"):
+        """Start a run of the stored selection in a thread; None when one is already active. Raises ValueError
         when nothing is selected."""
         with self.toml_lock:
             if self.run and not self.run.finished:
@@ -143,7 +143,7 @@ class BoardStore:
             selected = selection(load_declared(self.state.project).checks)
             if not selected:
                 raise ValueError(NOTHING_SELECTED)
-            self.run = RunState(self, selected)
+            self.run = RunState(self, selected, mode)
             self.run.start()
             return self.run
 
@@ -213,7 +213,7 @@ class BoardStore:
             if base is not None and toml_revision(st.project) != base:
                 raise Conflict(CONFLICT)
             old = load_declared(st.project)                             # the form sends neither [run] nor [[accept]]
-            declared.checks, declared.accepted = old.checks, old.accepted
+            declared.checks, declared.accepted, declared.run = old.checks, old.accepted, old.run
             save_toml(toml_path(st.project), declared, st.project.name)
         return self._config(st), []
 

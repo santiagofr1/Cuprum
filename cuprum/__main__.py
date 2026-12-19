@@ -1,4 +1,4 @@
-"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST]] [--snapshot FILE]."""
+"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST] [--quick] [--jobs N]] [--snapshot FILE]."""
 import argparse
 import sys
 import webbrowser
@@ -32,28 +32,25 @@ def select_checks(project, only=None, skip=None):
     return [c.id for c in checks if c.id in chosen]
 
 
-def run_headless(project, only=None, skip=None):
+def run_headless(project, only=None, skip=None, quick=False, jobs=None):
     """Load, run the selected checks, print one line per check and write the results. Exit 1 on any FAIL."""
-    from .board import board_facts
     from .config import results_dir
-    from .infer import infer
-    from .ingest import load_board
-    from .runner import RunInput, format_line, run_all
-    from .schematic import load_netlist
+    from .runner import format_line, read_project, run_all
     try:
         selected = select_checks(project, only, skip)
     except ValueError as e:
         print(f"Cuprum: {e}", file=sys.stderr)
         return 1
     try:
-        board = load_board(project.pcb)
+        inputs = read_project(project)
     except Exception as e:
         print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
         return 1
-    facts = board_facts(board)
-    netlist = load_netlist(project)
-    results = run_all(project, RunInput(board, facts, netlist, infer(project, facts, netlist)),
-                      lambda kind, data: None, selected=selected)
+    try:
+        results = run_all(project, inputs, selected=selected, jobs=jobs, mode="quick" if quick else "full")
+    except (RuntimeError, ValueError) as e:
+        print(f"Cuprum: {e}", file=sys.stderr)
+        return 1
     for row in results["checks"]:
         print(format_line(row), flush=True)
     print(f"Results: {results_dir(project) / 'latest.json'}")
@@ -83,11 +80,16 @@ def main(argv=None):
     ap.add_argument("--run", action="store_true", help="headless: run the selected checks and write the results")
     ap.add_argument("--only", action="append", metavar="LIST", help="with --run: only these groups or check ids (comma separated)")
     ap.add_argument("--skip", action="append", metavar="LIST", help="with --run: leave out these groups or check ids")
+    ap.add_argument("--quick", action="store_true", help="with --run: only the checks that take no time, without the solvers and kicad-cli")
+    ap.add_argument("--jobs", type=int, metavar="N", help="with --run: worker processes (default: what the cores and the memory allow; 1 = none)")
     ap.add_argument("--snapshot", metavar="FILE.cuprum", help="save what Cuprum reads from the project in one file, which opens without KiCad")
     args = ap.parse_args(argv)
 
-    if not args.run and (args.only is not None or args.skip is not None):
-        print("Cuprum: --only and --skip need --run", file=sys.stderr)
+    if not args.run and (args.only is not None or args.skip is not None or args.quick or args.jobs is not None):
+        print("Cuprum: --only, --skip, --quick and --jobs need --run", file=sys.stderr)
+        return 1
+    if args.jobs is not None and args.jobs < 1:
+        print("Cuprum: --jobs must be 1 or more", file=sys.stderr)
         return 1
 
     if args.run and not args.project:
@@ -106,7 +108,7 @@ def main(argv=None):
     if args.snapshot:
         return save_snapshot(project, args.snapshot)
     if args.run:
-        return run_headless(project, args.only, args.skip)
+        return run_headless(project, args.only, args.skip, args.quick, args.jobs)
 
     from . import picker
     from .server import BoardStore, make_server

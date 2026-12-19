@@ -3,6 +3,7 @@ import math
 from dataclasses import dataclass
 from typing import List, Optional
 
+from ..engine.registry import Artifact, register_artifact
 from ..config import PartSettings, is_heatsinked, sink_of
 from ..infer_parts import part_power
 from ..solvers import thermal_board as tb
@@ -98,28 +99,41 @@ def pad_center(ctx, ref):
             pads[0]["layers"][0] if pads[0]["layers"] else None)
 
 
-def outcome(ctx, scenario, **knobs) -> Outcome:
-    """Solve the scenario once (cached); `knobs` (copper_loss, radiation, h_fixed) are for tests and skip the cache."""
-    key = ("thermal", scenario)
-    if not knobs and key in ctx.cache:
-        return ctx.cache[key]
+def _scenario(ctx, scenario):
+    """Everything the solve of a scenario takes, but the board."""
     rows, missing = part_rows(ctx, scenario)
+    env = {"ambient": ctx.env("ambient_c"), "airflow": ctx.env("airflow"), "speed": ctx.env("air_speed_ms") or 0.0}
+    return rows, missing, env
+
+
+def _key(ctx, scenario):
+    cases = ctx.scenarios().get(scenario, [])
+    return [scenario, ctx.input_key("board"), ctx.stack, *_scenario(ctx, scenario), [[c.name, ctx.artifact_key("dc", c.index)] for c in cases]]
+
+
+def _solve(ctx, scenario, **knobs):
+    rows, missing, env = _scenario(ctx, scenario)
     excluded = [r["ref"] for r in rows if r["heatsink"] and r["power"].value > 0]
     sources = {r["ref"]: r["power"].value for r in rows if not r["heatsink"] and r["power"].value > 0}
     out = Outcome(scenario, rows, excluded, missing)
-    env = {"ambient": ctx.env("ambient_c"), "airflow": ctx.env("airflow"), "speed": ctx.env("air_speed_ms") or 0.0}
-    board_mm = ctx.facts["stackup"]["board_thickness_mm"]
     ctx.progress(f"Thermal solve of scenario '{scenario}'")
     try:
-        out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, board_mm, sources, ctx.scenarios().get(scenario, []),
-                                     ctx.dc, env, progress=ctx.progress, stop=ctx.stop, **knobs)
+        out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, ctx.facts["stackup"]["board_thickness_mm"], sources,
+                                     ctx.scenarios().get(scenario, []), ctx.dc, env, progress=ctx.progress, stop=ctx.stop, **knobs)
         out.seconds = out.result.seconds
         out.result.heatsinks = list(excluded)
     except (ValueError, ArithmeticError) as e:
         out.error = str(e)
-    if not knobs:
-        ctx.cache[key] = out
     return out
+
+
+def outcome(ctx, scenario, **knobs) -> Outcome:
+    """The thermal solve of a scenario; `knobs` (copper_loss, radiation, h_fixed) are for tests and always solve again."""
+    return _solve(ctx, scenario, **knobs) if knobs else ctx.artifact("thermal", scenario)
+
+
+register_artifact(Artifact("thermal", lambda ctx: list(ctx.scenarios()), _key, _solve,
+                           needs=lambda ctx, name: [("dc", c.index) for c in ctx.scenarios().get(name, [])]))
 
 
 def temp_under(ctx, res, ref):

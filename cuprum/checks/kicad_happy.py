@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ..engine.registry import INPUTS
 from . import Check, Finding, Result, register
 from .integrity import _copy, project_relative
 from .parts import part_where
@@ -88,7 +89,7 @@ def _kicad_happy(ctx):
         try:
             emc = project_relative(analyse(ctx, skills, folder / ctx.project.pcb.name, sch, work), folder) if sch else None
         except subprocess.TimeoutExpired:
-            return Result("skipped", f"kicad-happy did not finish within {TIMEOUT_S} s")
+            return Result("skipped", f"kicad-happy did not finish within {TIMEOUT_S} s", data={"try_again": True})
         except RuntimeError as e:
             return Result("skipped", project_relative(str(e), folder))
     if emc is None:
@@ -122,4 +123,6 @@ def _kicad_happy(ctx):
     return Result("warn" if warnings else "info", summary, findings, [], {"version": skills.parent.name, "total": len(items)})
 
 
-register(Check("emc.kicad_happy", "EMC", "kicad-happy", ["kicad_files"], _kicad_happy))
+INPUTS["tool.kicad_happy"] = lambda ctx: str(skills_dir())       # the folder names the version
+register(Check("emc.kicad_happy", "EMC", "kicad-happy", ["kicad_files"], _kicad_happy, cost="slow",
+               inputs=("project.files", "tool.kicad_happy", "board", "netlist", "settings.nets", "settings.accepted")))

@@ -1,4 +1,5 @@
 """Everything a check needs: board, facts, netlist, merged configuration with provenance, shared solver cache."""
+import contextlib
 import os
 import shutil
 import signal
@@ -6,8 +7,12 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List
+from types import SimpleNamespace
+from typing import Callable, List
 
+from ..engine import keys, registry
+from ..engine.registry import Artifact, register_artifact
+from ..engine.store import MISS, Store
 from ..solvers import dc
 
 MISSING_TEXT = {
@@ -68,25 +73,113 @@ class Case:
         return sum(i.amps for i in self.injections if i.amps > 0)
 
 
-@dataclass
-class Context:
-    project: object
-    board: object
-    facts: dict
-    netlist: object
-    inferred: object
-    declared: object
-    merged: dict
-    progress_cb: Callable = None
-    cancel: threading.Event = field(default_factory=threading.Event)
-    cache: Dict = field(default_factory=dict)
+class _Noted:
+    """Reads `obj` through, telling `note` which input each attribute belongs to."""
 
-    def __post_init__(self):
+    def __init__(self, obj, names, note):
+        self._obj, self._names, self._note = obj, names, note
+
+    def __getattr__(self, name):
+        if name in self._names:
+            self._note(self._names[name])
+        return getattr(self._obj, name)
+
+
+class _NotedDict(dict):
+    def __init__(self, values, names, note):
+        super().__init__(values)
+        self._names, self._note = names, note
+
+    def __getitem__(self, key):
+        if key in self._names:
+            self._note(self._names[key])
+        return super().__getitem__(key)
+
+
+class Context:
+    """`raw` holds the inputs as they are; the properties of the same name note what is read in `reads`."""
+
+    def __init__(self, project, board, facts, netlist, inferred, declared, merged, progress_cb: Callable = None, cancel=None, store=None):
+        self.raw = SimpleNamespace(project=project, board=board, facts=facts, netlist=netlist, inferred=inferred, declared=declared, merged=merged)
+        self.progress_cb = progress_cb
+        self.cancel = cancel or threading.Event()
+        self.store = store or Store()
+        self.cache = {}             # of this run: geometry, graphs, artifacts already read
+        self.reads = set()
+        self._keys = {}
+        self._declared = _Noted(declared, registry.DECLARED, self.note)
+        self._merged = _NotedDict(merged, registry.MERGED, self.note)
         self._pads = {}
-        for p in self.board.pads():
+        for p in board.pads():
             self._pads.setdefault(p.id, []).append(p)
-        self._nets = {n["name"]: n for n in self.merged["nets"]}
+        self._nets = {n["name"]: n for n in merged["nets"]}
         self.skipped = []          # [(case name, reason)] of cases that cannot be solved
+
+    # ---- inputs ----
+    def note(self, *names):
+        self.reads.update(names)
+
+    @contextlib.contextmanager
+    def unnoted(self):
+        before = set(self.reads)
+        try:
+            yield
+        finally:
+            self.reads = before
+
+    def _read(name, *inputs):           # noqa: N805 (makes the properties below)
+        def get(self):
+            self.note(*inputs)
+            return getattr(self.raw, name)
+        return property(get)
+
+    project = _read("project", "project.files")
+    board = _read("board", "board")
+    facts = _read("facts", "board")
+    netlist = _read("netlist", "netlist")
+    inferred = _read("inferred", "inferred")
+    del _read
+
+    @property
+    def declared(self):
+        return self._declared
+
+    @property
+    def merged(self):
+        return self._merged
+
+    def input_key(self, name):
+        """What identifies the content of an input, or of every artifact of that name."""
+        if name not in self._keys:
+            with self.unnoted():
+                found = registry.ARTIFACTS.get(name)
+                self._keys[name] = registry.INPUTS[name](self) if found is None else \
+                    keys.fingerprint(*(self.artifact_key(name, arg) for arg in found.args(self)))
+        return self._keys[name]
+
+    def artifact_key(self, name, arg):
+        if (name, arg) not in self._keys:
+            with self.unnoted():
+                self._keys[name, arg] = keys.fingerprint(name, keys.code_version(), registry.ARTIFACTS[name].key(self, arg))
+        return self._keys[name, arg]
+
+    def artifact(self, name, arg=None):
+        """A shared result: the one of this run, else the one kept, else worked out now. Raises what working it out raised."""
+        self.note(name)
+        if (name, arg) not in self.cache:
+            with self.unnoted():
+                key = self.artifact_key(name, arg)
+                value = self.store.get(key)
+                if value is MISS:
+                    try:
+                        value = registry.ARTIFACTS[name].make(self, arg)
+                        self.store.put(key, value)
+                    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as e:
+                        value = e
+                self.cache[name, arg] = value
+        if isinstance(self.cache[name, arg], Exception):
+            raise self.cache[name, arg]
+        return self.cache[name, arg]
 
     # ---- run control ----
     def stop(self):
@@ -131,7 +224,8 @@ class Context:
 
     # ---- data availability ----
     def has(self, need):
-        return has_need(need, self.project, self.declared, self.merged["nets"], self.netlist)
+        r = self.raw
+        return has_need(need, r.project, r.declared, r.merged["nets"], r.netlist)
 
     def missing(self, needs):
         return [n for n in needs if not self.has(n)]
@@ -155,23 +249,24 @@ class Context:
         return self.prov(f"copper {layer} {e['value']:g} um", e["source"])
 
     def net(self, name):
+        self.note("settings.nets")
         return self._nets.get(name)
 
     def kind(self, name):
-        n = self._nets.get(name)
+        n = self.net(name)
         return n["kind"]["value"] if n else None
 
     def v_max(self, name):
-        n = self._nets.get(name)
+        n = self.net(name)
         return n["v_max"]["value"] if n else None
 
     def v_min(self, name):
-        n = self._nets.get(name)
+        n = self.net(name)
         return n["v_min"]["value"] if n else None
 
     def v_low(self, name):
         """{value, why} when the circuit can put more on the net than its declared v_max, else None."""
-        n = self._nets.get(name)
+        n = self.net(name)
         return n.get("v_low") if n else None
 
     def accepted(self, rule, refs=(), nets=()):
@@ -185,6 +280,8 @@ class Context:
 
     def moves_with(self, a, b):
         """Do two nets rise and fall together (declared on either one, directly or through others)?"""
+        self.note("settings.nets")
+
         def root(n):
             seen = set()
             while n not in seen and self._nets.get(n, {}).get("moves_with"):
@@ -194,12 +291,13 @@ class Context:
         return root(a) == root(b)
 
     def v_prov(self, name):
-        n = self._nets.get(name)
+        n = self.net(name)
         return self.prov(f"v_max of {name}", n["v_max"]["source"] if n else "missing")
 
     # ---- board ----
     @property
     def stack(self):
+        self.note("board", "settings.stackup")
         if "stack" not in self.cache:
             cu = {s["layer"]: s["copper_um"]["value"] for s in self.merged["stackup"]}
             self.cache["stack"] = dc.Stack.from_board(self.board, cu, self.facts["stackup"])
@@ -220,12 +318,15 @@ class Context:
         return best["id"] if best else None
 
     def pads(self, pad_id):
+        self.note("board")
         return self._pads.get(pad_id, [])
 
     # ---- cases and solver ----
     def cases(self) -> List[Case]:
+        self.note("settings.currents")          # the pads are found by name: where they are only matters to the solver
         if "cases" not in self.cache:
             out = []
+            self.skipped = []
             fault_of = {c["name"]: c["fault_amps"] for c in self.merged["currents"]}
             for i, c in enumerate(self.declared.currents):
                 problem = case_problem(c)
@@ -235,7 +336,7 @@ class Context:
                 inj = []
                 for it in c.injections:
                     if "pad" in it:
-                        inj.append(dc.Injection(it["pad"], it["amps"], self.pads(it["pad"])))
+                        inj.append(dc.Injection(it["pad"], it["amps"], self._pads.get(it["pad"], [])))
                     else:
                         inj.append(dc.Injection(f"({it['x']:g}; {it['y']:g}) {it['layer']}", it["amps"],
                                                 point=(it["x"], it["y"], it["layer"])))
@@ -243,6 +344,9 @@ class Context:
                                 bool(c.fault_amps), c.scenario))
             self.cache["cases"] = out
         return self.cache["cases"]
+
+    def case(self, index):
+        return next(c for c in self.cases() if c.index == index)
 
     def scenarios(self):
         """{scenario name: [Case]} in declaration order; a single empty 'main' when no case can be solved."""
@@ -261,18 +365,29 @@ class Context:
         if temperature is not None:
             return dc.solve(self.board, case.net, case.injections, self.stack, temperature=temperature, progress=self.progress,
                             stop=self.stop)
-        key = ("dc", case.index)
-        if key not in self.cache:
-            self.progress(f"Solving '{case.name}' ({case.net})")
-            try:
-                self.cache[key] = dc.solve(self.board, case.net, case.injections, self.stack, progress=self.progress, stop=self.stop)
-            except ValueError as e:
-                self.cache[key] = e
-        if isinstance(self.cache[key], Exception):
-            raise self.cache[key]
-        return self.cache[key]
+        return self.artifact("dc", case.index)
 
     def case_prov(self, case, layer=None):
         out = [self.prov(f"currents of case '{case.name}'", "declared")]
         out += [self.copper_prov(n) for n in ([layer] if layer else self.stack.names)]
         return out
+
+
+# ---- the DC solution of each case ----
+def _dc_key(ctx, index):
+    """Only the copper of its own net counts: changing another one leaves the solution as it was."""
+    case = ctx.case(index)
+    return [ctx.raw.board.net_hash(case.net), case.net, ctx.stack, [[i.label, i.amps, i.point, [p.shapes for p in i.pads]] for i in case.injections]]
+
+
+def _dc_solve(ctx, index):
+    case = ctx.case(index)
+    ctx.progress(f"Solving '{case.name}' ({case.net})")
+    return dc.solve(ctx.board, case.net, case.injections, ctx.stack, progress=ctx.progress, stop=ctx.stop)
+
+
+def case_indices(ctx):
+    return [c.index for c in ctx.cases()]
+
+
+register_artifact(Artifact("dc", case_indices, _dc_key, _dc_solve))

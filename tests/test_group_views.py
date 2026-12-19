@@ -1,4 +1,5 @@
 """#10: one view per group of checks in the Run tab and its summary in the report, driven with real clicks (headless browser)."""
+import shutil
 import json
 import threading
 
@@ -293,6 +294,7 @@ def test_nothing_overflows_the_panel(page, app):
 def test_run_from_a_group_view(page, app):
     run_tab(page, app[0])
     nav(page, "Thermal")
+    shutil.rmtree(app[1] / "cuprum-results" / ".cache")                                # a run with something to do
     page.click("#run-btn")
     page.wait_for_selector("#check-rows .spin", timeout=20000)
     assert pressed(page) == ["overview"] and maps(page) == (0, 0) and page.locator("#run-btn").is_disabled()

@@ -29,8 +29,8 @@ def finding_key(check_id, f):
 
 @functools.lru_cache(maxsize=2048)
 def _ran_in(path, mtime_ns):
-    """{check id: elapsed_s} of the checks that ran in one result file (cached: the files hold the maps and are big)."""
-    return {r["id"]: r.get("elapsed_s") for r in json.loads(Path(path).read_text())["checks"] if r["status"] != "notrun"}
+    """{check id: seconds it took when it was last worked out} of the checks that ran in one result file (cached: the files hold the maps and are big)."""
+    return {r["id"]: r.get("took_s", r.get("elapsed_s")) for r in json.loads(Path(path).read_text())["checks"] if r["status"] != "notrun"}
 
 
 def last_ran(project, ids, before=None):

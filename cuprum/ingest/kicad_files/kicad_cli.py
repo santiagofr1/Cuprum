@@ -37,11 +37,16 @@ def _quiet_project(path):
         return text                     # KiCad decides what to do with it
 
 
+def sources(path):
+    """The files that decide what is read: the board, and the project and the rules, which shape its zones."""
+    return path, path.with_suffix(".kicad_pro"), path.with_suffix(".kicad_dru")
+
+
 def with_zones_filled(path):
     """Text of the board with its zones filled, kept for the next time the same files are read. Raises RuntimeError when KiCad
     cannot read the board. A KiCad 10 board without zones does not need KiCad."""
     digest = hashlib.sha256()
-    for part in (path, path.with_suffix(".kicad_pro"), path.with_suffix(".kicad_dru")):
+    for part in sources(path):
         data = part.read_bytes() if part == path or part.is_file() else b""
         digest.update(len(data).to_bytes(8, "big") + data)
         if part == path and b"(zone" not in data and CURRENT.search(data[:400].decode("utf-8", "replace")):

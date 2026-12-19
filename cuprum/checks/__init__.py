@@ -3,9 +3,12 @@
 A check is `Check(id, group, title, needs, run, run_without=None)`; `run(ctx) -> Result`. `needs` lists data keys
 (`currents`, `v_max`, `heat`, `schematic`, `kicad_files`, `kicad_cli`). When one is missing the runner calls `run_without` if the check
 has one, otherwise the check is skipped with an English reason.
+
+`inputs` names everything the result depends on (engine/registry.py): the result is kept and used again while they stay the same. None:
+it depends on things Cuprum cannot follow, so it always runs. `data["try_again"]` in a result says it must not be kept (a timeout). `cost` is "fast" or "slow"; the quick mode leaves the slow ones out.
 """
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from ..values import fmt as _fmt
 
@@ -40,6 +43,8 @@ class Check:
     needs: List[str]
     run: Callable
     run_without: Optional[Callable] = None
+    inputs: Optional[Tuple[str, ...]] = None
+    cost: str = "fast"
 
     @property
     def selectable(self):

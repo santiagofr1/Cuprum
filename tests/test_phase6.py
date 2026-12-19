@@ -219,7 +219,7 @@ def test_history_new_and_fixed_and_report(tmp_path, subset):
     assert blocks["meta"]["static"]["hotloop:U16"].startswith("data:image/png;base64,")
     assert re.fullmatch(r"[0-9a-f]{7,}|unknown", blocks["meta"]["commit"])
     ls = sorted(p.name for p in (project.dir / "cuprum-results").iterdir())
-    assert ls == sorted([f"{first['id']}.json", f"{second['id']}.json", "latest.json", "report.html"])
+    assert ls == sorted([f"{first['id']}.json", f"{second['id']}.json", ".cache", "latest.json", "report.html"])
 
 
 def test_api_report(tmp_path, subset):

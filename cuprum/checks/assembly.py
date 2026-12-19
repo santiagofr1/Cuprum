@@ -116,8 +116,8 @@ def _make(title_fn):
 
 
 register(
-    Check("assembly.fiducials", "Assembly", "Fiducials", [], _make(_fiducials)),
-    Check("assembly.testpoints", "Assembly", "Test points", [], _make(_test_points)),
-    Check("assembly.courtyards", "Assembly", "Courtyard overlap", [], _make(_courtyards)),
-    Check("assembly.polarity", "Assembly", "Polarity marks", ["schematic"], _make(_polarity)),
+    Check("assembly.fiducials", "Assembly", "Fiducials", [], _make(_fiducials), inputs=("board",)),
+    Check("assembly.testpoints", "Assembly", "Test points", [], _make(_test_points), inputs=("board", "settings.nets")),
+    Check("assembly.courtyards", "Assembly", "Courtyard overlap", [], _make(_courtyards), inputs=("board", "drc")),
+    Check("assembly.polarity", "Assembly", "Polarity marks", ["schematic"], _make(_polarity), inputs=("board", "inferred")),
 )

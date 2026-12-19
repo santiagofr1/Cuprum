@@ -40,7 +40,7 @@ requirements.txt          numpy scipy shapely pillow
 Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
   __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
-                          --no-browser, --run (needs a project) with --only / --skip
+                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
   store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
                           netlist, inferred, cached board JSON, last results) replaced as a whole when a
@@ -64,7 +64,9 @@ cuprum/
   config.py               cuprum.toml load/save (hand-written serializer), dataclasses, merged();
                           config_validate.py: validation of declared values before saving
   server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
-  runner.py               runs the checks in a worker thread, emits progress events
+  runner.py               one run: plan, engine, results; RunState runs it in a thread for the server
+  engine/                 what is kept between runs and how the rest is worked out (see "Engine"): registry.py (inputs, artifacts),
+                          keys.py, codec.py, store.py, graph.py (plan), executor.py, pool.py (worker processes), limits.py
   fab_rules.py            fab limits by via / PTH pad and by the copper weight of each layer, as .kicad_dru rules
   checks/                 one module per check group, registered in checks/__init__.py; thermal.py (3 checks) with
                           thermal_data.py (part powers, the cached per-scenario solve, heatsink temperatures), parts.py (resistors,
@@ -130,16 +132,16 @@ Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:
 `http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
 `Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
 
-Forms during a run: `GET /api/config`, `GET /api/infer`, `GET /api/report` and `PUT /api/config` never take the board lock a run holds. They
-use the cached state (board model and facts, inference, results JSON) and the toml lock.
+A run works on the `State` and the declared values it started with and holds no lock, so the forms read and save meanwhile. What is saved during a
+run counts for the next one.
 
 Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
 process, skipping a name whose file exists). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
 and the SSE events. Older names without milliseconds still sort before newer ones and show the same date in History.
 
-Cancelling: `Context.run_process` replaces `subprocess.run` in the checks (own session, polled every 0.1 s, the process group is killed on
-cancel or timeout); `Context.progress`/`stop` raise `Cancelled`, and the conjugate gradient and thermal loops call `stop` too, so a run
-ends within about a second.
+Cancelling: the worker processes are terminated (and killed if they are still there after 0.7 s), which takes under a second wherever they are.
+What runs in the main process checks `Context.stop` (from `progress`, the solver loops and `Context.run_process`, which starts every program in
+its own session, polls it every 0.1 s and kills its process group on cancel or timeout).
 
 Every file Cuprum writes (`cuprum.toml`, `latest.json` and `<id>.json`, `report.html`, `recent.json`) goes through `files.write_atomic`: the
 data is written to a temp file in the same folder, fsynced and renamed over the old one, so a crash leaves either the old or the new file.
@@ -159,10 +161,10 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}`. Optional `base_revision` (the `toml_revision` the form was read at): if the file differs when saving, 409 `{error, conflict: true}` and the file is untouched; the form shows the message with a Reload button and keeps its draft until pressed |
 | GET | `/api/infer` | inference results only |
-| PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active; never waits for the board lock |
-| POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; 400 when nothing is selected; 409 while one is active |
+| PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active |
+| POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; body `{mode: "quick"}` (optional) leaves out the slow checks; 400 when nothing is selected; 409 while one is active |
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
-| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`); the run holds the board lock |
+| GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
 | GET | `/api/results/latest` | last results JSON |
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`cuprum-results/report.html`, built when missing or older than `latest.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
@@ -171,6 +173,36 @@ Bind to 127.0.0.1 only. Boards are loaded in the loader/runner thread, never in
 request handlers directly (handlers read cached data). Without a loaded project every project
 endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
 (`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
+
+## Engine
+
+A check declares `inputs`, the names of everything its result depends on (`engine/registry.py`: `board`, `netlist`, `inferred`, `settings.*`,
+`project.files`, `tool.*` and the artifacts below), and `cost` (`fast` or `slow`). `Context` notes what a check really reads:
+`tests/test_engine.py` runs every check alone and fails when it reads something it did not declare, and a result made that way is never kept.
+`inputs=None` is a check that always runs (the user's simulations, which may read anything, and History).
+
+**Artifacts** are results several checks share: `dc` (one per current case), `sections` (cross sections of a case), `thermal` (one per scenario)
+and `drc`. Each has a producer, a key and the artifacts it needs. The key of a `dc` takes only the copper of its own net, so a change in another
+net does not solve it again.
+
+**Keys.** The key of a result is a hash of its inputs and of the code of Cuprum, numpy, scipy and shapely: any update starts afresh.
+`project.files` hashes the KiCad files of the project, and the libraries and sheets they name outside its folder; programs count by path, size
+and date.
+
+**Store.** `cuprum-results/.cache/`, one file per key, 500 MB at most (the least used go first). It also keeps the board with its zones filled, the
+netlist and the print pictures of the report. It can be deleted at any time. The format is JSON plus compressed arrays and builds only Cuprum's
+own classes: not pickle, since projects are shared and reading a pickle runs code. Opening a project does not create the folder.
+
+**Run.** `graph.plan` takes the checks whose result is not kept and the artifacts they wait for. `executor.execute` does the slow tasks in worker
+processes and the fast ones in the main process, each as soon as what it waits for is done; History goes last. With one job, or a single slow task,
+everything runs in order in the main process. A worker reads the board from the store; results go through the pipe. The number of workers is the
+least of 8, the cores, and 60 % of the free memory divided by what a worker may take (1.6 GB, which is kicad-cli, or the solve of a large net);
+`[run] jobs` and `memory_gb` in the toml, `CUPRUM_JOBS` and `--jobs` change it. A row of the results says `kept: true` when it comes from an
+earlier run; its `elapsed_s` is then 0 and `took_s` the time it took then. The time of a check includes the artifacts it was the first to need.
+
+**Quick mode** (`--quick`, `mode: "quick"`): only the checks that are fast and need no artifact.
+
+`Load` with four current cases, 12 threads: 18.9 s in one process, 13.7 s with four workers, 0.5 s when nothing changed.
 
 ## Docker
 

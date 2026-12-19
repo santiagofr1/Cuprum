@@ -157,6 +157,6 @@ def _decoupling(ctx):
 
 
 register(
-    Check("emc.returnpath", "EMC", "Return path", [], _return_path),
-    Check("emc.decoupling", "EMC", "Decoupling distance", ["schematic"], _decoupling),
+    Check("emc.returnpath", "EMC", "Return path", [], _return_path, inputs=("board", "netlist", "inferred", "settings.nets", "settings.stackup")),
+    Check("emc.decoupling", "EMC", "Decoupling distance", ["schematic"], _decoupling, inputs=("board", "netlist", "inferred", "settings.nets", "settings.stackup")),
 )

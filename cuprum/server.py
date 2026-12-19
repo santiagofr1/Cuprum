@@ -275,7 +275,10 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, {"id": run_id, "cancelling": True})
             elif path == "/api/run":
                 try:
-                    run = self.store.start_run()
+                    mode = json.loads(body or b"{}").get("mode", "full")
+                    if mode not in ("full", "quick"):
+                        return self._error(400, "mode must be full or quick")
+                    run = self.store.start_run(mode)
                 except ValueError as e:
                     return self._error(400, str(e))
                 if run is None:

@@ -1,6 +1,7 @@
 """Choosing which checks run: toml, server, runner, check dependencies, history, command line and the Run tab (issue #12)."""
 import json
 import re
+import shutil
 import threading
 import time
 import tomllib
@@ -155,7 +156,7 @@ def test_notrun_rows_and_plan(fake):
     y = rows["assembly.y"]
     assert (y["status"], y["summary"], y["findings"], y["overlays"], y["elapsed_s"]) == ("notrun", "Not selected", [], [], 0.0)
     assert res["counts"]["notrun"] == 1 and format_line(y).startswith("[NRUN] ")
-    assert [d["id"] for k, d in events if k == "check"] == ["assembly.x", "assembly.y", HISTORY]
+    assert [d["id"] for k, d in events if k == "check"] == ["assembly.y", "assembly.x", HISTORY]
     assert "assembly.y" not in [d.get("check") for k, d in events if d.get("state") == "running"]
     assert "1 check not run" in rows[HISTORY]["summary"]
     plan = fake.plan()
@@ -248,12 +249,14 @@ def test_cli_exit_code_only_counts_checks_that_ran(tmp_path, capsys, monkeypatch
 def comparable(row):
     def strip(o):
         if isinstance(o, dict):
-            return {k: strip(v) for k, v in o.items() if k not in ("elapsed_s", "seconds", "new")}
+            return {k: strip(v) for k, v in o.items() if k not in ("elapsed_s", "seconds", "new", "kept", "took_s")}
         return [strip(v) for v in o] if isinstance(o, list) else o
     return strip(row)
 
 
 def rows_of(project, inp, *selected):
+    """Rows of a run that finds nothing kept from the one before."""
+    shutil.rmtree(project.dir / "cuprum-results" / ".cache", ignore_errors=True)
     from cuprum.runner import _default
     res = json.loads(json.dumps(run_all(project, inp, selected=list(selected)), default=_default))
     return {r["id"]: r for r in res["checks"]}

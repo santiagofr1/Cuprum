@@ -21,6 +21,8 @@ F3 can run in parallel with F2. Checks of F6 can be pulled earlier when urgent, 
 
 ## F0 · Stabilize
 
+Closed on 2026-12-19 with version 0.1.0.
+
 Fix what the review found and give the suite its own boards, so the restructuring has a safety net.
 
 | Order | Issue | Depends on |

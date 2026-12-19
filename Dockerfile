@@ -12,7 +12,15 @@ COPY cuprum /opt/cuprum/cuprum
 RUN mkdir -p /home/cuprum && chmod 1777 /home/cuprum
 ARG CUPRUM_COMMIT=unknown
 ARG CUPRUM_VERSION=unknown
+# the KiCad image has its own values for these; ghcr.io refuses an image whose source is another repository
 LABEL cuprum.commit=$CUPRUM_COMMIT \
+      org.opencontainers.image.title=Cuprum \
+      org.opencontainers.image.description="Checks of KiCad 10 boards, in a local web page" \
+      org.opencontainers.image.source=https://github.com/santiagofr1/Cuprum \
+      org.opencontainers.image.url=https://github.com/santiagofr1/Cuprum \
+      org.opencontainers.image.documentation=https://github.com/santiagofr1/Cuprum \
+      org.opencontainers.image.authors=santiagofr1 \
+      org.opencontainers.image.vendor=santiagofr1 \
       org.opencontainers.image.version=$CUPRUM_VERSION
 ENV HOME=/home/cuprum \
     CUPRUM_BIND=0.0.0.0 \

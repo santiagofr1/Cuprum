@@ -145,11 +145,10 @@ tree cannot express (a wire soldered to a plane, a fault).
 A check is declared, not just called:
 
 ```python
-CheckSpec(
+Check(                                     # cuprum/checks/__init__.py
     id="current.density", group="Current", title="Current density",
     needs=["currents"],                    # data the person must provide (shown in the Run tab)
-    inputs=["board", "settings.env", "dc[*]"],
-    outputs=[],                            # artifacts it produces for others, if any
+    inputs=("board", "settings.environment", "dc"),    # engine/registry.py; a name of an artifact means all of them
     cost="slow",                           # fast | slow
     run=run_density, run_without=capacity_without_data,
 )
@@ -163,7 +162,7 @@ checks, keeps only what they need and orders it.
 
 Each artifact and check result is stored under a key: the hash of its inputs (board hash, the part of
 the settings it reads, the corner) plus the version of the code that produces it. Memory first, then
-`cuprum-results/cache/`. Running again without changes recomputes nothing; changing one net
+`cuprum-results/.cache/`. Running again without changes recomputes nothing; changing one net
 recomputes only what depends on it. This is what makes "run on save" (watch mode) cheap.
 
 ### Execution
@@ -199,7 +198,7 @@ cuprum-results/
     findings.json        # every finding with its stable id, location, refs, nets, provenance
     maps/<map id>.npz    # arrays; PNG rendered on demand
     report.html
-  cache/                 # engine artifacts
+  .cache/                # engine artifacts
 ```
 
 - Written atomically (temporary file, then rename).

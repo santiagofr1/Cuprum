@@ -4,10 +4,14 @@
 
 ### Added
 
+- A run only works out what changed since an earlier one: without changes it takes under a second.
+- The slow checks run at the same time in several processes, within the cores and the free memory (`[run] jobs`, `memory_gb`, `--jobs`).
+- `--quick` runs only the checks that take no time.
 - A project can be saved as one `.cuprum` file (`--snapshot`) that opens and runs without KiCad, to share a board or a problem.
 
 ### Changed
 
+- Cancelling a run takes under a second, also in the middle of a solve, and the forms can be saved while it runs.
 - Cuprum reads the board files itself: it no longer needs the Python library of KiCad, which KiCad 11 removes, only `kicad-cli`. Opening a
   board with zones takes about one second more.
 - Needs Python 3.11 or newer. The first start after updating makes the `.venv` again.

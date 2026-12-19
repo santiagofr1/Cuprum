@@ -9,8 +9,11 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(name, str(max(1, (os.cpu_count() or 1) // workers)))
 
+# Runs stay in the process of the test, which may have replaced a check; test_engine.py asks for workers where it wants them.
+os.environ["CUPRUM_JOBS"] = "1"
+
 # Whole runs on Load, browsers and the reference tools: `pytest -m "not slow"` leaves them out.
-SLOW = {"test_erc", "test_group_views", "test_heatsinks", "test_interface", "test_phase3", "test_phase5", "test_phase5_ui", "test_phase6",
+SLOW = {"test_engine_runs", "test_erc", "test_group_views", "test_heatsinks", "test_interface", "test_phase3", "test_phase5", "test_phase5_ui", "test_phase6",
         "test_phase6_ui", "test_report_ui", "test_run_selection", "test_ui", "test_validation"}
 
 

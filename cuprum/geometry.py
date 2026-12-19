@@ -13,6 +13,7 @@ class Grid:
     """Raster grid over `bbox` = (x0, y0, x1, y1) in mm; `step` in mm.
 
     Cell (i, j) is centred at (x0 + j*step, y0 + i*step)."""
+    STORED = ("step", "bbox")       # what the engine keeps of it: the arguments of __init__
 
     def __init__(self, step, bbox):
         self.bbox = tuple(bbox)

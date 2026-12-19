@@ -164,6 +164,20 @@ class BoardModel:
             digest.update(part)
         return digest.hexdigest()
 
+    def net_hash(self, net):
+        """Identifies the copper of one net: its shapes on every layer and the holes that join them."""
+        digest = hashlib.sha256()
+        for (name, layer), kinds in self._parts().items():
+            if name == net:
+                for kind, shapes in kinds.items():
+                    digest.update(f"{layer} {kind} {len(shapes)} ".encode())
+                    for s in shapes:
+                        digest.update(s.wkb)
+        holes = [(v.x, v.y, v.drill, v.layers) for v in self.vias if v.net == net]
+        holes += [(p.id, p.x, p.y, p.drill, p.layers) for p in self.pads() if p.net == net and p.plated_hole]
+        digest.update(repr((self.layer_names, holes)).encode())
+        return digest.hexdigest()
+
     # ---- lookups ----
     @property
     def layer_names(self):

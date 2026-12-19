@@ -322,8 +322,9 @@ def _vias(ctx):
     return Result(status, f"{len(rows)} parts with an exposed pad above {VIA_MIN_W} W", findings, [], {"rows": rows})
 
 
+SOLVED = ("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "settings.stackup", "thermal")
 register(
-    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without),
-    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without),
-    Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias),
+    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED, "slow"),
+    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED),
+    Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED),
 )

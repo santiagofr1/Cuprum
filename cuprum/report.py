@@ -6,6 +6,8 @@ from pathlib import Path
 
 from . import __version__
 from .config import results_dir
+from .engine import keys
+from .engine.store import MISS
 from .files import write_atomic
 from .report_static import static_maps
 from .version import git_commit
@@ -39,10 +41,22 @@ def stale(path, results_path):
     return path.stat().st_mtime < max(p.stat().st_mtime for p in [results_path, *SOURCES])
 
 
-def build(project_name, results, board, config, commit=None):
+def _static(board, results, store):
+    """static_maps, kept while the board and the maps stay the same."""
+    if store is None:
+        return static_maps(board, results)
+    key = keys.fingerprint("static maps", keys.code_version(), board, [r["overlays"] for r in results["checks"]])
+    found = store.get(key)
+    if found is MISS:
+        found = static_maps(board, results)
+        store.put(key, found)
+    return found
+
+
+def build(project_name, results, board, config, commit=None, store=None):
     """The report as one HTML string. `board` is the board JSON dict, `results` the results dict, `config` the merged config."""
     meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(), "version": __version__,
-            "static": static_maps(board, results)}
+            "static": _static(board, results, store)}
     css = (WEB / "app.css").read_text() + "\n" + (WEB / "report.css").read_text()
     data = "".join(f'<script type="application/json" id="{i}-data">{_json(o)}</script>\n'
                    for i, o in (("board", board), ("results", results), ("config", config), ("meta", meta)))
@@ -53,10 +67,10 @@ def build(project_name, results, board, config, commit=None):
             f"<script>\n{viewer_script()}\n{(WEB / 'report.js').read_text()}\n</script></body></html>\n")
 
 
-def write(project, results, board, config):
+def write(project, results, board, config, store=None):
     """Write report.html in the results folder and return its path."""
     path = results_dir(project) / REPORT_NAME
-    text = build(project.name, results, board, config)
+    text = build(project.name, results, board, config, store=store)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(path, text)
     return path

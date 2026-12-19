@@ -6,7 +6,7 @@ injection is the 0 V reference. Only the copper connected to the reference is so
 """
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import ClassVar, Dict, List, Optional
 
 import numpy as np
 import scipy.sparse as sp
@@ -61,24 +61,47 @@ class Injection:
 
 @dataclass
 class DCResult:
+    """`mask`, `V`, `gs` and the numbers hold the solution; the fields of DERIVED follow from them (`derive`)."""
+    DERIVED: ClassVar = ("live", "Js", "loss_cell", "Jx", "Jy")
     net: str
     grid: Grid
     stack: Stack
     step: float
     step_requested: float
     mask: Dict[str, np.ndarray]        # copper of the net
-    live: Dict[str, np.ndarray]        # copper connected to the reference
     V: Dict[str, np.ndarray]           # volts, NaN outside live copper
-    Js: Dict[str, np.ndarray]          # A/mm (current per unit width)
-    loss_cell: Dict[str, np.ndarray]   # W per cell (lateral copper loss)
     gs: Dict[str, object]              # sheet conductance (S) per layer, scalar or array
     vias: List[dict] = field(default_factory=list)
     drops: List[dict] = field(default_factory=list)
     loss_w: float = 0.0
     via_loss_w: float = 0.0
     errors: List[str] = field(default_factory=list)
+    live: Dict[str, np.ndarray] = field(default_factory=dict)  # copper connected to the reference
+    Js: Dict[str, np.ndarray] = field(default_factory=dict)    # A/mm (current per unit width)
+    loss_cell: Dict[str, np.ndarray] = field(default_factory=dict)   # W per cell (lateral copper loss)
     Jx: Dict[str, np.ndarray] = field(default_factory=dict)   # A/mm towards +x (columns)
     Jy: Dict[str, np.ndarray] = field(default_factory=dict)   # A/mm towards +y (rows)
+
+    def derive(self):
+        """Fill the fields of DERIVED from the potential. Returns the lateral copper loss (W)."""
+        total = 0.0
+        for name, V in self.V.items():
+            gs = self.gs[name]
+            self.live[name] = np.isfinite(V)
+            self.Jx[name], self.Jy[name] = current_density(V, gs, self.step)
+            self.Js[name] = np.hypot(self.Jx[name], self.Jy[name])
+            lc = np.zeros(V.shape)
+            for axis in (0, 1):
+                a, c = (V[:-1, :], V[1:, :]) if axis == 0 else (V[:, :-1], V[:, 1:])
+                ok = np.isfinite(a) & np.isfinite(c)
+                half = 0.5 * np.where(ok, _edge_g(gs, V.shape, axis) * np.nan_to_num(a - c) ** 2, 0.0)
+                if axis == 0:
+                    lc[:-1, :] += half; lc[1:, :] += half
+                else:
+                    lc[:, :-1] += half; lc[:, 1:] += half
+            self.loss_cell[name] = lc
+            total += float(lc.sum())
+        return total
 
     def cell_xy(self, i, j):
         return self.grid.x0 + j * self.step, self.grid.y0 + i * self.step
@@ -286,26 +309,8 @@ def solve(board, net, injections, stack, step=0.2, max_cells=3_000_000, temperat
         v[unk] = solve_spd(Lr, rhs, CG_THRESHOLD, rtol=1e-9, stop=stop)
 
     V = {name: np.where(idx[name] >= 0, v[np.maximum(idx[name], 0)], np.nan) for name in stack.names}
-    live = {name: np.isfinite(V[name]) for name in stack.names}
-    res = DCResult(net, grid, stack, used, step, mask, live, V, {}, {}, gs, errors=errors)
-    loss_total = 0.0
-    for name in stack.names:
-        Vn = V[name]
-        res.Jx[name], res.Jy[name] = current_density(Vn, gs[name], used)
-        res.Js[name] = np.hypot(res.Jx[name], res.Jy[name])
-        lc = np.zeros((ny, nx))
-        for axis in (0, 1):
-            a, c = (Vn[:-1, :], Vn[1:, :]) if axis == 0 else (Vn[:, :-1], Vn[:, 1:])
-            ok = np.isfinite(a) & np.isfinite(c)
-            g = _edge_g(gs[name], Vn.shape, axis)
-            p = np.where(ok, g * np.nan_to_num(a - c) ** 2, 0.0)
-            half = 0.5 * p
-            if axis == 0:
-                lc[:-1, :] += half; lc[1:, :] += half
-            else:
-                lc[:, :-1] += half; lc[:, 1:] += half
-        res.loss_cell[name] = lc
-        loss_total += float(lc.sum())
+    res = DCResult(net, grid, stack, used, step, mask, V, gs, errors=errors)
+    loss_total = res.derive()
     # via / hole barrels
     per = {}
     via_loss = 0.0

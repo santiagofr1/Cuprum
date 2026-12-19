@@ -23,6 +23,9 @@ ENV_ALL = ENV_FIELDS + ["copper_um"]  # copper_um: {layer name: thickness in um}
 PART_FIELDS = ["power_w", "heatsink", "theta_jb", "theta_jc", "theta_cs", "sink", "t_max_c", "sense_ref"]
 
 
+RUN_FIELDS = {"jobs": 1, "memory_gb": 0.5}                       # [run] -> its least value
+
+
 @dataclass
 class Environment:
     ambient_c: Optional[float] = None
@@ -80,6 +83,7 @@ class Declared:
     checks: Optional[List[str]] = None   # [run] checks: ids of the checks to run (None = all); not part of the form
     heatsinks: Dict[str, HeatsinkSettings] = field(default_factory=dict)
     accepted: List[dict] = field(default_factory=list)   # [[accept]]: {rule, ref?, net?, reason}; not part of the form
+    run: dict = field(default_factory=dict)     # the rest of [run], numbers of RUN_FIELDS; not part of the form
 
     def to_dict(self):
         def clean(o):
@@ -134,6 +138,12 @@ def toml_revision(project):
         return ""
 
 
+def _run_numbers(run):
+    """The numbers of [run]; one that makes no sense is as if it was not there."""
+    return {k: run[k] for k, least in RUN_FIELDS.items() if type(run.get(k)) in (int, float) and run[k] >= least
+            and (k == "memory_gb" or type(run[k]) is int)}
+
+
 def declared_from_dict(d: dict) -> Declared:
     """Build Declared from already validated JSON/TOML structure."""
     env = Environment(**{k: v for k, v in d.get("environment", {}).items() if k in ENV_ALL})
@@ -146,7 +156,8 @@ def declared_from_dict(d: dict) -> Declared:
     checks = run.get("checks") if isinstance(run, dict) else None
     sinks = {n: HeatsinkSettings(s.get("theta_sa")) for n, s in d.get("heatsinks", {}).items()}
     accepted = [dict(a) for a in d.get("accept", []) if isinstance(a, dict)]
-    return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None, sinks, accepted)
+    return Declared(env, nets, cur, parts, [str(i) for i in checks] if isinstance(checks, list) else None, sinks, accepted,
+                    _run_numbers(run) if isinstance(run, dict) else {})
 
 
 def load_toml(path) -> Declared:
@@ -211,8 +222,9 @@ def toml_text(declared: Declared, project_name="") -> str:
         out += [f"[heatsinks.{_key(name)}]", f"theta_sa = {_v(d['heatsinks'][name]['theta_sa'])}", ""]
     for a in declared.accepted:
         out += ["[[accept]]"] + [f"{_key(k)} = {_v(v)}" for k, v in a.items()] + [""]
-    if declared.checks is not None:
-        out += ["[run]", f"checks = {_v(declared.checks)}", ""]
+    run = ({"checks": declared.checks} if declared.checks is not None else {}) | declared.run
+    if run:
+        out += ["[run]"] + [f"{k} = {_v(v)}" for k, v in run.items()] + [""]
     return "\n".join(out).rstrip("\n") + "\n"
 
 

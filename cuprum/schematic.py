@@ -1,4 +1,5 @@
 """Schematic netlist through kicad-cli (kicadxml) and parsing of component values."""
+import dataclasses
 import re
 import subprocess
 import tempfile
@@ -6,6 +7,9 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+from .engine import keys
+from .engine.store import MISS
 
 PREFIX = {"R": 1.0, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "m": 1e-3, "u": 1e-6, "µ": 1e-6,
           "n": 1e-9, "p": 1e-12, "f": 1e-15}
@@ -100,8 +104,14 @@ def _stamp(project):
     return tuple((str(f), f.stat().st_mtime) for f in files)
 
 
-def load_netlist(project) -> Netlist:
-    """Netlist of the project schematic; empty when there is no schematic or kicad-cli fails."""
+def netlist_from(d) -> Netlist:
+    """The Netlist of dataclasses.asdict()."""
+    return Netlist({k: Component(**c) for k, c in d["components"].items()}, {k: [Node(**n) for n in v] for k, v in d["nets"].items()})
+
+
+def load_netlist(project, store=None) -> Netlist:
+    """Netlist of the project schematic; empty when there is no schematic or kicad-cli fails. With `store` (engine/store.py) one read
+    before does not need KiCad again."""
     if project.is_snapshot:
         from .ingest.snapshot import load_netlist as from_snapshot
         return from_snapshot(project.pcb)
@@ -112,12 +122,20 @@ def load_netlist(project) -> Netlist:
     hit = _cache.get(key)
     if hit and hit[0] == stamp:
         return hit[1]
+    kept = store and keys.fingerprint("netlist", keys.code_version(), keys.tool("kicad-cli"), keys.project_files(project))
+    found = store.get(kept) if store else MISS
+    if found is not MISS:
+        netlist = netlist_from(found)
+        _cache[key] = (stamp, netlist)
+        return netlist
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "netlist.xml"
         try:
             subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml",
                             "-o", str(out), str(project.sch)], check=True, capture_output=True, timeout=120)
             netlist = parse_netlist_xml(out)
+            if store:
+                store.put(kept, dataclasses.asdict(netlist))
         except (subprocess.SubprocessError, OSError, ET.ParseError):
             netlist = Netlist()
     _cache[key] = (stamp, netlist)

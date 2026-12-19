@@ -108,7 +108,7 @@ def _op(ctx):
         try:
             p = ctx.run_process(["ngspice", "-b", str(Path(tmp) / "deck.cir")], OP_TIMEOUT_S, cwd=tmp)
         except subprocess.TimeoutExpired:
-            return Result("skipped", f"ngspice did not finish within {OP_TIMEOUT_S} s")
+            return Result("skipped", f"ngspice did not finish within {OP_TIMEOUT_S} s", data={"try_again": True})
     volts, amps = parse_op(p.stdout)
     if not volts:
         return Result("skipped", "ngspice did not produce an operating point: " + (p.stdout + p.stderr).strip()[-200:])
@@ -181,6 +181,7 @@ def _sims(ctx):
 
 
 register(
-    Check("circuit.spice", "Circuit", "SPICE operating point", ["schematic", "kicad_files", "kicad_cli"], _op),
-    Check("circuit.sims", "Circuit", "User simulations", [], _sims),
+    Check("circuit.spice", "Circuit", "SPICE operating point", ["schematic", "kicad_files", "kicad_cli"], _op, cost="slow",
+          inputs=("project.files", "tool.kicad_cli", "tool.ngspice", "board", "netlist", "inferred", "settings.nets", "settings.environment")),
+    Check("circuit.sims", "Circuit", "User simulations", [], _sims, cost="slow"),
 )

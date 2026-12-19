@@ -210,4 +210,5 @@ def _clearance_without(ctx):
                   findings, [], {"rows": rows})
 
 
-register(Check("voltage.clearance", "Voltage", "Clearance by voltage", ["v_max"], _clearance, _clearance_without))
+register(Check("voltage.clearance", "Voltage", "Clearance by voltage", ["v_max"], _clearance, _clearance_without,
+               ("board", "settings.nets", "settings.stackup", "settings.accepted")))

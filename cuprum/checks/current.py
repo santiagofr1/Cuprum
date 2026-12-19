@@ -10,7 +10,8 @@ from ..solvers.dc import pad_cells
 from ..solvers.sections import cross_sections
 
 from . import Check, Finding, Result, fmt, register
-from .context import Context
+from ..engine.registry import Artifact, register_artifact
+from .context import Context, case_indices
 from .maps import RATIO_STOPS, colorize, overlay
 
 WARN_RATIO = 0.8
@@ -36,21 +37,27 @@ def layer_fields(sec, js, copper_um, dt, k, zone=False):
     return dict(sec=sec, w=w, amps=amps, allowed=allowed, ratio=ratio, js=js, peak=peak)
 
 
+def _case_sections(ctx, index):
+    case = ctx.case(index)
+    res = ctx.dc(case)
+    out = {}
+    for name in res.stack.names:
+        def say(msg=f"Cross sections of {name} ({case.name})"):
+            ctx.progress(msg)
+        say()
+        out[name] = cross_sections(res.V[name], res.gs[name], res.Jx[name], res.Jy[name], res.step, say)
+    return out
+
+
 def case_fields(ctx: Context, case):
-    """layer_fields of every layer from the DC solution of a case (cached); see solvers/sections.py."""
+    """layer_fields of every layer from the DC solution of a case; see solvers/sections.py."""
     key = ("fields", case.index)
+    ctx.note("settings.environment", "board")
     if key not in ctx.cache:
-        res = ctx.dc(case)
-        dt = ctx.env("copper_rise_c")
-        out = {}
+        res, sections = ctx.dc(case), ctx.artifact("sections", case.index)
         skip = _source_zones(ctx, case, res)
-        for name in res.stack.names:
-            def say(msg=f"Cross sections of {name} ({case.name})"):
-                ctx.progress(msg)
-            say()
-            sec = cross_sections(res.V[name], res.gs[name], res.Jx[name], res.Jy[name], res.step, say)
-            out[name] = layer_fields(sec, res.Js[name], res.stack.copper_um[name], dt, ctx.k_ipc(name), skip.get(name, False))
-        ctx.cache[key] = out
+        ctx.cache[key] = {name: layer_fields(sections[name], res.Js[name], res.stack.copper_um[name], ctx.env("copper_rise_c"), ctx.k_ipc(name),
+                                             skip.get(name, False)) for name in res.stack.names}
     return ctx.cache[key]
 
 
@@ -286,9 +293,13 @@ def _fusing(ctx):
     return Result(status, f"worst section at {fmt(mx, 3)} x its fusing current", findings, [], {"rows": rows})
 
 
+register_artifact(Artifact("sections", case_indices, lambda ctx, i: ctx.artifact_key("dc", i), _case_sections,
+                           needs=lambda ctx, i: [("dc", i)]))
+CASES = ("board", "settings.stackup", "settings.environment", "settings.currents", "dc")
 register(
-    Check("current.density", "Current", "Current density", ["currents"], _density),
-    Check("current.capacity", "Current", "Capacity without data", [], _capacity),
-    Check("current.vias", "Current", "Vias", ["currents"], _vias),
-    Check("current.fusing", "Current", "Fusing (Onderdonk)", ["currents"], _fusing),
+    Check("current.density", "Current", "Current density", ["currents"], _density, inputs=(*CASES, "sections"), cost="slow"),
+    Check("current.capacity", "Current", "Capacity without data", [], _capacity, cost="slow",
+          inputs=("board", "settings.nets", "settings.stackup", "settings.environment", "settings.currents")),
+    Check("current.vias", "Current", "Vias", ["currents"], _vias, inputs=CASES),
+    Check("current.fusing", "Current", "Fusing (Onderdonk)", ["currents"], _fusing, inputs=(*CASES, "sections"), cost="slow"),
 )

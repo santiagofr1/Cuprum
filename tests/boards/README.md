@@ -20,6 +20,7 @@ Each small board shows one defect and has a healthy twin `<name>_ok`; the number
 | `stackup` | no stackup block in the board file | `integrity.stackup` warns for both copper layers; the twin has a 70 um / 1.6 mm stackup |
 | `strip` | none: a 100 x 10 mm strip between full width pads, 10 A | drop rho L / (w t) I within 3 % |
 | `plane` | none: a 135 x 135 mm plane (one square) with 20 A, big enough for the conjugate gradient solver | drop rho / t I within 3 % |
+| `heat` | none: 1 W in a 5 mm pad on a 30 x 30 mm pour over a ground plane | temperatures within 1 K of a 3D finite element model |
 
 ## Load
 

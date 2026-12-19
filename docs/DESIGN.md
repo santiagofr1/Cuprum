@@ -49,7 +49,8 @@ cuprum/
   picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
   board.py                load with pcbnew, fill zones, stackup from the .kicad_pcb s-expression,
                           board_facts(): plain-python pads/nets/tracks summary for the inference
-  geometry.py             shapely geometry per (net, layer); outline; pads; vias; solder mask openings; Grid rasterizer
+  geometry.py             shapely geometry per (net, layer); outline; pads; vias; solder mask openings; Grid rasterizer (cells whose
+                          centre is in the copper; parts under 1.5 cells are widened to that, so tracks stay whole)
   board_json.py           geometry -> JSON for the viewer (SVG path strings, mm, y down)
   values.py               Value(value, source, why): the provenance carrier
   schematic.py            netlist via kicad-cli (kicadxml): components, values, fields, pins, nets;
@@ -76,6 +77,8 @@ cuprum/
                           summary, part temperatures, default map), report.js + report.css (report.py inlines these with groups.js; no build step)
 tests/                    pytest on the generated boards of tests/boards (see its README.md); boards_common.py copies and loads one,
                           phase5_common.py holds the configuration of `Load`, the board most tests use
+tests/validation/         accuracy.py compares the solvers with formulas, kicad-irdrop and a 3D finite element model (fem3d.py)
+                          and writes docs/ACCURACY.md; tests/test_validation.py runs the same cases
 docs/DESIGN.md            this file
 ```
 

@@ -1,12 +1,12 @@
 // Right-hand panel: provenance legend, tabs Environment/Nets/Currents/Parts, sticky save footer.
-import { canon, h, SOURCES } from "./form_common.js";
+import { canon, h, setSource, SOURCES } from "./form_common.js";
 import { renderCurrents } from "./form_currents.js";
 import { renderEnv } from "./form_env.js";
 import { renderNets } from "./form_nets.js";
 import { renderParts } from "./form_parts.js";
 
 const STRINGS = {
-  legend: { declared: "declared", field: "schematic field", inferred: "inferred", default: "default",
+  legend: { declared: "declared", field: "schematic field", proposed: "proposed", inferred: "inferred", default: "default",
     missing: "missing" },
   save: "Save",
   confirmAll: "Confirm all visible",
@@ -23,28 +23,37 @@ const RENDERERS = [renderEnv, renderNets, renderCurrents, renderParts];
 
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+// the `proposed` marks of a table, for the values it still has
+function keepMarks(out, src) {
+  const marks = (src?.proposed || []).filter((k) => k in out);
+  if (marks.length) out.proposed = marks;
+  return out;
+}
+
 // Draft -> what the server stores: no empty tables, no zero fault current.
 export function normalize(d) {
   const out = { environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {} };
   for (const [k, v] of Object.entries(d.environment || {})) {
-    if (v === undefined || v === null) continue;
+    if (v === undefined || v === null || k === "proposed") continue;
     if (k === "copper_um") {
       const cu = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null));
       if (Object.keys(cu).length) out.environment[k] = cu;
     } else out.environment[k] = v;
   }
-  for (const [k, v] of Object.entries(d.corners || {})) if (v !== undefined && v !== null) out.corners[k] = v;
+  keepMarks(out.environment, d.environment);
+  for (const [k, v] of Object.entries(d.corners || {})) if (k !== "proposed" && v !== undefined && v !== null) out.corners[k] = v;
+  keepMarks(out.corners, d.corners);
   for (const key of ["nets", "parts", "heatsinks"]) {
     for (const [name, s] of Object.entries(d[key] || {})) {
-      const f = Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== null));
-      if (Object.keys(f).length) out[key][name] = f;
+      const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && v !== undefined && v !== null));
+      if (Object.keys(f).length) out[key][name] = keepMarks(f, s);
     }
   }
   for (const c of d.currents || []) {
     const o = { name: c.name, net: c.net, injections: c.injections.map((i) => ({ ...i })) };
-    if (c.fault_amps) o.fault_amps = c.fault_amps;
+    if (c.fault_amps || c.proposed?.includes("fault_amps")) o.fault_amps = c.fault_amps || 0;
     if (c.scenario && c.scenario !== "main") o.scenario = c.scenario;
-    out.currents.push(o);
+    out.currents.push(keepMarks(o, c));
   }
   return out;
 }
@@ -121,7 +130,37 @@ export class Form {
     return o;
   }
 
+  // ---- proposed values: `proposed` of their table names the keys ----
+  markAt(path) {
+    if (path[0] === "environment" && path[1] === "copper_um") return { table: ["environment"], key: "copper_um" };
+    return { table: path.slice(0, -1), key: path[path.length - 1] };
+  }
+
+  markOf(path) {
+    const { table, key } = this.markAt(path);
+    return [...table, key].join("|");
+  }
+
+  isProposed(path) {
+    const { table, key } = this.markAt(path);
+    return !!this.getDeclared([...table, "proposed"])?.includes(key);
+  }
+
+  // confirmed, or changed: no longer proposed
+  unmark(path) {
+    if (!this.isProposed(path)) return;
+    const { table, key } = this.markAt(path);
+    const t = this.getDeclared(table);
+    t.proposed = t.proposed.filter((k) => k !== key);
+    if (!t.proposed.length) delete t.proposed;
+    for (const w of this.body.querySelectorAll("[data-mark]")) {
+      if (w.dataset.mark === this.markOf(path)) setSource(w, "declared", "confirmed");
+    }
+    this.touch();
+  }
+
   setDeclared(path, value) {
+    this.unmark(path);
     let o = this.draft;
     path.slice(0, -1).forEach((k, i) => {
       if (o[k] === undefined) o[k] = typeof path[i + 1] === "number" ? [] : {};
@@ -132,6 +171,7 @@ export class Form {
   }
 
   unsetDeclared(path) {
+    this.unmark(path);
     const parent = this.getDeclared(path.slice(0, -1));
     if (parent) delete parent[path[path.length - 1]];
     this.touch();

@@ -4,3 +4,5 @@ shapely
 pillow
 pytest
 pyamg
+pydantic>=2
+tomlkit

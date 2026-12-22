@@ -29,7 +29,9 @@ HISTORY = "history.changes"
 
 
 def read(path):
-    return tomllib.loads(path.read_text())
+    data = tomllib.loads(path.read_text())
+    data.pop("schema", None)                                                    # test_settings.py covers it
+    return data
 
 
 def serve(store, port):
@@ -212,7 +214,7 @@ def test_cli_only_and_skip(tmp_path, capsys):
     path = tmp_path / "p" / "cuprum.toml"
     _code, ran, _err = cli(capsys, pro, "--run", "--only", "ASSEMBLY,emc.returnpath", "--skip", "assembly.polarity,assembly.courtyards")
     assert ran == titles("emc.returnpath", "assembly.fiducials", "assembly.testpoints") and not path.exists()
-    stored = '[run]\nchecks = ["emc.returnpath", "assembly.fiducials"]\n'
+    stored = 'schema = 1\n\n[run]\nchecks = ["emc.returnpath", "assembly.fiducials"]\n'
     path.write_text(stored)
     assert cli(capsys, pro, "--run")[1] == titles("emc.returnpath", "assembly.fiducials")
     assert cli(capsys, pro, "--run", "--only", "assembly.testpoints")[1] == titles("assembly.testpoints")      # replaces the stored one

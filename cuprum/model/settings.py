@@ -1,0 +1,328 @@
+"""The schema of cuprum.toml: one definition of every key, with its unit, meaning and limits.
+
+The dataclasses are what the program works with. Pydantic reads the same annotations to validate a value
+(`problem`) and to describe the file (`json_schema`). Reading a file is lenient (`declared_from_dict`): unknown
+keys are ignored. Strictness applies to what is saved from a client (config_validate.py)."""
+from dataclasses import dataclass, field, fields
+from functools import lru_cache
+from typing import Dict, List, Literal, Optional, get_args, get_type_hints
+
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+from typing_extensions import Annotated, Required, TypedDict
+
+SCHEMA = 1                       # the version of the file that this program writes
+
+Kind = Literal["power", "ground", "switching", "analog", "highspeed", "signal"]     # the order the form lists them in
+Airflow = Literal["natural", "forced"]
+Fab = Literal["generic", "jlcpcb", "pcbway"]
+Mesh = Literal["triangles", "grid"]
+
+_NOTE = "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet."
+
+
+@dataclass(frozen=True)
+class Msg:
+    """What to say of a value that does not fit; `range` when it is of the right type but out of limits. Both are
+    formatted with the limits of the schema: {ge}, {le}, {gt}, {choices} and {listed}."""
+    bad: str
+    range: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Unset:
+    """What a value is when the file does not say (None: it depends on another one)."""
+    value: Optional[float]
+
+
+def _num(description, message, out=None, **limits):
+    return Annotated[float, Field(strict=True, allow_inf_nan=False, description=description, **limits), Msg(message, out)]
+
+
+def _text(description, message, **limits):
+    return Annotated[str, Field(strict=True, description=description, **limits), Msg(message)]
+
+
+Proposed = Annotated[List[str], Field(description=_NOTE)]
+CopperUm = _num("Copper thickness of one layer, µm.", "Must be a finite number > {gt}", gt=0)
+SoaValue = _num("Volts or amps.", "Must be a finite number", ge=0)
+SoaPoint = Annotated[List[SoaValue], Field(min_length=2, max_length=2)]
+
+_FINITE = "Must be a finite number"
+_FINITE_MIN = "Must be a finite number ≥ {ge}"
+_table = ConfigDict(extra="forbid")
+
+
+def _proposed():
+    return field(default_factory=list)
+
+
+@dataclass
+class Environment:
+    """[environment]: where the board works."""
+    __pydantic_config__ = _table
+    ambient_c: _num("Ambient air temperature, °C.", _FINITE, "Must be ≥ {ge}", ge=-100) = None
+    airflow: Annotated[Airflow, Field(description="Cooling: natural convection or forced air."),
+                       Msg("Must be {choices}")] = None
+    air_speed_ms: _num("Air speed over the board when the airflow is forced, m/s.", _FINITE, "Must be ≥ {ge}", ge=0) = None
+    copper_rise_c: _num("Allowed temperature rise of the copper over ambient, °C.", _FINITE, "Must be ≥ {ge}", ge=0) = None
+    fab: Annotated[Fab, Field(description="Manufacturing rule set."), Msg("Must be {choices}")] = None
+    copper_um: Annotated[Dict[str, CopperUm], Field(description="Copper thickness by layer name, µm; overrides the stackup."),
+                         Msg("Must be an object {{layer: µm}}")] = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class Corners:
+    """[corners]: the worst case the checks also run with."""
+    __pydantic_config__ = _table
+    copper_tolerance_pct: Annotated[_num("Copper thinner than nominal by this much, %.", "Must be between {ge} and {le}",
+                                         ge=0, le=50), Unset(0)] = None
+    ambient_max_c: Annotated[_num("Highest ambient temperature, °C.", "Must be between {ge} and {le}", ge=-100, le=300),
+                             Unset(None)] = None
+    current_factor: Annotated[_num("Factor on every declared current (no unit).", "Must be between {ge} and {le}", ge=1, le=10),
+                              Unset(1)] = None
+    resistivity_factor: Annotated[_num("Factor on the resistivity of the copper (no unit).", "Must be between {ge} and {le}",
+                                       ge=1, le=2), Unset(1)] = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class NetSettings:
+    """[nets."name"]: one net."""
+    __pydantic_config__ = _table
+    kind: Annotated[Kind, Field(description="What the net is for."), Msg("Invalid kind: {listed}")] = None
+    v_max: _num("Highest voltage of the net relative to ground, V.", _FINITE_MIN, ge=0) = None
+    v_min: _num("Lowest voltage of the net relative to ground, V; not above v_max.",
+                "Must be a finite number, not above v_max") = None
+    moves_with: _text("Another net that rises and falls together with this one.", "Must be another net of the board") = None
+    proposed: Proposed = _proposed()
+
+
+class Injection(TypedDict, total=False):
+    """A point where current enters (amps > 0) or leaves (amps < 0): a pad, or x, y and layer."""
+    __pydantic_config__ = _table
+    pad: _text("Pad as REF.NUM.", "Must be a pad of the board")
+    x: _num("Board coordinate, mm.", "Coordinates must be finite numbers")
+    y: _num("Board coordinate, mm.", "Coordinates must be finite numbers")
+    layer: _text("Copper layer of the point.", "Must be a layer of the board")
+    amps: Required[_num("Current, A: positive enters the net, negative leaves it.", _FINITE)]
+
+
+@dataclass
+class CurrentCase:
+    """[[currents]]: one DC current case on one net; the injections add up to 0."""
+    __pydantic_config__ = _table
+    name: _text("Name of the case, unique.", "The case needs a name", pattern=r"\S") = ""
+    net: _text("Net that carries the current.", "Must be a net of the board") = ""
+    injections: Annotated[List[Injection], Field(description="Entry and exit points of the current."),
+                          Msg("Must be a list")] = field(default_factory=list)
+    fault_amps: _num("Short-circuit current for the fusing check, A; 0 skips it.", _FINITE_MIN, ge=0) = 0
+    scenario: _text("Cases of one scenario happen at the same time.", "The scenario needs a name", pattern=r"\S") = "main"
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class PartSettings:
+    """[parts.REF]: one part."""
+    __pydantic_config__ = _table
+    power_w: _num("Power the part dissipates, W.", _FINITE_MIN, ge=0) = None
+    heatsink: Annotated[bool, Field(strict=True, description="The part sheds its heat on a heatsink, not into the board."),
+                        Msg("Must be true or false")] = None
+    theta_jb: _num("Thermal resistance junction to board, K/W; 0 reports the board temperature only.", _FINITE_MIN, ge=0) = None
+    theta_jc: _num("Thermal resistance junction to case, K/W (heatsinked parts).", _FINITE_MIN, ge=0) = None
+    theta_cs: _num("Thermal resistance case to heatsink (interface), K/W.", _FINITE_MIN, ge=0) = None
+    sink: _text("Name of its heatsink; absent: one of its own, named after the ref.", "Must be a heatsink name",
+                pattern=r"\S") = None
+    t_max_c: _num("Highest temperature the part stands, °C.", _FINITE) = None
+    sense_ref: _text("Of a shunt: the ground pad (REF.NUM) its low side is measured from.", "Must be a pad of the board") = None
+    soa: Annotated[List[SoaPoint], Field(description="DC safe operating area from the datasheet: [V, A] points."),
+                   Msg("Must be a list of [V, A] pairs ≥ 0")] = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class HeatsinkSettings:
+    """[heatsinks.name]: one heatsink."""
+    __pydantic_config__ = _table
+    theta_sa: _num("Thermal resistance heatsink to ambient, K/W, with the airflow there is.", _FINITE_MIN, ge=0) = None
+    proposed: Proposed = _proposed()
+
+
+class Accept(TypedDict, total=False):
+    """[[accept]]: a finding accepted with a reason, named by its id, or by rule and optionally part and net."""
+    id: _text("Id of the finding.", "Must be text")
+    rule: _text("Rule of the finding.", "Must be text")
+    ref: _text("Only for this part.", "Must be text")
+    net: _text("Only for this net.", "Must be text")
+    reason: _text("Why it is accepted; without it the entry does nothing.", "Must be text")
+
+
+@dataclass
+class RunSettings:
+    """[run]: how to run the checks."""
+    __pydantic_config__ = _table
+    checks: Annotated[List[str], Field(description="Ids of the checks to run; absent: all.")] = None
+    jobs: Annotated[int, Field(strict=True, ge=1, description="Worker processes of a run.")] = None
+    memory_gb: _num("Memory the workers may use together, GB.", _FINITE_MIN, ge=0.5) = None
+    keep: Annotated[int, Field(strict=True, ge=1, description="Runs kept in cuprum-results.")] = None
+    mesh: Annotated[Mesh, Field(description="How the currents are solved: on triangles or on a grid.")] = None
+
+
+@dataclass
+class Settings:
+    """A whole cuprum.toml."""
+    __pydantic_config__ = _table
+    schema: Annotated[int, Field(strict=True, ge=0, le=SCHEMA, description="Version of the file format.")] = SCHEMA
+    environment: Environment = None
+    corners: Corners = None
+    nets: Annotated[Dict[str, NetSettings], Field(description="By net name.")] = None
+    currents: Annotated[List[CurrentCase], Field(description="DC current cases.")] = None
+    parts: Annotated[Dict[str, PartSettings], Field(description="By reference.")] = None
+    heatsinks: Annotated[Dict[str, HeatsinkSettings], Field(description="By name.")] = None
+    accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
+    run: RunSettings = None
+
+
+# ---- what the schema says ----
+def names(cls):
+    """The keys of a table, without `proposed`."""
+    return [f.name for f in fields(cls) if f.name != "proposed"]
+
+
+def proposable(cls):
+    return ["injections", "fault_amps"] if cls is CurrentCase else names(cls)
+
+
+@lru_cache(maxsize=None)
+def _adapter(hint):
+    return TypeAdapter(hint)
+
+
+def _hint(cls, key):
+    hints = get_type_hints(cls, include_extras=True)
+    hint = hints[key]
+    return get_args(hint)[0] if getattr(hint, "__origin__", None) is Required else hint
+
+
+def limits(cls, key) -> dict:
+    """The JSON Schema of one value: minimum, maximum, enum..."""
+    return TypeAdapter(_hint(cls, key)).json_schema()
+
+
+def message(hint, value) -> Optional[str]:
+    """Why a value does not fit the annotation, or None when it does."""
+    try:
+        _adapter(hint).validate_python(value)
+        return None
+    except ValidationError as e:
+        kind = e.errors()[0]["type"]
+    msg = next(m for m in reversed(hint.__metadata__) if isinstance(m, Msg))
+    s = _adapter(hint).json_schema()
+    choices = [str(c) for c in s.get("enum", [])]
+    text = msg.range if msg.range and kind in ("greater_than", "greater_than_equal", "less_than_equal") else msg.bad
+    return text.format(ge=s.get("minimum"), le=s.get("maximum"), gt=s.get("exclusiveMinimum"), listed=", ".join(choices),
+                       choices=" or ".join(filter(None, [", ".join(choices[:-1]), choices[-1]])) if choices else "")
+
+
+def problem(cls, key, value) -> Optional[str]:
+    return message(_hint(cls, key), value)
+
+
+def json_schema() -> dict:
+    """JSON Schema of a whole file."""
+    def clean(node):
+        if isinstance(node, dict):
+            return {k: clean(v) for k, v in node.items() if not (k == "default" and v is None)}
+        return [clean(v) for v in node] if isinstance(node, list) else node
+    return clean(TypeAdapter(Settings).json_schema())
+
+
+# [corners] -> (least, most, what it is when it is not declared)
+CORNER_FIELDS = {k: (limits(Corners, k)["minimum"], limits(Corners, k)["maximum"],
+                     next(m for m in _hint(Corners, k).__metadata__ if isinstance(m, Unset)).value) for k in names(Corners)}
+RUN_FIELDS = {k: limits(RunSettings, k)["minimum"] for k in ("jobs", "memory_gb", "keep")}     # [run] -> its least value
+MESHES = get_args(Mesh)
+
+
+# ---- what a file declares ----
+def source_of(table, key) -> str:
+    """Provenance of a value of a declared table."""
+    return "proposed" if table is not None and key in table.proposed else "declared"
+
+
+@dataclass
+class Declared:
+    environment: Environment = field(default_factory=Environment)
+    nets: Dict[str, NetSettings] = field(default_factory=dict)
+    currents: List[CurrentCase] = field(default_factory=list)
+    parts: Dict[str, PartSettings] = field(default_factory=dict)
+    checks: Optional[List[str]] = None   # [run] checks: ids of the checks to run (None = all); not part of the form
+    heatsinks: Dict[str, HeatsinkSettings] = field(default_factory=dict)
+    accepted: List[dict] = field(default_factory=list)   # [[accept]]: {rule, ref?, net?, reason} or {id, reason}; not part of the form
+    corners: dict = field(default_factory=dict) # the worst case, keys of CORNER_FIELDS
+    run: dict = field(default_factory=dict)     # the rest of [run], of RUN_FIELDS, and mesh; not part of the form
+    corners_proposed: List[str] = field(default_factory=list)
+
+    def to_dict(self):
+        def clean(o):
+            values = {k: v for k, v in vars(o).items() if k != "proposed" and v is not None and v != {}}
+            return marked(values, o.proposed)
+
+        def marked(values, proposed):
+            keys = [k for k in proposed if k in values]
+            return values | ({"proposed": keys} if keys else {})
+
+        def case(c):
+            return marked({k: v for k, v in vars(c).items() if k != "proposed" and (k != "scenario" or v != "main")}, c.proposed)
+        sinks = {n: clean(s) for n, s in self.heatsinks.items() if clean(s)}
+        return {**({"heatsinks": sinks} if sinks else {}),
+                **({"corners": marked(dict(self.corners), self.corners_proposed)} if self.corners else {}),
+                "environment": clean(self.environment),
+                "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
+                "currents": [case(c) for c in self.currents],
+                "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
+
+
+def valid_corners(values):
+    """The fields of [corners] that make sense; the others are as if they were not there."""
+    return {k: values[k] for k, (least, most, _d) in CORNER_FIELDS.items()
+            if type(values.get(k)) in (int, float) and least <= values[k] <= most}
+
+
+def _run_values(run):
+    """The values of [run] but its checks; one that makes no sense is as if it was not there."""
+    out = {k: run[k] for k, least in RUN_FIELDS.items() if type(run.get(k)) in (int, float) and run[k] >= least
+           and (k == "memory_gb" or type(run[k]) is int)}
+    return out | ({"mesh": run["mesh"]} if run.get("mesh") in MESHES else {})
+
+
+def _marks(cls, table):
+    given = table.get("proposed")
+    allowed = proposable(cls)
+    return [k for k in dict.fromkeys(map(str, given)) if k in allowed] if isinstance(given, list) else []
+
+
+def _make(cls, table):
+    return cls(**{k: v for k, v in table.items() if k in names(cls)}, proposed=_marks(cls, table))
+
+
+def declared_from_dict(d: dict) -> Declared:
+    """Build Declared from the structure of the file, or of an already validated request."""
+    cur = [CurrentCase(name=c.get("name", ""), net=c.get("net", ""),
+                       injections=[{k: v for k, v in i.items() if k in Injection.__annotations__} for i in c.get("injections", [])],
+                       fault_amps=c.get("fault_amps", 0), scenario=c.get("scenario") or "main", proposed=_marks(CurrentCase, c))
+           for c in d.get("currents", [])]
+    run = d.get("run")
+    checks = run.get("checks") if isinstance(run, dict) else None
+    corners = d["corners"] if isinstance(d.get("corners"), dict) else {}
+    valid = valid_corners(corners)
+    return Declared(_make(Environment, d.get("environment", {})),
+                    {n: _make(NetSettings, s) for n, s in d.get("nets", {}).items()},
+                    cur,
+                    {r: _make(PartSettings, s) for r, s in d.get("parts", {}).items()},
+                    [str(i) for i in checks] if isinstance(checks, list) else None,
+                    {n: _make(HeatsinkSettings, s) for n, s in d.get("heatsinks", {}).items()},
+                    [dict(a) for a in d.get("accept", []) if isinstance(a, dict)],
+                    valid,
+                    _run_values(run) if isinstance(run, dict) else {},
+                    [k for k in _marks(Corners, corners) if k in valid])

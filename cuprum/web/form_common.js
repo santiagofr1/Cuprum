@@ -1,5 +1,5 @@
 // Shared helpers for the form tabs: DOM builder, provenance ring, editable fields, paths.
-export const SOURCES = ["declared", "field", "inferred", "default", "missing"];
+export const SOURCES = ["declared", "field", "proposed", "inferred", "default", "missing"];
 
 export function h(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -65,13 +65,42 @@ export function ring(control, state, path) {
 }
 
 export function setSource(w, source, why) {
+  if (source !== "proposed") w.querySelector(":scope > button.confirm")?.remove();
   w.className = `ring src-${source}`;
   w.dataset.source = source;
   w._why = why;
 }
 
-const SOURCE_LABEL = { declared: "declared", field: "schematic field", inferred: "inferred",
+const SOURCE_LABEL = { declared: "declared", field: "schematic field", proposed: "proposed", inferred: "inferred",
   default: "default", missing: "missing" };
+
+const PROPOSED = "proposed by an agent or an accepted suggestion: change it, or confirm it and save";
+
+// A proposed value: its ring says so and gets a button that confirms it without changing it.
+export function markProposed(w, form, path) {
+  w.dataset.mark = form.markOf(path);
+  if (!form.isProposed(path)) return;
+  setSource(w, "proposed", PROPOSED);
+  if (!w.querySelector(":scope > button.confirm")) {
+    w.append(h("button", { type: "button", class: "confirm", title: "Confirm this value", onclick: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      form.unmark(path);
+    } }, "confirm"));
+  }
+}
+
+// the proposed values of a table that have no control of their own
+export function hiddenMarks(form, table, keys) {
+  return keys.filter((k) => form.isProposed([...table, k])).map((k) => {
+    const value = form.getDeclared([...table, k]);
+    const w = ring(h("span", { class: "ro" }, `${k} ${Array.isArray(value) ? `(${value.length} points)` : value}`),
+      { source: "proposed", why: PROPOSED });
+    markProposed(w, form, [...table, k]);
+    form.onConfirm(() => form.unmark([...table, k]));
+    return h("div", { class: "hidden-mark small" }, w);
+  });
+}
 
 // ---- editable field bound to the declared draft ----
 // opts: {type: number|select|bool, path: [..], state: {value, source, why}, options, min, step, disabled}
@@ -110,8 +139,10 @@ export function field(form, opts) {
   }
   const w = ring(control, { source: cur === null || cur === undefined ? "missing" : source, why: state.why },
     opts.errorPath || null);
+  markProposed(w, form, path);
   w.addEventListener("click", (e) => e.stopPropagation());
   form.onConfirm(() => {
+    if (form.isProposed(path)) form.unmark(path);
     if (form.getDeclared(path) === undefined && state.value !== null && state.value !== undefined) {
       form.setDeclared(path, state.value);
     }

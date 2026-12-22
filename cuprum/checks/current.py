@@ -243,7 +243,7 @@ def _vias(ctx):
                     f"{what} with {fmt(v['drill'], 2)} mm drill carries {fmt(v['amps'], 3)} A and allows {fmt(cap, 3)} A "
                     f"({fmt(ratio, 3)} x, case '{case.name}')",
                     {"x": round(v["x"], 3), "y": round(v["y"], 3), "net": case.net, "layer": v["layers"][0]},
-                    [ctx.prov(f"currents of case '{case.name}'", "declared"), ctx.env_prov("copper_rise_c", "allowed copper rise")],
+                    [ctx.prov(f"currents of case '{case.name}'", case.source), ctx.env_prov("copper_rise_c", "allowed copper rise")],
                     {"ratio": ratio, "amps": v["amps"], "allowed_amps": cap}))
     if not count:
         return Result("info", "the cases have no vias or plated holes")

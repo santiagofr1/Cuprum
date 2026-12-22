@@ -1,5 +1,5 @@
 // Heatsink data of the Parts tab: the detail row of a heatsinked part (θjc, θcs, heatsink name and the θsa of that heatsink).
-import { field, h, P, ring, setSource } from "./form_common.js";
+import { field, h, markProposed, P, ring, setSource } from "./form_common.js";
 
 const STRINGS = {
   toggle: "θ",
@@ -76,6 +76,7 @@ export function heatsinkRows(form) {
       const name = sinkOf(p.ref), declared = declaredName();
       if (document.activeElement !== input) input.value = declared;
       setSource(nameRing, declared ? "declared" : "default", declared ? STRINGS.edited : STRINGS.ownSink);
+      markProposed(nameRing, form, ["parts", p.ref, "sink"]);
       chips.replaceChildren(...names().map((n) => h("button", { type: "button", class: "chip" + (n === name ? " on" : ""), "data-sink": n,
         onmousedown: (e) => e.preventDefault(), onclick: () => { input.value = n === p.ref ? "" : n; setName(n); } }, n)));
       if (!sa.contains(document.activeElement)) buildSa();
@@ -83,6 +84,7 @@ export function heatsinkRows(form) {
       shared.textContent = on.length > 1 ? STRINGS.shared(on) : "";
     };
     checkbox.addEventListener("change", () => { reset(); refreshAll(); });
+    form.onConfirm(() => form.unmark(["parts", p.ref, "sink"]));
     rows.push(refresh);
     // the other rows may not exist yet: draw once they all do
     queueMicrotask(refresh);

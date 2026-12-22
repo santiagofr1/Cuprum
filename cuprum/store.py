@@ -10,7 +10,7 @@ from shapely.geometry import Point
 from .board import board_facts
 from .board_json import board_to_json
 from .checks import selection
-from .config import Ctx, inferred_json, load_declared, merged, save_toml, toml_path, toml_revision, validate
+from .config import Ctx, inferred_json, load_declared, merged, migrate_project, save_declared, toml_path, toml_revision, validate
 from .files import write_atomic
 from .infer import infer
 from .ingest import load_board
@@ -190,6 +190,7 @@ class BoardStore:
     def _config(st):
         """merged() plus the path Save writes to and the revision of the toml it read (not part of the report, which may be
         shared). The revision is taken first: a file that changes meanwhile then reads as changed, never as unchanged."""
+        migrate_project(st.project)
         revision = toml_revision(st.project)
         return dict(merged(st.project, st.facts, st.netlist, st.inferred), toml_path=str(toml_path(st.project)),
                     toml_revision=revision)
@@ -218,7 +219,7 @@ class BoardStore:
                 raise Conflict(CONFLICT)
             old = load_declared(st.project)                             # the form sends neither [run] nor [[accept]]
             declared.checks, declared.accepted, declared.run = old.checks, old.accepted, old.run
-            save_toml(toml_path(st.project), declared, st.project.name)
+            save_declared(st.project, declared)
         return self._config(st), []
 
     def put_selection(self, ids):
@@ -238,5 +239,5 @@ class BoardStore:
             declared = load_declared(project)
             if checks != declared.checks:
                 declared.checks = checks
-                save_toml(toml_path(project), declared, project.name)
+                save_declared(project, declared)
             return checks, before, toml_revision(project)

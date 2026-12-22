@@ -1,5 +1,5 @@
 // Parts tab: parts that can heat the board, with power, heatsink (and its data), theta_jb and Tmax.
-import { field, h, P } from "./form_common.js";
+import { field, h, hiddenMarks, P } from "./form_common.js";
 import { heatsinkRows } from "./form_heatsink.js";
 import { boardTemp, junctionTemp, lastResults, sinkRows, thermalScenarios } from "./form_thermal.js";
 
@@ -66,7 +66,7 @@ export function renderParts(form, body) {
     const mount = f("heatsink", "bool");
     const hs = heatsink(p, mount.querySelector("input"));
     const tr = h("tr", { class: "pick", "data-ref": p.ref },
-      h("td", { class: "name", title: p.why_candidate }, p.ref),
+      h("td", { class: "name", title: p.why_candidate }, p.ref, hiddenMarks(form, ["parts", p.ref], ["sense_ref", "soa"])),
       h("td", { class: "val", title: p.value }, p.value),
       h("td", {}, f("power_w", "number", { min: 0 })),
       h("td", { class: "c hs-cell" }, mount, hs.toggle),

@@ -9,7 +9,7 @@ HEADER = "PinHeader_1x02_P2.54mm_Vertical"
 
 
 def _toml(extra=""):
-    return '[environment]\ncopper_um = { "F.Cu" = 70, "B.Cu" = 70 }\n' + extra
+    return 'schema = 1\n\n[environment]\ncopper_um = { "F.Cu" = 70, "B.Cu" = 70 }\n' + extra
 
 
 def _net(name, **kv):

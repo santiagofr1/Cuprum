@@ -2,17 +2,11 @@
 import copy
 from dataclasses import replace
 
-from .values import Value
+from .model.settings import CORNER_FIELDS as FIELDS
+from .values import Value, stated
 
-# [corners] -> (least, most, what it is when it is not declared)
-FIELDS = {"copper_tolerance_pct": (0, 50, 0), "ambient_max_c": (-100, 300, None), "current_factor": (1, 10, 1), "resistivity_factor": (1, 2, 1)}
 NOMINAL, WORST = "", "worst"
 RANK = {"fail": 2, "warn": 1}
-
-
-def valid(values):
-    """The fields of [corners] that make sense; the others are as if they were not there."""
-    return {k: values[k] for k, (least, most, _d) in FIELDS.items() if type(values.get(k)) in (int, float) and least <= values[k] <= most}
 
 
 def merged_corners(declared, ambient):
@@ -20,7 +14,7 @@ def merged_corners(declared, ambient):
     out = {}
     for k, (_least, _most, default) in FIELDS.items():
         if k in declared.corners:
-            out[k] = {"value": declared.corners[k], "source": "declared", "why": "declared in cuprum.toml"}
+            out[k] = stated(declared.corners[k], k in declared.corners_proposed)
         elif default is None:
             out[k] = Value(ambient, "default", "the same as the ambient temperature").to_dict()
         else:
@@ -44,12 +38,12 @@ def worst_case(declared, merged):
     return d, float(c["resistivity_factor"])
 
 
-def combine(nominal, worst):
+def combine(nominal, worst, source="declared"):
     """One Result out of both: the findings and maps of the worse one, and what the other gave in the summary and in `data["corners"]`."""
     from .checks import Finding                                  # checks need the configuration, which needs this module
     use, other, names = (worst, nominal, ("worst case", "nominal")) if RANK.get(worst.status, 0) >= RANK.get(nominal.status, 0) \
         else (nominal, worst, ("nominal", "worst case"))
-    tag = {"what": names[0], "source": "declared"}
+    tag = {"what": names[0], "source": source}
     findings = [Finding(f.severity, f.message, f.where, [*f.provenance, tag], f.data) for f in use.findings]
     data = dict(use.data, corners={"nominal": {"status": nominal.status, "summary": nominal.summary},
                                    "worst": {"status": worst.status, "summary": worst.summary}})

@@ -69,7 +69,7 @@ def tool(name):
 
 # ---- files of the project ----
 SKIP_DIRS = re.compile(r"-backups$|^cuprum-results$|^\.git$|^\.venv$|^node_modules$|^__pycache__$")
-SKIP_FILES = re.compile(r"\.lck$|\.kicad_prl$|^fp-info-cache$|cuprum\.toml$|\.cuprum$|^~|\.(step|stp|wrl|pdf|png|jpg|html|zip)$", re.I)
+SKIP_FILES = re.compile(r"\.lck$|\.kicad_prl$|^fp-info-cache$|cuprum\.toml(\.v\d+\.bak)?$|\.cuprum$|^~|\.(step|stp|wrl|pdf|png|jpg|html|zip)$", re.I)
 TEXT = re.compile(r"\.kicad_\w+$|-lib-table$")
 TABLE_URI = re.compile(r'\(uri\s+(?:"((?:[^"\\]|\\.)*)"|([^\s()"]+))')
 SHEET_URI = re.compile(r'\(property\s+"Sheet ?file"\s+"((?:[^"\\]|\\.)*)"')

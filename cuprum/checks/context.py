@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Callable, List
 
+from ..model.settings import source_of
 from ..engine import keys, registry
 from ..engine.registry import Artifact, register_artifact
 from ..engine.store import MISS, Store
@@ -66,6 +67,7 @@ class Case:
     fault: dict             # {value, source, why}
     declared_fault: bool = False
     scenario: str = "main"  # cases of one scenario happen at the same time
+    source: str = "declared"   # of its currents: declared | proposed
 
     @property
     def amps(self):
@@ -343,7 +345,7 @@ class Context:
                         inj.append(dc.Injection(f"({it['x']:g}; {it['y']:g}) {it['layer']}", it["amps"],
                                                 point=(it["x"], it["y"], it["layer"])))
                 out.append(Case(i, c.name, c.net, inj, fault_of.get(c.name, {"value": 0, "source": "default", "why": ""}),
-                                bool(c.fault_amps), c.scenario))
+                                bool(c.fault_amps), c.scenario, source_of(c, "injections")))
             self.cache["cases"] = out
         return self.cache["cases"]
 
@@ -375,7 +377,7 @@ class Context:
         return self.artifact("dc", case.index)
 
     def case_prov(self, case, layer=None):
-        out = [self.prov(f"currents of case '{case.name}'", "declared")]
+        out = [self.prov(f"currents of case '{case.name}'", case.source)]
         out += [self.copper_prov(n) for n in ([layer] if layer else self.stack.names)]
         return out
 

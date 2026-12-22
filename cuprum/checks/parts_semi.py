@@ -2,6 +2,7 @@
 import math
 import re
 
+from ..model.settings import source_of
 from ..infer_parts import through_current
 from . import Check, Finding, Result, fmt, register
 from .parts import _net_source, _sev_status, listed, part_where, volts_across
@@ -99,7 +100,9 @@ def _soa(ctx):
                                     (f"outside the DC SOA line (allowed {fmt(allowed, 3)} A at that voltage)" if out else
                                      f"inside the DC SOA line (allowed {fmt(allowed, 3)} A, margin {fmt((1 - amps / allowed) * 100, 3)} %)"),
                                     part_where(ctx, ref),
-                                    [ctx.prov(f"SOA of {ref}", "declared"), ctx.prov(f"currents of scenario '{name}'", "declared"),
+                                    [ctx.prov(f"SOA of {ref}", source_of(d, "soa")),
+                                     ctx.prov(f"currents of scenario '{name}'", "proposed" if any(
+                                         c.source == "proposed" for c in ctx.scenarios().get(name, [])) else "declared"),
                                      ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1]))], {"amps": amps, "v": v}))
     missing = {}
     for name in ctx.scenarios():

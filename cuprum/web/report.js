@@ -77,7 +77,8 @@ function inputRows() {
     if (p.rated_watts && p.rated_watts.value !== null) add("Parts", `${p.ref} rated watts`, p.rated_watts);
   }
   for (const c of config.currents) add("Currents", `${c.name} on ${c.net} (${c.scenario})`,
-    { value: c.injections.map((i) => `${i.pad || `${i.x},${i.y} ${i.layer}`} ${i.amps} A`).join("; "), source: "declared", why: "cuprum.toml" });
+    { value: c.injections.map((i) => `${i.pad || `${i.x},${i.y} ${i.layer}`} ${i.amps} A`).join("; "),
+      source: c.proposed?.includes("injections") ? "proposed" : "declared", why: "cuprum.toml" });
   return rows;
 }
 const inputs = inputRows();

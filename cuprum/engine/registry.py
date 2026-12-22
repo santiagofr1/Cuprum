@@ -15,14 +15,14 @@ INPUTS = {
     "settings.environment": lambda ctx: keys.fingerprint(ctx.raw.merged["environment"]),
     "settings.stackup": lambda ctx: keys.fingerprint(ctx.raw.merged["stackup"], ctx.rho_factor),
     "settings.nets": lambda ctx: keys.fingerprint(ctx.raw.merged["nets"]),
-    "settings.currents": lambda ctx: keys.fingerprint(ctx.raw.merged["currents"]),
+    "settings.currents": lambda ctx: keys.fingerprint(ctx.raw.merged["currents"], ctx.raw.merged["tree"]),
     "settings.parts": lambda ctx: keys.fingerprint(ctx.raw.declared.parts, ctx.raw.declared.heatsinks),
     "settings.accepted": lambda ctx: keys.fingerprint([a for a in ctx.raw.declared.accepted if a.get("rule")]),
     "project.files": lambda ctx: keys.project_files(ctx.raw.project),
     "tool.kicad_cli": lambda ctx: keys.tool("kicad-cli"),
     "tool.ngspice": lambda ctx: keys.tool("ngspice"),
 }
-MERGED = {"environment": "settings.environment", "stackup": "settings.stackup", "nets": "settings.nets", "currents": "settings.currents"}
+MERGED = {"environment": "settings.environment", "stackup": "settings.stackup", "nets": "settings.nets", "currents": "settings.currents", "tree": "settings.currents"}
 DECLARED = {"parts": "settings.parts", "heatsinks": "settings.parts", "accepted": "settings.accepted", "currents": "settings.currents",
             "nets": "settings.nets", "environment": "settings.environment"}
 

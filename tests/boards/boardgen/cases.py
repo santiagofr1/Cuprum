@@ -300,8 +300,46 @@ def heat():
     return p
 
 
+# ---------------------------------------------------------------------------------------------- tree
+def tree_dims():
+    """12 V in, a buck (MP2307, 0.925 V reference, 44k2 / 10k divider) to 5 V, a linear regulator to 3.3 V."""
+    return dict(volts=12.0, vref=0.925, r_top=44.2e3, r_bot=10e3, efficiency=0.9, quiescent=0.005, load5=0.5, load3=0.3)
+
+
+def tree():
+    d = tree_dims()
+    extra = (f'\n[sources.input]\nsupply = ["J1.1"]\nground = ["J1.2"]\nvolts = {d["volts"]:g}\n'
+             f'\n[regulators.U1]\nefficiency = {d["efficiency"]:g}\n'
+             f'\n[regulators.U2]\nquiescent_a = {d["quiescent"]:g}\n'
+             f'\n[loads.logic5]\nsupply = ["J2.1"]\nground = ["J2.2"]\namps = {d["load5"]:g}\n'
+             f'\n[loads.logic3]\nsupply = ["J3.1"]\nground = ["J3.2"]\namps = {d["load3"]:g}\n')
+    p = _P("tree", 80, 50, toml=_toml(extra))
+    p.add("J1", "Conn_01x02", HEADER, "12V", 8, 10, nets={"1": "+12V", "2": "GND"})
+    p.add("U1", "MP2307DN", "SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm", "MP2307DN", 24, 20,
+          nets={"1": "nc", "2": "+12V", "3": "/SW", "4": "GND", "5": "/FB", "6": "nc", "7": "nc", "8": "nc", "9": "GND"})
+    p.add("L1", "L", "L_10.4x10.4_H4.8", "10u", 42, 16, nets={"1": "/SW", "2": "+5V"})
+    p.add("R1", "R", "R_0805_2012Metric", "44k2", 24, 32, nets={"1": "+5V", "2": "/FB"})
+    p.add("R2", "R", "R_0805_2012Metric", "10k", 16, 32, nets={"1": "/FB", "2": "GND"})
+    p.add("U2", "AMS1117-3.3", "SOT-223-3_TabPin2", "AMS1117-3.3", 58, 32, nets={"1": "GND", "2": "+3V3", "3": "+5V"})
+    p.add("J2", "Conn_01x02", HEADER, "5V", 70, 10, nets={"1": "+5V", "2": "GND"})
+    p.add("J3", "Conn_01x02", HEADER, "3V3", 70, 40, nets={"1": "+3V3", "2": "GND"})
+    p.autoroute = True
+    return p
+
+
+def tree_expected():
+    """The currents of each net, from the loads up, and what each regulator dissipates."""
+    d = tree_dims()
+    v5 = d["vref"] * (1 + d["r_top"] / d["r_bot"])
+    linear_in = d["load3"] + d["quiescent"]
+    buck_out = d["load5"] + linear_in
+    buck_in = v5 * buck_out / (d["efficiency"] * d["volts"])
+    return dict(v5=v5, i3=d["load3"], i5=buck_out, linear_in=linear_in, i12=buck_in, u1_ground=buck_in - buck_out,
+                u1_watts=d["volts"] * buck_in - v5 * buck_out, u2_watts=v5 * linear_in - 3.3 * d["load3"])
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
                                  flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
-                                 heat)}
+                                 heat, tree)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
-            "plane": plane_expected}
+            "plane": plane_expected, "tree": tree_expected}

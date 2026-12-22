@@ -5,7 +5,7 @@ The dataclasses are what the program works with. Pydantic reads the same annotat
 keys are ignored. Strictness applies to what is saved from a client (config_validate.py)."""
 from dataclasses import dataclass, field, fields
 from functools import lru_cache
-from typing import Dict, List, Literal, Optional, get_args, get_type_hints
+from typing import Dict, List, Literal, Optional, Union, get_args, get_type_hints
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from typing_extensions import Annotated, Required, TypedDict
@@ -16,6 +16,7 @@ Kind = Literal["power", "ground", "switching", "analog", "highspeed", "signal"] 
 Airflow = Literal["natural", "forced"]
 Fab = Literal["generic", "jlcpcb", "pcbway"]
 Mesh = Literal["triangles", "grid"]
+RegulatorType = Literal["linear", "switching", "isolated"]
 
 _NOTE = "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet."
 
@@ -46,6 +47,16 @@ Proposed = Annotated[List[str], Field(description=_NOTE)]
 CopperUm = _num("Copper thickness of one layer, µm.", "Must be a finite number > {gt}", gt=0)
 SoaValue = _num("Volts or amps.", "Must be a finite number", ge=0)
 SoaPoint = Annotated[List[SoaValue], Field(min_length=2, max_length=2)]
+PadName = Annotated[str, Field(strict=True, pattern=r"\S")]
+Amps = Annotated[float, Field(strict=True, allow_inf_nan=False, ge=0)]
+
+
+def _pads(description):
+    return Annotated[List[PadName], Field(min_length=1, description=description), Msg("Must be a list of pads (REF.NUM) of one net")]
+
+
+def _volts(description):
+    return _num(description, "Must be a finite number > {gt}", gt=0)
 
 _FINITE = "Must be a finite number"
 _FINITE_MIN = "Must be a finite number ≥ {ge}"
@@ -158,6 +169,45 @@ class Accept(TypedDict, total=False):
 
 
 @dataclass
+class SourceSettings:
+    """[sources.name]: where the power comes into the board."""
+    __pydantic_config__ = _table
+    supply: _pads("Pads (REF.NUM) the current enters the board through.") = None
+    ground: _pads("Pads it goes back through.") = None
+    volts: _volts("Voltage of the source, V.") = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class RegulatorSettings:
+    """[regulators.REF]: one regulator; what is absent is inferred from the schematic where possible."""
+    __pydantic_config__ = _table
+    type: Annotated[RegulatorType, Field(description="Kind of regulator; an isolated one has two grounds."),
+                    Msg("Must be {choices}")] = None
+    input: _pads("Pads the input current goes into the regulator through.") = None
+    output: _pads("Pads the output current comes out of (of a switching one: the inductor pads on the output net).") = None
+    ground: _pads("Ground pads (isolated: of the input side).") = None
+    output_ground: _pads("Ground pads of the output side; isolated only.") = None
+    volts: _volts("Output voltage, V.") = None
+    efficiency: _num("Efficiency of a switching or isolated regulator, 0 to 1 (no unit); 0.85 when absent.",
+                     "Must be above {gt} and at most {le}", gt=0, le=1) = None
+    quiescent_a: _num("Current a linear regulator draws for itself, A; 0 when absent.", _FINITE_MIN, ge=0) = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class LoadSettings:
+    """[loads.name]: something that draws current."""
+    __pydantic_config__ = _table
+    supply: _pads("Pads the load takes its current from.") = None
+    ground: _pads("Pads it returns it through.") = None
+    amps: Annotated[Union[Amps, Annotated[Dict[str, Amps], Field(min_length=1)]],
+                    Field(description="Current, A: one number, or a table {scenario = A}."),
+                    Msg("Must be a number ≥ 0, or a table {{scenario = A}}")] = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
 class RunSettings:
     """[run]: how to run the checks."""
     __pydantic_config__ = _table
@@ -179,6 +229,9 @@ class Settings:
     currents: Annotated[List[CurrentCase], Field(description="DC current cases.")] = None
     parts: Annotated[Dict[str, PartSettings], Field(description="By reference.")] = None
     heatsinks: Annotated[Dict[str, HeatsinkSettings], Field(description="By name.")] = None
+    sources: Annotated[Dict[str, SourceSettings], Field(description="Power tree: the sources, by name.")] = None
+    regulators: Annotated[Dict[str, RegulatorSettings], Field(description="Power tree: the regulators, by reference.")] = None
+    loads: Annotated[Dict[str, LoadSettings], Field(description="Power tree: the loads, by name.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
 
@@ -262,6 +315,9 @@ class Declared:
     corners: dict = field(default_factory=dict) # the worst case, keys of CORNER_FIELDS
     run: dict = field(default_factory=dict)     # the rest of [run], of RUN_FIELDS, and mesh; not part of the form
     corners_proposed: List[str] = field(default_factory=list)
+    sources: Dict[str, SourceSettings] = field(default_factory=dict)
+    regulators: Dict[str, RegulatorSettings] = field(default_factory=dict)
+    loads: Dict[str, LoadSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -274,13 +330,19 @@ class Declared:
 
         def case(c):
             return marked({k: v for k, v in vars(c).items() if k != "proposed" and (k != "scenario" or v != "main")}, c.proposed)
-        sinks = {n: clean(s) for n, s in self.heatsinks.items() if clean(s)}
-        return {**({"heatsinks": sinks} if sinks else {}),
+        def tables(group):
+            return {n: clean(s) for n, s in group.items() if clean(s)}
+        optional = {k: tables(getattr(self, k)) for k in ("heatsinks", *TREE)}
+        return {**{k: v for k, v in optional.items() if v},
                 **({"corners": marked(dict(self.corners), self.corners_proposed)} if self.corners else {}),
                 "environment": clean(self.environment),
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
                 "currents": [case(c) for c in self.currents],
                 "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
+
+
+TREE = ("sources", "regulators", "loads")     # the tables of the power tree
+TREE_TABLES = {"sources": SourceSettings, "regulators": RegulatorSettings, "loads": LoadSettings}
 
 
 def valid_corners(values):
@@ -325,4 +387,5 @@ def declared_from_dict(d: dict) -> Declared:
                     [dict(a) for a in d.get("accept", []) if isinstance(a, dict)],
                     valid,
                     _run_values(run) if isinstance(run, dict) else {},
-                    [k for k in _marks(Corners, corners) if k in valid])
+                    [k for k in _marks(Corners, corners) if k in valid],
+                    **{k: {n: _make(cls, s) for n, s in d.get(k, {}).items()} for k, cls in TREE_TABLES.items()})

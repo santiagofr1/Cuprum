@@ -79,6 +79,8 @@ function inputRows() {
   for (const c of config.currents) add("Currents", `${c.name} on ${c.net} (${c.scenario})`,
     { value: c.injections.map((i) => `${i.pad || `${i.x},${i.y} ${i.layer}`} ${i.amps} A`).join("; "),
       source: c.proposed?.includes("injections") ? "proposed" : "declared", why: "cuprum.toml" });
+  for (const c of config.tree?.cases || []) add("Currents", `${c.name} on ${c.net} (${c.scenario})`,
+    { value: c.injections.map((i) => `${i.pad} ${+i.amps.toPrecision(4)} A`).join("; "), source: c.source, why: c.why });
   return rows;
 }
 const inputs = inputRows();
@@ -214,7 +216,7 @@ function groupBlock(group, rows) {
   return h("details", { class: "group-block", open: true },
     h("summary", {}, h("span", { class: "gname" }, STRINGS.group[group]), FILTERS.filter(n).map((s) => badge(s, countText(n(s), s)))),
     h("div", { class: "gbody" }, h("p", { class: "group-sum" }, groupSummary(STRINGS.group[group], all)),
-      group === "Thermal" ? [thermalTable(all, focusPart), balanceTable(all)] : null),
+      group === "Thermal" ? [thermalTable(all, focusPart), balanceTable(all)] : null, group === "Current" ? powerTree(all) : null),
     rows.map(checkBlock));
 }
 

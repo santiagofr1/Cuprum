@@ -11,7 +11,7 @@ from pathlib import Path
 import tomlkit
 
 from ..files import write_atomic
-from .settings import SCHEMA, declared_from_dict
+from .settings import SCHEMA, TREE, declared_from_dict
 
 LOCK = threading.RLock()    # a migration never overwrites a save that happens meanwhile
 HEADER = "# Cuprum settings for {}. Only values you declared are stored; the rest is inferred on every run.\n"
@@ -73,7 +73,7 @@ def _view(declared) -> dict:
     return {"environment": d["environment"], "corners": d.get("corners", {}),
             "nets": {n: d["nets"][n] for n in sorted(d["nets"])}, "currents": d["currents"],
             "parts": {r: d["parts"][r] for r in sorted(d["parts"])},
-            "heatsinks": {n: d["heatsinks"][n] for n in sorted(d.get("heatsinks", {}))},
+            **{k: {n: d[k][n] for n in sorted(d.get(k, {}))} for k in ("heatsinks", *TREE)},
             "accept": declared.accepted, "run": run}
 
 
@@ -214,8 +214,11 @@ class _File:
             if k == "proposed":
                 continue
             if (isinstance(a, dict) or isinstance(b, dict)) and self.locate(path + (k,)):
-                self.table(path + (k,), a or {}, b or {})
-                continue
+                if all(v is None or isinstance(v, dict) for v in (a, b)):
+                    self.table(path + (k,), a or {}, b or {})
+                    continue
+                if isinstance(a, dict):             # a table that becomes a number: the table goes first
+                    self.table(path + (k,), a, {})
             if k in old and k in new and _same(a, b):
                 continue
             if k in new:
@@ -352,7 +355,7 @@ def edit(text, declared) -> str:
         for n in dict.fromkeys([*old[group], *new[group]]):
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("currents", old["currents"], new["currents"], lambda c: c.get("name"))
-    for group in ("parts", "heatsinks"):
+    for group in ("parts", "heatsinks", *TREE):
         for n in dict.fromkeys([*old[group], *new[group]]):
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("accept", old["accept"], new["accept"], lambda a: sorted((k, repr(v)) for k, v in a.items()))

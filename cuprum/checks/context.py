@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Callable, List
 
-from ..model.settings import source_of
+from ..model.settings import CurrentCase, source_of
 from ..engine import keys, registry
 from ..engine.registry import Artifact, register_artifact
 from ..engine.store import MISS, Store
@@ -34,15 +34,16 @@ def case_problem(c):
     return None
 
 
-def has_need(need, project, declared, nets, netlist):
-    """Is a data need met? `nets` is merged()['nets']. Needs no board, so the plan can be built while a run holds it."""
+def has_need(need, project, declared, merged, netlist):
+    """Is a data need met? `merged` is config.merged(). Needs no board, so the plan can be built while a run holds it."""
+    nets, tree = merged["nets"], merged["tree"]["cases"]
     if need == "currents":
-        return any(case_problem(c) is None for c in declared.currents)
+        return bool(tree) or any(case_problem(c) is None for c in declared.currents)
     if need == "v_max":
         vals = {n["v_max"]["value"] for n in nets if n["v_max"]["value"] is not None}
         return len(vals) >= 2
     if need == "heat":
-        return (any(case_problem(c) is None for c in declared.currents) or
+        return (bool(tree) or any(case_problem(c) is None for c in declared.currents) or
                 any((p.power_w or 0) > 0 for p in declared.parts.values()) or
                 any(c.fields.get("Cuprum_P") for c in netlist.components.values()))
     if need == "schematic":
@@ -67,7 +68,8 @@ class Case:
     fault: dict             # {value, source, why}
     declared_fault: bool = False
     scenario: str = "main"  # cases of one scenario happen at the same time
-    source: str = "declared"   # of its currents: declared | proposed
+    source: str = "declared"   # of its currents: declared | proposed | inferred (power tree)
+    why: str = ""              # of a case of the power tree: how its numbers were worked out
 
     @property
     def amps(self):
@@ -228,7 +230,7 @@ class Context:
     # ---- data availability ----
     def has(self, need):
         r = self.raw
-        return has_need(need, r.project, r.declared, r.merged["nets"], r.netlist)
+        return has_need(need, r.project, r.declared, r.merged, r.netlist)
 
     def missing(self, needs):
         return [n for n in needs if not self.has(n)]
@@ -332,7 +334,12 @@ class Context:
             out = []
             self.skipped = []
             fault_of = {c["name"]: c["fault_amps"] for c in self.merged["currents"]}
-            for i, c in enumerate(self.declared.currents):
+            hand = list(self.declared.currents)
+            tree = self.merged["tree"]["cases"]
+            made = hand + [CurrentCase(name=t["name"], net=t["net"], injections=t["injections"], scenario=t["scenario"]) for t in tree]
+            self.cache["case_settings"] = made
+            for i, c in enumerate(made):
+                t = tree[i - len(hand)] if i >= len(hand) else None
                 problem = case_problem(c)
                 if problem:
                     self.skipped.append((c.name, problem))
@@ -344,8 +351,10 @@ class Context:
                     else:
                         inj.append(dc.Injection(f"({it['x']:g}; {it['y']:g}) {it['layer']}", it["amps"],
                                                 point=(it["x"], it["y"], it["layer"])))
-                out.append(Case(i, c.name, c.net, inj, fault_of.get(c.name, {"value": 0, "source": "default", "why": ""}),
-                                bool(c.fault_amps), c.scenario, source_of(c, "injections")))
+                fault = self.raw.inferred.fault_amps(c.net).to_dict() if t else \
+                    fault_of.get(c.name, {"value": 0, "source": "default", "why": ""})
+                out.append(Case(i, c.name, c.net, inj, fault, bool(c.fault_amps), c.scenario,
+                                t["source"] if t else source_of(c, "injections"), t["why"] if t else ""))
             self.cache["cases"] = out
         return self.cache["cases"]
 
@@ -360,8 +369,9 @@ class Context:
         return out or {"main": []}
 
     def scenario_cfg(self, name):
-        """The declared CurrentCase objects of the solvable cases of a scenario (what part_power reads)."""
-        return [self.declared.currents[c.index] for c in self.scenarios().get(name, [])]
+        """The CurrentCase objects of the solvable cases of a scenario (what part_power reads)."""
+        found = self.scenarios().get(name, [])      # fills the cache
+        return [self.cache["case_settings"][c.index] for c in found]
 
     @property
     def triangles(self):
@@ -377,7 +387,7 @@ class Context:
         return self.artifact("dc", case.index)
 
     def case_prov(self, case, layer=None):
-        out = [self.prov(f"currents of case '{case.name}'", case.source)]
+        out = [self.prov(f"currents of case '{case.name}'", case.source) | ({"why": case.why} if case.why else {})]
         out += [self.copper_prov(n) for n in ([layer] if layer else self.stack.names)]
         return out
 

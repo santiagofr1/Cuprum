@@ -1,0 +1,25 @@
+schema = 1
+
+[environment]
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }
+
+[sources.input]
+supply = ["J1.1"]
+ground = ["J1.2"]
+volts = 12
+
+[regulators.U1]
+efficiency = 0.9
+
+[regulators.U2]
+quiescent_a = 0.005
+
+[loads.logic5]
+supply = ["J2.1"]
+ground = ["J2.2"]
+amps = 0.5
+
+[loads.logic3]
+supply = ["J3.1"]
+ground = ["J3.2"]
+amps = 0.3

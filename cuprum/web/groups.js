@@ -134,6 +134,37 @@ export function balanceTable(rows) {
   return el("div", { id: "energy-balance" }, el("h3", {}, BALANCE.title), blocks);
 }
 
+// ---- power tree (current.tree): source -> regulators -> loads, read only ----
+const TREE = { title: "Power tree", unfed: "Not fed by anything in the tree", unknown: "not computed",
+  lost: { source: "gives", regulator: "dissipates", load: "takes" }, in: "in", out: "out" };
+
+export function powerTree(rows) {
+  const check = rows.find((r) => r.id === "current.tree");
+  const nodes = (check && check.data && check.data.nodes) || [];
+  if (!nodes.length) return null;
+  const scenarios = check.data.scenarios;
+  const value = (v, unit) => (v === null || v === undefined ? TREE.unknown : `${+v.toPrecision(3)} ${unit}`);
+  const line = (n, s) => [scenarios.length > 1 ? `${s}:` : "",
+    n.kind === "regulator" ? `${TREE.in} ${value(n.amps[s], "A")}, ${TREE.out} ${value(n.amps_out[s], "A")},` : `${value(n.amps[s], "A")},`,
+    `${TREE.lost[n.kind]} ${value(n.watts[s], "W")}`].filter(Boolean).join(" ");
+  const seen = new Set();
+  const block = (n) => {
+    if (seen.has(n.id)) return null;
+    seen.add(n.id);
+    const kids = nodes.filter((c) => c.parent === n.id).map(block).filter(Boolean);
+    return el("li", {}, el("div", { class: `tree-node tree-${n.kind}`, title: n.why || null },
+      el("strong", {}, n.label), el("span", { class: "muted" }, ` ${[n.net, n.volts === null ? "" : `${+n.volts.toPrecision(4)} V`].filter(Boolean).join(" · ")} `),
+      el("span", { class: `tag src-${n.source}` }, n.source),
+      scenarios.map((s) => el("div", { class: "small" }, line(n, s)))),
+      kids.length ? el("ul", {}, kids) : null);
+  };
+  const list = (items) => (items.length ? el("ul", { class: "tree" }, items) : null);
+  const roots = list(nodes.filter((n) => n.kind === "source").map(block).filter(Boolean));
+  const unfed = nodes.filter((n) => n.kind !== "source" && !nodes.some((p) => p.id === n.parent)).map(block).filter(Boolean);
+  const rest = list([...unfed, ...nodes.filter((n) => !seen.has(n.id)).map(block).filter(Boolean)]);
+  return el("div", { id: "power-tree" }, el("h3", {}, TREE.title), roots, rest ? [el("h4", {}, TREE.unfed), rest] : null);
+}
+
 // the map a group opens with: the first of its kind, on F.Cu when that scenario or case has it
 export function defaultMap(group, overlays) {
   const kind = overlays.filter((o) => o.id.startsWith(MAP_KIND[group] || ""));

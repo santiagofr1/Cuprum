@@ -13,6 +13,7 @@ from .checks import selection
 from .config import Ctx, inferred_json, load_declared, merged, migrate_project, save_declared, toml_path, toml_revision, validate
 from .files import write_atomic
 from .infer import infer
+from .model.settings import TREE
 from .ingest import load_board
 from .project import find_project
 from .results import REPORT, latest, read, run_folder
@@ -210,7 +211,7 @@ class BoardStore:
         st = self.state
         pads = {p["id"]: p["net"] for p in st.facts["pads"]}
 
-        ctx = Ctx(st.facts["nets"], st.facts["layers"], pads.get, st.point_in_net)
+        ctx = Ctx(st.facts["nets"], st.facts["layers"], pads.get, st.point_in_net, {p["ref"] for p in st.facts["pads"]})
         declared, errors = validate(raw, ctx)
         if errors:
             return None, errors
@@ -219,6 +220,9 @@ class BoardStore:
                 raise Conflict(CONFLICT)
             old = load_declared(st.project)                             # the form sends neither [run] nor [[accept]]
             declared.checks, declared.accepted, declared.run = old.checks, old.accepted, old.run
+            for key in TREE:                                            # nor the power tree: kept unless the body has it
+                if key not in raw:
+                    setattr(declared, key, getattr(old, key))
             save_declared(st.project, declared)
         return self._config(st), []
 

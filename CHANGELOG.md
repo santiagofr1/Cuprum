@@ -4,6 +4,8 @@
 
 ### Added
 
+- `--import-kipi FILE`: the sources, regulators, loads and series links of a KiPI setup (`<board>.kipi-setup.yml`) go
+  into `cuprum.toml`, marked as proposed; what is already declared is kept, and what has no equivalent is listed.
 - `AGENTS.md`: how an agent fills `cuprum.toml`, key by key. `--list` prints the nets, pads and inferred values as JSON,
   and `--validate` checks the file against the schema and the board without writing anything.
 - Point to point resistance: click two pads or points of a net (or `--resistance END END` on the command line) and get the

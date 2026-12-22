@@ -18,8 +18,10 @@ if [ "$use_docker" = 1 ]; then
     case "$prev" in
       --port) port="$a"; prev=""; continue ;;                          # chosen again below, once a free one is known
       --only|--skip) passed+=("$a"); prev=""; continue ;;
+      --import-kipi) passed+=("$(cd "$CALLER" && readlink -f "$a")"); prev=""; continue ;;    # inside the project's folder
     esac
     case "$a" in
+      --import-kipi) run=1; prev="$a"; passed+=("$a") ;;
       --port|--only|--skip) prev="$a"; [ "$a" = "--port" ] || passed+=("$a") ;;
       --run|--list|--validate) run=1; passed+=("$a") ;;      # headless: no port, no browser
       --no-browser) browser=0 ;;

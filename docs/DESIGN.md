@@ -525,6 +525,40 @@ effective = nominal x (1 - accuracy) - copper on the supply - copper on the retu
   With `[corners]` the check also runs with the thinnest copper, the highest currents and resistivity; link resistances and
   accuracies stay as declared.
 
+## Import of a KiPI setup (kipi.py)
+
+`--import-kipi FILE` reads `<board>.kipi-setup.yml` (`format_version` 2 or lower, written against KiPI 1.0.3, the format
+its `AGENTS.md` and `PISetup.from_dict` define) with `yaml.safe_load`; no KiPI code is used. A pin reference with an empty
+`pins` list is every pad of the part on that net.
+
+| KiPI | cuprum.toml |
+|---|---|
+| `vrms`, `kind: source` (or none) | `[sources.NAME]`: `supply` = `output`, `ground`, `volts`, `accuracy_pct` |
+| `vrms`, `kind: ldo` / `smps` / `isolated` | `[regulators.REF]`: `type` linear / switching / isolated, `input`, `output`, `ground` (isolated: `output_ground`, and `input_ground` is `ground`), `volts` |
+| `efficiency` (switching, isolated), `quiescent_a` (linear) | the same keys |
+| `acc_min`, `acc_max` | `accuracy_pct`, when the same above and below |
+| `sense`, `ground_sense` | `sense`, `sense_ground` |
+| `phases` | their pads merged, when each side stays on one net |
+| `loads` | `[loads.NAME]`: `supply`, `ground`, `amps` = `current`; each of its `groups` is a load `NAME GROUP` |
+| `tol_min`, `tol_max` | `tolerance_pct` when the same above and below, else `v_min` from the lower end |
+| `links` with two sides on one part | `[links.REF]`: `a`, `b`, `ohms` = `resistance` (none for a diode model) |
+| the nets those use | `[nets."NAME"] kind` = `power` or `ground` |
+| `thermal`, when `enabled` | `[environment]` `ambient_c`, `airflow`, `air_speed_ms` |
+
+`REF` of a regulator is the part that `cuprum.toml` or the schematic already feeds the output net with, else the part of
+its `input` pins (then `ground`, `output`). `NAME` is the name in KiPI.
+
+Not translated, and named in the report: negative rails; loads that feed current into a rail; parts with more than two
+sides; dropout, input range, current limit, load line, bandwidth, mesh sense; the upper end of an uneven tolerance, DC
+and AC shares of one; series inductance and SPICE models; nets in scope that nothing uses, excluded nets; capacitors,
+probes, packages, Coupled Noise; mesh, via, AC and report settings, stackup, temperature limits; unknown keys.
+
+Every value written is added to the `proposed` list of its table and followed by `# from KiPI`. A value the file already
+has is never changed (a different one is reported). A whole table is left alone when the file has one of that name on
+other pads, a source or load of another name on some of the same supply pads, or a link with `enabled = false`. Running
+it again writes nothing. The result is then checked as `--validate` does; a value KiPI does not have (a load without
+ground pins) stays missing and is reported there.
+
 ## Inference (infer.py)
 
 `infer(project, board_facts, netlist)` returns an `Inferred` in which every value is

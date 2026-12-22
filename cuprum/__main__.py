@@ -1,5 +1,5 @@
 """Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST] [--quick] [--jobs N]] [--snapshot FILE] [--resistance END END]
-[--list] [--validate]."""
+[--list] [--validate] [--import-kipi FILE]."""
 import argparse
 import json
 import re
@@ -107,6 +107,23 @@ def run_agent(project, listing):
     return 1 if result["errors"] or result["power_tree_errors"] else 0
 
 
+def run_import(project, path):
+    """--import-kipi: translate a KiPI setup into cuprum.toml, then validate it. Exit 1 when either has errors."""
+    from . import agents, kipi
+    try:
+        result = kipi.import_setup(project, path)
+        check = agents.validate_project(project)
+    except kipi.KipiError as e:
+        print(f"Cuprum: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # a board that cannot be read
+        print(f"Cuprum: could not import into {project.pcb}: {e}", file=sys.stderr)
+        return 1
+    print(kipi.report(result))
+    print(agents.report(check))
+    return 1 if check["errors"] or check["power_tree_errors"] else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
     ap.add_argument("--version", action="version", version=version_line())
@@ -123,6 +140,8 @@ def main(argv=None):
                     help="print the resistance between two ends of a net, each a pad REF.NUM or a point x,y,layer")
     ap.add_argument("--list", action="store_true", help="print the nets, their pads, the parts and the inferred values as JSON")
     ap.add_argument("--validate", action="store_true", help="check cuprum.toml against the schema and the board; writes nothing")
+    ap.add_argument("--import-kipi", metavar="FILE",
+                    help="add to cuprum.toml the power tree of a KiPI setup (<board>.kipi-setup.yml), marked as proposed")
     # a point with a negative x is not an option
     args = ap.parse_args([" " + a if re.match(r"-[\d.]+,", a) else a for a in (sys.argv[1:] if argv is None else argv)])
 
@@ -147,6 +166,9 @@ def main(argv=None):
         print("Cuprum: --list and --validate need a project, one at a time, without --run, --snapshot or --resistance",
               file=sys.stderr)
         return 1
+    if args.import_kipi and (args.run or args.snapshot or args.resistance or args.list or args.validate or not args.project):
+        print("Cuprum: --import-kipi needs a project, without --run, --snapshot, --resistance, --list or --validate", file=sys.stderr)
+        return 1
     project = None
     if args.project:
         try:
@@ -154,6 +176,8 @@ def main(argv=None):
         except ProjectError as e:
             print(f"Cuprum: {e}", file=sys.stderr)
             return 1
+    if args.import_kipi:
+        return run_import(project, args.import_kipi)
     if args.list or args.validate:
         return run_agent(project, args.list)
     if args.snapshot:

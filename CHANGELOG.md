@@ -4,6 +4,8 @@
 
 ### Added
 
+- `AGENTS.md`: how an agent fills `cuprum.toml`, key by key. `--list` prints the nets, pads and inferred values as JSON,
+  and `--validate` checks the file against the schema and the board without writing anything.
 - Point to point resistance: click two pads or points of a net (or `--resistance END END` on the command line) and get the
   resistance of the copper between them, the drop at 1 A and the maps of that current. Nothing is saved.
 - Power tree: declare the sources and loads (`[sources]`, `[loads]`) and Cuprum works out the current of every net from the

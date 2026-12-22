@@ -1,5 +1,7 @@
-"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST] [--quick] [--jobs N]] [--snapshot FILE] [--resistance END END]."""
+"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST] [--quick] [--jobs N]] [--snapshot FILE] [--resistance END END]
+[--list] [--validate]."""
 import argparse
+import json
 import re
 import sys
 import webbrowser
@@ -90,6 +92,21 @@ def run_resistance(project, a, b):
     return 0
 
 
+def run_agent(project, listing):
+    """--list: the board as JSON. --validate: check the toml; exit 1 with the errors by path. Neither writes anything."""
+    from . import agents
+    try:
+        if listing:
+            print(json.dumps(agents.list_project(project), indent=1, ensure_ascii=False))
+            return 0
+        result = agents.validate_project(project)
+    except Exception as e:  # a board that cannot be read
+        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+        return 1
+    print(agents.report(result))
+    return 1 if result["errors"] or result["power_tree_errors"] else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
     ap.add_argument("--version", action="version", version=version_line())
@@ -104,6 +121,8 @@ def main(argv=None):
     ap.add_argument("--snapshot", metavar="FILE.cuprum", help="save what Cuprum reads from the project in one file, which opens without KiCad")
     ap.add_argument("--resistance", nargs=2, metavar="END",
                     help="print the resistance between two ends of a net, each a pad REF.NUM or a point x,y,layer")
+    ap.add_argument("--list", action="store_true", help="print the nets, their pads, the parts and the inferred values as JSON")
+    ap.add_argument("--validate", action="store_true", help="check cuprum.toml against the schema and the board; writes nothing")
     # a point with a negative x is not an option
     args = ap.parse_args([" " + a if re.match(r"-[\d.]+,", a) else a for a in (sys.argv[1:] if argv is None else argv)])
 
@@ -123,6 +142,11 @@ def main(argv=None):
     if args.resistance and (args.run or args.snapshot or not args.project):
         print("Cuprum: --resistance needs a project, without --run or --snapshot", file=sys.stderr)
         return 1
+    if (args.list or args.validate) and (args.run or args.snapshot or args.resistance or args.list and args.validate
+                                         or not args.project):
+        print("Cuprum: --list and --validate need a project, one at a time, without --run, --snapshot or --resistance",
+              file=sys.stderr)
+        return 1
     project = None
     if args.project:
         try:
@@ -130,6 +154,8 @@ def main(argv=None):
         except ProjectError as e:
             print(f"Cuprum: {e}", file=sys.stderr)
             return 1
+    if args.list or args.validate:
+        return run_agent(project, args.list)
     if args.snapshot:
         return save_snapshot(project, args.snapshot)
     if args.resistance:

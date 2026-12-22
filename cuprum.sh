@@ -21,7 +21,7 @@ if [ "$use_docker" = 1 ]; then
     esac
     case "$a" in
       --port|--only|--skip) prev="$a"; [ "$a" = "--port" ] || passed+=("$a") ;;
-      --run) run=1; passed+=("$a") ;;
+      --run|--list|--validate) run=1; passed+=("$a") ;;      # headless: no port, no browser
       --no-browser) browser=0 ;;
       -*) passed+=("$a") ;;
       *) if [ -z "$project" ]; then

@@ -47,7 +47,7 @@ def results_dir(project):
     return own if own.is_dir() or _own_toml(project).exists() or _shared_folder(project) else base
 
 
-def _read_path(project):
+def read_path(project):
     """The file the declared values are read from: the one toml_path names, or cuprum.toml while that does not exist yet."""
     path = toml_path(project)
     return path if path.exists() else project.dir / TOML_NAME
@@ -55,12 +55,12 @@ def _read_path(project):
 
 def load_declared(project):
     """The declared values of a project. A shared folder without <name>.cuprum.toml yet reads cuprum.toml."""
-    return load_toml(_read_path(project))
+    return load_toml(read_path(project))
 
 
 def migrate_project(project):
     """Bring the file the values are read from up to date (before its revision is told to anyone)."""
-    path = _read_path(project)
+    path = read_path(project)
     if path.exists():
         settings_file.open_text(path)
 
@@ -68,7 +68,7 @@ def migrate_project(project):
 def toml_revision(project):
     """sha256 (hex) of the bytes of the file the declared values are read from; "" when there is none."""
     try:
-        return hashlib.sha256(_read_path(project).read_bytes()).hexdigest()
+        return hashlib.sha256(read_path(project).read_bytes()).hexdigest()
     except FileNotFoundError:
         return ""
 
@@ -100,7 +100,7 @@ def save_toml(path, declared: Declared, project_name="", base=None):
 
 
 def save_declared(project, declared: Declared):
-    save_toml(toml_path(project), declared, project.name, base=_read_path(project))
+    save_toml(toml_path(project), declared, project.name, base=read_path(project))
 
 
 # ---- merge for the form ----

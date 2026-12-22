@@ -56,6 +56,8 @@ the recent ones and browses folders. `--run` prints one line per check
 selected in `cuprum.toml` (all by default); `--only` replaces that selection and `--skip` removes from it, without
 changing the file.
 
+An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and `--list` and `--validate`.
+
 ## Docker
 
 No KiCad on the machine? `./cuprum.sh --docker [project]` runs Cuprum in an image based on `kicad/kicad:10.0` (it only needs docker; the first

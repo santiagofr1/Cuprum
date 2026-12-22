@@ -103,14 +103,14 @@ def check_plan(project, inp):
     """[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]
     for the Run tab."""
     declared = load_declared(project)
-    nets = merged(project, inp.facts, inp.netlist, inp.inferred, declared)["nets"]
+    m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
     checks = all_checks()
     chosen = selection(declared.checks, checks)
     times = last_ran(project, [c.id for c in checks if c.selectable])
     out = []
     for c in checks:
         miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]}
-                for n in c.needs if not has_need(n, project, declared, nets, inp.netlist)]
+                for n in c.needs if not has_need(n, project, declared, m, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None, "selectable": c.selectable,
                     "selected": not c.selectable or c.id in chosen, "last_elapsed_s": times[c.id][1] if c.id in times else None})

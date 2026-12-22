@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from ..engine.registry import Artifact, register_artifact
-from ..config import PartSettings, is_heatsinked, sink_of
+from ..config import PartSettings, is_heatsinked, sink_of, tree_power
 from ..model.settings import source_of
 from ..infer_parts import part_power
 from ..solvers import thermal_board as tb
@@ -28,13 +28,16 @@ def _eff(declared, ref, attr, inferred):
     return v if v is not None else inferred
 
 
-def _power(ctx, ref, cases) -> Value:
-    """Power of a part in the scenario of `cases`: declared, else its field, else what the currents say."""
+def _power(ctx, ref, cases, scenario) -> Value:
+    """Power of a part in a scenario: declared, else its field, else the power tree, else what the currents say."""
     d = ctx.declared.parts.get(ref)
     if d is not None and d.power_w is not None:
         return Value(**stated(d.power_w, "power_w" in d.proposed))
     p = ctx.inferred.parts[ref]
-    return p.power_w if p.power_w.known else part_power(ctx.inferred, ref, cases)
+    if p.power_w.known:
+        return p.power_w
+    found = tree_power(ctx.merged["tree"], ref, scenario)
+    return found if found.known else part_power(ctx.inferred, ref, cases)
 
 
 def part_rows(ctx, scenario):
@@ -43,7 +46,7 @@ def part_rows(ctx, scenario):
     rows, missing = [], []
     for ref, p in ctx.inferred.parts.items():
         d = ctx.declared.parts.get(ref)
-        power = _power(ctx, ref, cases)
+        power = _power(ctx, ref, cases, scenario)
         if not power.known:
             if p.candidate or d:
                 missing.append(ref)
@@ -62,7 +65,7 @@ def sink_rows(ctx, scenario) -> List[dict]:
     heatsink Ts = ambient + θsa × ΣP of the parts on it, case Tc = Ts + P × θcs, junction Tj = Tc + P × θjc. What cannot be
     computed is None and `missing` names why; one part of unknown power leaves its whole heatsink without a temperature."""
     cases = ctx.scenario_cfg(scenario)
-    on = {ref: (sink_of(ctx.declared, ref), _power(ctx, ref, cases)) for ref, p in ctx.inferred.parts.items()
+    on = {ref: (sink_of(ctx.declared, ref), _power(ctx, ref, cases, scenario)) for ref, p in ctx.inferred.parts.items()
           if is_heatsinked(ctx.declared, ref, p)}
     ambient = ctx.env("ambient_c")
     out = []

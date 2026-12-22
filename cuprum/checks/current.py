@@ -169,6 +169,25 @@ def _density(ctx):
     return Result(status, summary, findings, overlays, {"rows": rows})
 
 
+def _tree(ctx):
+    """What the power tree computed and what it could not."""
+    tree = ctx.merged["tree"]
+    if not (tree["nodes"] or tree["errors"] or tree["problems"]):
+        return Result("info", "no power tree: declare [sources], [regulators] and [loads] in cuprum.toml")
+    findings = [Finding("error", e, {}, [ctx.prov("power tree of cuprum.toml", "declared")]) for e in tree["errors"]]
+    findings += [Finding("warning", p, {}, [ctx.prov("power tree of cuprum.toml", "declared")]) for p in tree["problems"]]
+    findings += [Finding("info", f"Case '{c['name']}': {c['why']}", {"net": c["net"]}, [ctx.prov(f"currents of case '{c['name']}'", c["source"])])
+                 for c in tree["cases"]]
+    n = len(tree["cases"])
+    summary = f"{n} current case{'' if n == 1 else 's'} computed"
+    if tree["errors"]:
+        summary += f"; {len(tree['errors'])} errors"
+    if tree["problems"]:
+        summary += f"; {len(tree['problems'])} not computed or to check"
+    status = "fail" if tree["errors"] else "warn" if tree["problems"] else "pass"
+    return Result(status, summary, findings, [], {"nodes": tree["nodes"], "scenarios": tree["scenarios"]})
+
+
 def _capacity(ctx):
     """Narrowest neck along each power net without a current case."""
     declared = {c.net for c in ctx.cases()}
@@ -297,6 +316,7 @@ register_artifact(Artifact("sections", case_indices, lambda ctx, i: ctx.artifact
                            needs=lambda ctx, i: [("dc", i)]))
 CASES = ("board", "settings.stackup", "settings.environment", "settings.currents", "dc")
 register(
+    Check("current.tree", "Current", "Power tree", [], _tree, inputs=("settings.currents",)),
     Check("current.density", "Current", "Current density", ["currents"], _density, inputs=(*CASES, "sections"), cost="slow", corners=True),
     Check("current.capacity", "Current", "Capacity without data", [], _capacity, cost="slow",
           inputs=("board", "settings.nets", "settings.stackup", "settings.environment", "settings.currents"), corners=True),

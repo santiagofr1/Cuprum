@@ -4,6 +4,9 @@
 
 ### Added
 
+- Power tree: declare the sources and loads (`[sources]`, `[loads]`) and Cuprum works out the current of every net from the
+  loads up, through linear, switching and isolated regulators, found in the schematic or declared (`[regulators]`). Those
+  currents are checked like the declared ones, regulators get their dissipation, and the Run tab and the report draw the tree.
 - Worst case: declare the copper tolerance, the highest ambient and the highest currents, and the checks run with them too. The summary says both results.
 - Any finding can be accepted by its id, with a reason, in `[[accept]]`.
 - The values of every map are saved as `.npz`, to open with numpy.

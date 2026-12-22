@@ -64,6 +64,29 @@ proposed = ["power_w", "sense_ref"]
 theta_sa = 2
 proposed = ["theta_sa"]
 
+[sources.input]
+supply = ["J1.1"]
+ground = ["J1.2"]
+volts = 12
+proposed = ["volts"]
+
+[regulators.U1]
+type = "switching"
+input = ["U1.2"]
+output = ["L1.2"]
+ground = ["U1.4", "U1.9"]
+output_ground = ["U1.4"]
+volts = 5
+efficiency = 0.9
+quiescent_a = 0.01
+proposed = ["efficiency"]
+
+[loads.logic]
+supply = ["J2.1"]
+ground = ["J2.2"]
+amps = { idle = 0.1, full = 1.5 }
+proposed = ["amps"]
+
 [[accept]]
 rule = "some.rule"
 ref = "R1"
@@ -331,7 +354,9 @@ def test_json_schema_covers_every_key():
     walk(schema, ())
     used = set()
     for path in keys_of(tomllib.loads(EVERYTHING) | {"schema": 1}):
-        if path[0] in ("nets", "parts", "heatsinks") and len(path) > 1:
+        if path[:2] == ("loads", "logic") and "amps" in path[2:-1]:
+            continue                        # scenario names are free
+        if path[0] in ("nets", "parts", "heatsinks", *settings.TREE) and len(path) > 1:
             path = (path[0], "*", *path[2:])
         if path[-1] != "*" and "copper_um" not in path[:-1]:
             used.add(path)

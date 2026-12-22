@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 from typing import get_args
 
-from . import corners
+from . import corners, power_tree
 from .files import write_atomic
 from .infer import KIND_ORDER, infer, name_voltage
 from .infer_currents import propose_pads
@@ -110,9 +110,21 @@ def _pick(table, key, inferred: Value) -> dict:
     return inferred.to_dict() if value is None else stated(value, key in table.proposed)
 
 
-def _worst_power(inf, ref, currents) -> Value:
+def tree_power(tree, ref, scenario) -> Value:
+    """Dissipation of a regulator in a scenario as the power tree has it; missing when it does not."""
+    found = tree["power"].get(scenario, {}).get(ref)
+    return Value(**found) if found else Value()
+
+
+def _worst_power(inf, ref, currents, tree) -> Value:
     """Highest power of a part over the scenarios (each scenario uses its own cases together)."""
     best = Value()
+    for name in tree["power"]:
+        v = tree_power(tree, ref, name)
+        if v.known and (not best.known or v.value > best.value):
+            best = v
+    if best.known:
+        return best
     for name in dict.fromkeys(c.scenario for c in currents):
         v = part_power(inf, ref, [c for c in currents if c.scenario == name])
         if v.known and (not best.known or v.value > best.value):
@@ -184,6 +196,7 @@ def _merged_nets(inf, declared) -> list:
 def merged(project, board, netlist, inf=None, declared=None) -> dict:
     inf = inf or infer(project, board, netlist)
     declared = declared or load_declared(project)
+    tree = power_tree.build(declared, board, netlist, inf)
     env = {k: _pick(declared.environment, k, inf.environment[k]) for k in ENV_FIELDS}
     nets = _merged_nets(inf, declared)
     nets.sort(key=lambda x: (KIND_ORDER.index(x["kind"]["value"]) if x["kind"]["value"] in KIND_ORDER else 99, x["name"]))
@@ -196,11 +209,11 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     parts = []
     for ref, p in inf.parts.items():
         d = declared.parts.get(ref)
-        if not (p.candidate or d or is_heatsinked(declared, ref, p)):
+        if not (p.candidate or d or is_heatsinked(declared, ref, p) or any(ref in s for s in tree["power"].values())):
             continue
         power = p.power_w
         if not power.known:
-            power = _worst_power(inf, ref, declared.currents)
+            power = _worst_power(inf, ref, declared.currents, tree)
         row = {"ref": ref, "value": p.value, "footprint": p.footprint, "package": p.package, "role": p.role,
                "candidate": p.candidate, "why_candidate": p.why_candidate,
                "power_w": _pick(d, "power_w", power),
@@ -220,7 +233,8 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     return {"environment": env, "stackup": stackup, "corners": corners.merged_corners(declared, env["ambient_c"]["value"]),
             "nets": nets, "currents": currents, "parts": parts, "heatsinks": _heatsinks(declared, inf),
             "pad_proposals": propose_pads(board, netlist, inf, {n["name"]: n["kind"]["value"] for n in nets}),
-            "scenarios": list(dict.fromkeys(c.scenario for c in declared.currents)) or ["main"],
+            "scenarios": list(dict.fromkeys([c.scenario for c in declared.currents] + [c["scenario"] for c in tree["cases"]])) or ["main"],
+            "tree": tree,
             "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
                             "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],
             "fuses": inf.fuses, "declared": declared.to_dict(),

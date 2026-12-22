@@ -62,6 +62,7 @@ cuprum/
                           parse_value / parse_rating
   infer.py                inference of nets and regulators (see "Inference"); infer_parts.py: heat
                           candidates, limits, ratings, part_power()
+  model/circuit.py        the power tree and its solve; power_tree.py completes it from the schematic
   model/settings.py       the schema of cuprum.toml (dataclasses read by pydantic), declared_from_dict(), json_schema()
   model/settings_file.py  cuprum.toml on disk: edits that keep comments and order (tomlkit), schema versions, migrations
   config.py               which file a project uses, load/save, merged();
@@ -362,6 +363,33 @@ theta_sa = 0.4            # K/W heatsink to ambient, with the airflow the owner 
 checks = ["integrity.drc", "current.density"]
 ```
 
+**Power tree.** `[sources.NAME]`, `[regulators.REF]` and `[loads.NAME]` say where the power comes in, what converts it
+and what takes it; see "Power tree". A pad list holds pads of one net, and a current is split evenly among them.
+
+```toml
+[sources.input]
+supply = ["J1.1"]         # the current enters the board here
+ground = ["J1.2"]         # and goes back here
+volts = 12
+
+[regulators.U1]           # optional: a regulator found in the schematic is in the tree without a table
+type = "switching"        # linear | switching | isolated
+input = ["U1.2"]
+output = ["L1.2"]         # switching: the inductor pads on the output net
+ground = ["U1.4", "U1.9"]
+# output_ground = [...]   # isolated only: the ground of the output side
+volts = 5                 # output
+efficiency = 0.9          # switching and isolated
+# quiescent_a = 0.005     # linear
+
+[loads.logic]
+supply = ["J2.1"]
+ground = ["J2.2"]
+amps = 0.5                # or { idle = 0.1, full = 1.5 }: one current per scenario
+```
+
+The web form does not send these three tables (there is no editor yet): a save from it keeps them as they are.
+
 **Schema.** `model/settings.py` is the only place that says which keys exist, their type, unit, meaning and limits: a
 dataclass per table with annotated fields. `problem()` validates one value with pydantic, `json_schema()` describes a whole
 file (descriptions included, unknown keys not allowed). Reading a file stays lenient: unknown keys are ignored, and so are
@@ -404,6 +432,32 @@ and ≥ 0 where it makes sense; `sink` is a non-empty name; a heatsink holds onl
 **Heatsinks.** `merged()` gives every part `theta_jc` and `theta_cs` (declared or missing) and `sink` (declared, else the ref
 as a `default`), lists every heatsinked part (also those that are no heat candidates), and adds `heatsinks`:
 `[{name, theta_sa, parts}]`, the heatsinks in use plus any other declared one.
+
+## Power tree (model/circuit.py, power_tree.py)
+
+`power_tree.build` completes the tables with the schematic, `model/circuit.py` solves them (pure functions), and the
+result is `merged()["tree"]`: `cases`, `power`, `nodes`, `problems`, `errors`, `scenarios`. It is empty without tables.
+
+- **What is inferred** for a regulator: its type, input pins (VIN/IN/VI), output (the inductor pads on the output net of
+  a switching one, else the OUT pins), ground pins, output voltage (as in "Inference", else the voltage in the net name).
+  Defaults, said in the `why`: efficiency 0.85, quiescent current 0. Isolated regulators are declared, with their two
+  grounds. A regulator of the schematic that shares no net with the tree is left out.
+- **Solve**, per scenario, from the loads up: linear Iin = Iout + Iq; switching and isolated
+  Iin = Vout·Iout / (efficiency·Vin). The ground of a regulator takes Iin − Iout (positive enters the net); an isolated
+  one +Iin on the input side and −Iout on the output side. Every net adds up to 0.
+- **Cases**: one per net and scenario, named `tree <net>` (`tree <net> (<scenario>)` outside `main`), with source
+  `inferred`, or `proposed` when a proposed value takes part, and a `why`. The switch node of a buck gets its own: in at
+  the SW pin, out at the inductor, the output current (DC average). Every check reads them like `[[currents]]`; those
+  take no part in the tree and both add up in a scenario. A load whose table does not name a scenario draws 0 A in it
+  (said in the run). `[corners] current_factor` multiplies the loads and the tree is solved again.
+- **Dissipation** of a regulator is Vin·Iin − Vout·Iout: its power for the thermal checks when neither `power_w` nor a
+  `Cuprum_P` field give one.
+- **Not computed, never guessed**: a net with consumers that nothing feeds (series parts are not followed), an unknown
+  current and everything above it, the ground nets such a current returns through, and ground nets whose currents do not
+  add up to 0 (two grounds joined by a part). A loop, two supplies on one net or a wrong table are errors; after a wrong
+  table nothing is computed. Only positive rails are meant.
+- The check `current.tree` reports all this and carries the blocks source → regulators → loads that the Run tab and the
+  report draw (`powerTree` in `groups.js`), read only.
 
 ## Inference (infer.py)
 
@@ -550,6 +604,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Integrity | ERC | `kicad-cli sch erc --format json`; schematic coordinates are not board coordinates, so a finding carries `where.sheet`, `where.refs` (the symbols it names that have a footprint on the board; power symbols have none) and, for two names on one net, `where.net` (the first of them that is a board net) | no errors |
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole-to-copper, silk text) plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding), then the cross section through every live cell (`solvers/sections.py`): the signed current that crosses it vs the IPC-2221 current (k 0.048 outer, 0.024 inner) of its width for `copper_rise_c`; cells within 1 mm of an injection pad get no verdict (sections of other cells may cross those zones); a finding gives the width, the current, x, y and the nearest pad of the case net ("near J1.2 at (x, y)"), one per hot region and per section. Concentration peaks apart, as info (at most 10): a cell at least 2.5 times denser than the average of its own section and denser than IPC allows per mm of that section | max section ratio ≤ 1 (warn > 0.8); peaks never change it |
+| Current | Power tree | what `power_tree.build` could and could not compute (see "Power tree") | fail on errors, warn on anything not computed |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
 | Current | Thermal reliefs | spokes of pads in a current path: solver current vs spoke capacity | ≤ 1 |

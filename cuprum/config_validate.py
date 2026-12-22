@@ -1,7 +1,7 @@
 """Validation of declared values before saving (messages in English, with the field path). What a value may be comes
 from the schema (model/settings.py); here is only what depends on the board or on several values."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
-                             CopperUm, declared_from_dict, message, names, problem, proposable)
+                             TREE_TABLES, CopperUm, declared_from_dict, message, names, problem, proposable)
 
 TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
 
@@ -9,8 +9,9 @@ TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client m
 class Ctx:
     """What validation needs to know about the board."""
 
-    def __init__(self, net_names, layers, pad_net, point_in_net):
+    def __init__(self, net_names, layers, pad_net, point_in_net, refs=None):
         self.net_names, self.layers, self.pad_net, self.point_in_net = set(net_names), list(layers), pad_net, point_in_net
+        self.refs = None if refs is None else set(refs)
 
     def pad(self, ref):
         return self.pad_net(ref) if isinstance(ref, str) else None
@@ -91,9 +92,41 @@ def validate(raw, ctx: Ctx):
         if not name.strip():
             err(f"heatsinks.{name}", "The heatsink needs a name")
         _fields(f"heatsinks.{name}", HeatsinkSettings, s, err)
+    for key, cls in TREE_TABLES.items():
+        for name, s in dict_of(key).items():
+            _element(f"{key}.{name}", cls, name, s, ctx, err)
     if errs:
         return None, errs
     return declared_from_dict(raw), []
+
+
+REQUIRED = {"SourceSettings": ("supply", "ground", "volts"), "LoadSettings": ("supply", "ground", "amps"), "RegulatorSettings": ()}
+
+
+def _element(p, cls, name, s, ctx, err):
+    """One table of the power tree."""
+    def pads(path, v):
+        nets = [ctx.pad(x) for x in v]
+        missing = [x for x, n in zip(v, nets) if n is None]
+        if missing:
+            err(path, f"Pad {missing[0]} does not exist on the board")
+        elif len(set(nets)) > 1:
+            err(path, "The pads of a list must be on one net, not on " + " and ".join(sorted(set(nets))))
+    if not name.strip():
+        err(p, "It needs a name")
+    _fields(p, cls, s, err, {k: pads for k in ("supply", "ground", "input", "output", "output_ground")})
+    if not isinstance(s, dict):
+        return
+    for k in REQUIRED[cls.__name__]:
+        if k not in s:
+            err(f"{p}.{k}", "Required")
+    if cls.__name__ == "RegulatorSettings":
+        if ctx.refs is not None and name not in ctx.refs:
+            err(p, f"Part {name} does not exist on the board")
+        kind = s.get("type")
+        for k, kinds in (("output_ground", ("isolated",)), ("quiescent_a", ("linear",)), ("efficiency", ("switching", "isolated"))):
+            if k in s and kind is not None and kind not in kinds:
+                err(f"{p}.{k}", f"Only of a {' or '.join(kinds)} regulator")
 
 
 def validate_selection(raw, known):

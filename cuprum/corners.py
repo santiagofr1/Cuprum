@@ -35,6 +35,11 @@ def worst_case(declared, merged):
         d.environment.copper_um = {s["layer"]: round(s["copper_um"]["value"] * (1 - c["copper_tolerance_pct"] / 100), 3) for s in merged["stackup"]}
     for case in d.currents if c["current_factor"] != 1 else ():
         case.injections = [dict(i, amps=i["amps"] * c["current_factor"]) for i in case.injections]
+    for load in d.loads.values() if c["current_factor"] != 1 else ():       # the tree is solved again from these
+        if isinstance(load.amps, dict):
+            load.amps = {k: v * c["current_factor"] if type(v) in (int, float) else v for k, v in load.amps.items()}
+        elif type(load.amps) in (int, float):
+            load.amps = load.amps * c["current_factor"]
     return d, float(c["resistivity_factor"])
 
 

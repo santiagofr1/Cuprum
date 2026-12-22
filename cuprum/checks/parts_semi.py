@@ -77,6 +77,11 @@ def soa_current(points, v):
     return pts[-1][1]
 
 
+def _currents_source(ctx, scenario):
+    found = {c.source for c in ctx.scenarios().get(scenario, [])}
+    return next((s for s in ("proposed", "inferred") if s in found), "declared")
+
+
 def _soa(ctx):
     findings, rows = [], []
     declared = {r: d for r, d in ctx.declared.parts.items() if d.soa}
@@ -101,8 +106,7 @@ def _soa(ctx):
                                      f"inside the DC SOA line (allowed {fmt(allowed, 3)} A, margin {fmt((1 - amps / allowed) * 100, 3)} %)"),
                                     part_where(ctx, ref),
                                     [ctx.prov(f"SOA of {ref}", source_of(d, "soa")),
-                                     ctx.prov(f"currents of scenario '{name}'", "proposed" if any(
-                                         c.source == "proposed" for c in ctx.scenarios().get(name, [])) else "declared"),
+                                     ctx.prov(f"currents of scenario '{name}'", _currents_source(ctx, name)),
                                      ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1]))], {"amps": amps, "v": v}))
     missing = {}
     for name in ctx.scenarios():

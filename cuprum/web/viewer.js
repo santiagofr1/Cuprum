@@ -38,6 +38,7 @@ export class Viewer extends EventTarget {
     this.layerVisible = {};
     this.selectedNet = null;
     this.picker = null;
+    this.tool = null;               // a tool on the board (resistance.js): takes the clicks before the picker
     this.overlays = new Map();
 
     this.svg = el("svg", { xmlns: NS, preserveAspectRatio: "xMidYMid meet" });
@@ -73,6 +74,7 @@ export class Viewer extends EventTarget {
     buildPanel(this); // after the flip state is settled, so "View from below" shows it
     this._applyVisibility();
     if (this.selectedNet !== null) this._renderHighlight();
+    this.dispatchEvent(new CustomEvent("board")); // drawn again: the tools put their things back
   }
 
   _build() {
@@ -327,7 +329,12 @@ export class Viewer extends EventTarget {
   // Picker: while set, clicks go to fn({kind, pad, net, netName, x, y, layer}) instead of selecting.
   setPicker(fn) {
     this.picker = fn || null;
-    this.svg.classList.toggle("picking", !!fn);
+    this.svg.classList.toggle("picking", !!(fn || this.tool));
+  }
+
+  setTool(fn) {
+    this.tool = fn || null;
+    this.svg.classList.toggle("picking", !!(fn || this.picker));
   }
 
   _clickInfo(e, t) {
@@ -349,8 +356,9 @@ export class Viewer extends EventTarget {
   }
 
   _click(e, target) {
-    if (this.picker) {
-      this.picker(this._clickInfo(e, target));
+    const take = this.tool || this.picker;
+    if (take) {
+      take(this._clickInfo(e, target));
       return;
     }
     const p = this._padAt(e, target);

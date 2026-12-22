@@ -200,7 +200,7 @@ def shown(page):
 
 
 def clear_by_clicking_away(page):
-    page.locator("#viewer .view-tools button").click()                       # Fit, then the corner below the board
+    page.locator("#viewer .view-tools button", has_text="Fit").click()       # Fit, then the corner below the board
     box = page.locator("#viewer svg").bounding_box()
     page.mouse.click(box["x"] + 4, box["y"] + box["height"] - 4)
 

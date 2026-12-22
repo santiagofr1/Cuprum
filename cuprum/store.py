@@ -160,6 +160,13 @@ class BoardStore:
         run.cancel.set()
         return True
 
+    def resistance(self, a, b):
+        """Point to point resistance between two ends (resistance.py). Nothing is saved; no lock is held while it solves."""
+        from . import resistance
+        self.reload_if_changed(wait=False)
+        st = self.state
+        return resistance.answer(*resistance.of_project(st.project, st.board, st.facts, st.netlist, st.inferred, a, b))
+
     def plan_json(self):
         """The check plan from cached state: never waits for a run."""
         self.reload_if_changed(wait=False)

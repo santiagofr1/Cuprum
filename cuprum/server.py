@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import __version__, picker
 from .checks import all_checks
 from .config_validate import validate_selection
-from . import results
+from . import resistance, results
 from .project import ProjectError
 from .roots import OutsideRoots
 from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
@@ -193,6 +193,20 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self._error(500, str(e))
 
+    def _resistance(self, body):
+        """POST /api/resistance {a, b}. Works on the State it starts with and holds no lock while it solves."""
+        try:
+            raw = json.loads(body or b"{}")
+            a, b = raw.get("a"), raw.get("b")
+        except (ValueError, AttributeError):
+            a = b = None
+        if not all(isinstance(e, str) and e.strip() for e in (a, b)):
+            return self._error(400, "Give the two ends as 'a' and 'b': a pad REF.NUM or a point x,y,layer")
+        try:
+            self._json(200, self.store.resistance(a, b))
+        except ValueError as e:
+            self._error(400, str(e))
+
     def _open(self, body):
         try:
             path = json.loads(body or b"{}").get("path")
@@ -293,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/reload":
                 self.store.reload_if_changed()
                 self._board()
+            elif path == "/api/resistance":
+                self._resistance(body)
             elif path.startswith("/api/run/") and path.endswith("/cancel"):
                 run_id = path.split("/")[3]
                 state = self.store.cancel_run(run_id)

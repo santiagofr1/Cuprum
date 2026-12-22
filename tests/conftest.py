@@ -14,7 +14,7 @@ os.environ["CUPRUM_JOBS"] = "1"
 
 # Whole runs on Load, browsers and the reference tools: `pytest -m "not slow"` leaves them out.
 SLOW = {"test_engine_runs", "test_erc", "test_group_views", "test_heatsinks", "test_interface", "test_phase3", "test_phase5", "test_phase5_ui", "test_phase6",
-        "test_phase6_ui", "test_report_ui", "test_run_selection", "test_ui", "test_validation"}
+        "test_phase6_ui", "test_report_ui", "test_resistance_ui", "test_run_selection", "test_ui", "test_validation"}
 
 
 def pytest_configure(config):

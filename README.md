@@ -41,7 +41,10 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh <project> --run --skip emc,integrity.erc  # all selected checks but these
 ./cuprum.sh <project> --run --quick   # only the checks that take no time, without the solvers and kicad-cli
 ./cuprum.sh <project> --snapshot board.cuprum         # save what Cuprum reads in one file
+./cuprum.sh <project> --resistance J1.1 R2.2          # resistance of the copper between two pads or points of a net
 ```
+
+The "Resistance" button over the board does the same by clicking the two ends, and draws the current on the board.
 
 A `.cuprum` file opens like a project, without KiCad: use it to share a board or a problem. Send the `cuprum.toml` with it, since the
 values you declared are not inside.

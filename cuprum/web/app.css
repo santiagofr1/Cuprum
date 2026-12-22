@@ -210,6 +210,13 @@ button.link { background: none; border: 0; color: #58a6ff; padding: 2px 4px; cur
 #energy-balance tr.sec th { padding-top: 8px; }
 #energy-balance tr.total td { font-weight: 600; }
 #energy-balance tr.bad td { color: var(--warn, #e0a030); }
+#voltage-budget table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#voltage-budget th, #voltage-budget tr.main td { text-align: left; padding: 4px 5px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#voltage-budget th { color: var(--muted); font-weight: 500; overflow-wrap: normal; }
+#voltage-budget td.n { font-variant-numeric: tabular-nums; }
+#voltage-budget tr.note td { padding: 0 5px 4px 22px; overflow-wrap: anywhere; }
+#voltage-budget tr { break-inside: avoid; }
+#voltage-budget td .dot { display: inline-block; width: 9px; height: 9px; margin: 0 8px 0 2px; }
 #energy-balance h4 { margin: 8px 0 2px; font-size: 12px; color: var(--muted); font-weight: 500; }
 #thermal-parts td .dot { display: inline-block; width: 9px; height: 9px; margin: 0 8px 0 2px; }
 #thermal-parts tbody tr { cursor: pointer; }

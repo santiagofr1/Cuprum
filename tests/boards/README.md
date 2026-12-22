@@ -21,6 +21,7 @@ Each small board shows one defect and has a healthy twin `<name>_ok`; the number
 | `strip` | none: a 100 x 10 mm strip between full width pads, 10 A | drop rho L / (w t) I within 3 % |
 | `plane` | none: a 135 x 135 mm plane (one square) with 20 A, big enough for the conjugate gradient solver | drop rho / t I within 3 % |
 | `tree` | none: 12 V, a buck to 5 V with its inductor, a linear regulator to 3.3 V, loads on 5 V and 3.3 V | the current into each regulator and what it dissipates, from the loads up |
+| `budget` | none: a 5 V load fed over two 10 mm strips joined by a link and returned over a 5 mm strip, with remote sense points | the voltage at the load from rho L / (w t) I, I R and the accuracy, within 2 % of each drop; it fails a 2 % tolerance without remote sense and passes with it |
 | `heat` | none: 1 W in a 5 mm pad on a 30 x 30 mm pour over a ground plane | temperatures within 1 K of a 3D finite element model |
 
 ## Load

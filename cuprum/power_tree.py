@@ -4,13 +4,14 @@
   cases    DC current cases for the solvers, one per net and scenario
   power    {scenario: {ref: {value, source, why}}} dissipation of the regulators
   nodes    the blocks of the tree: source -> regulators -> loads, with the series links in between
+  budget   what the voltage budget of the loads needs (checks/budget.py): feeders, loads, links and what was solved
   problems, errors, scenarios
 """
 import re
 
 from .infer import is_ground_name, name_voltage
 from .model import circuit
-from .model.settings import TREE_TABLES, names, problem
+from .model.settings import TREE_TABLES, names, problem, source_of
 from .schematic import parse_rating, parse_value
 from .values import Value, fmt
 
@@ -23,7 +24,7 @@ SHUNT_OHMS = 0.1                            # a resistor up to this is a link
 
 
 def empty():
-    return {"cases": [], "power": {}, "nodes": [], "problems": [], "errors": [], "scenarios": []}
+    return {"cases": [], "power": {}, "nodes": [], "problems": [], "errors": [], "scenarios": [], "budget": {}}
 
 
 def declared_tree(declared) -> bool:
@@ -102,7 +103,7 @@ def _regulator(board, ref, table, found, problems, errors):
     """circuit.Regulator from its table (may be None) and what was inferred (may be None)."""
     reg = circuit.Regulator(ref, (table and table.type) or (found and found.type), proposed=bool(table and table.proposed))
     declared = {}
-    for key in ("input", "output", "ground", "output_ground"):
+    for key in ("input", "output", "ground", "output_ground", "sense", "sense_ground"):
         pads = table and getattr(table, key)
         if pads:
             t = board.terminal(pads)
@@ -316,6 +317,7 @@ def build(declared, facts, netlist, inf) -> dict:
             problems.extend(notes)
     if errors:                  # a wrong table would leave currents out without saying so
         errors.append("Nothing of the power tree is computed until these are fixed")
+        out["budget"] = {"loads": [{"name": name} for name in declared.loads]}
         return out
     grounds = {n for l in links for n in (l.a.net, l.b.net) if is_ground_name(n)}
     solution = circuit.solve(sources, kept, loads, links, grounds)
@@ -325,7 +327,54 @@ def build(declared, facts, netlist, inf) -> dict:
     out["cases"] = _cases(solution, {c.name for c in declared.currents})
     out["power"] = _power(solution, kept, links)
     out["nodes"] = _nodes(solution, sources, kept, loads, links)
+    out["budget"] = _budget(board, declared, solution, sources, kept, loads, links) if loads else {}
     return out
+
+
+def _budget(board, declared, solution, sources, regulators, loads, links):
+    """Plain values of everything the voltage budget reads, each with where it comes from."""
+    def terminal(t):
+        return None if t is None else {"net": t.net, "pads": list(t.pads)}
+
+    def stated(table, key, default=None):
+        value = table and getattr(table, key)
+        if value is None:
+            return None if default is None else {"value": default, "source": "default"}
+        return {"value": value, "source": source_of(table, key)}
+
+    def sense(table, key):
+        pads = table and getattr(table, key)
+        t = board.terminal(pads) if pads else None
+        return None if t is None else terminal(t) | {"source": source_of(table, key)}
+
+    feeders = []
+    for s in sources:
+        table = declared.sources[s.name]
+        feeders.append({"name": f"source {s.name}", "ref": "", "out": terminal(s.supply), "ground": terminal(s.ground),
+                        "volts": stated(table, "volts"), "accuracy": stated(table, "accuracy_pct", 0),
+                        "sense": None, "sense_ground": None})
+    for r in regulators:
+        if not r.output:
+            continue
+        table = declared.regulators.get(r.ref)
+        volts = stated(table, "volts")
+        if volts is None and r.volts is not None:
+            volts = {"value": r.volts, "source": "inferred"}
+        feeders.append({"name": r.ref, "ref": r.ref, "out": terminal(r.output),
+                        "ground": terminal(r.output_ground if r.type == "isolated" else r.ground),
+                        "volts": volts, "accuracy": stated(table, "accuracy_pct", 0),
+                        "sense": sense(table, "sense"), "sense_ground": sense(table, "sense_ground")})
+    return {
+        "feeders": feeders,
+        "loads": [{"name": l.name, "supply": terminal(l.supply), "ground": terminal(l.ground),
+                   "amps": {s: l.current(s) for s in solution.scenarios},
+                   "tolerance": stated(declared.loads[l.name], "tolerance_pct"), "v_min": stated(declared.loads[l.name], "v_min")}
+                  for l in loads],
+        "links": [{"ref": l.ref, "a": terminal(l.a), "b": terminal(l.b), "ohms": l.ohms,
+                   "source": "proposed" if l.proposed else "declared" if l.note == "declared" else "inferred"} for l in links],
+        "link_amps": {s: {l.ref: solution.link_amps.get((s, l.ref), 0.0) for l in links} for s in solution.scenarios},
+        "known": {s: sorted(solution.known.get(s, ())) for s in solution.scenarios},
+    }
 
 
 def _cases(solution, taken):

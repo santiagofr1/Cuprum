@@ -108,6 +108,8 @@ class Solution:
     flows: Dict[Tuple[str, str, str], Flow] = field(default_factory=dict)      # (scenario, kind, name) -> Flow
     problems: List[str] = field(default_factory=list)       # what was not computed and why
     errors: List[str] = field(default_factory=list)
+    link_amps: Dict[Tuple[str, str], float] = field(default_factory=dict)      # (scenario, ref) -> A from its `a` to its `b`
+    known: Dict[str, set] = field(default_factory=dict)     # scenario -> the nets whose currents are all known
 
 
 def scenarios_of(loads) -> List[str]:
@@ -361,6 +363,7 @@ class _Scenario:
                 _spread(pads[link.a.net], link.a, -i)
                 _spread(pads[link.b.net], link.b, i)
                 self.amps[link.ref] = 0.0 if abs(i) <= TOLERANCE_A else abs(i)
+                self.out.link_amps[self.name, link.ref] = 0.0 if abs(i) <= TOLERANCE_A else float(i)
                 if abs(i) > TOLERANCE_A:
                     start, end = (link.a, link.b) if i > 0 else (link.b, link.a)
                     text = f"link {link.ref} carries {fmt(abs(i), 4)} A from {start.net} to {end.net}"
@@ -368,6 +371,7 @@ class _Scenario:
                     why[end.net].append(text)
         for net in group:
             self._case(net, pads[net], why[net], proposed)
+        self.out.known.setdefault(self.name, set()).update(group)
 
     def switch_nodes(self):
         for r in self.regulators:

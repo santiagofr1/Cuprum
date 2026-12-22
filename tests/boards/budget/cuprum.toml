@@ -1,0 +1,30 @@
+schema = 1
+
+[environment]
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }
+
+[sources.bench]
+supply = ["J9.1"]
+ground = ["J6.1"]
+volts = 12
+
+[regulators.U1]
+type = "linear"
+input = ["J10.1"]
+output = ["J1.1"]
+ground = ["J6.1"]
+volts = 5
+accuracy_pct = 1
+sense = ["J5.1"]
+sense_ground = ["J8.1"]
+
+[loads.far]
+supply = ["J4.1"]
+ground = ["J7.1"]
+amps = 5
+tolerance_pct = 2
+
+[links.Q1]
+a = ["J2.1"]
+b = ["J3.1"]
+ohms = 0.005

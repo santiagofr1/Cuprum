@@ -243,4 +243,4 @@ register(
     Check("voltage.kelvin", "Voltage", "Kelvin sense", ["currents", "schematic"], _kelvin, inputs=(*CASES, "inferred", "netlist", "settings.parts"), corners=True),
 )
 
-from . import voltage_clear  # noqa: E402,F401  (registers the clearance check after the others)
+from . import budget, voltage_clear  # noqa: E402,F401  (register their checks after the others)

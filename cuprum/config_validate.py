@@ -115,7 +115,7 @@ def _element(p, cls, name, s, ctx, err):
             err(path, "The pads of a list must be on one net, not on " + " and ".join(sorted(set(nets))))
     if not name.strip():
         err(p, "It needs a name")
-    _fields(p, cls, s, err, {k: pads for k in ("supply", "ground", "input", "output", "output_ground", "a", "b")})
+    _fields(p, cls, s, err, {k: pads for k in ("supply", "ground", "input", "output", "output_ground", "sense", "sense_ground", "a", "b")})
     if not isinstance(s, dict):
         return
     for k in REQUIRED[cls.__name__]:

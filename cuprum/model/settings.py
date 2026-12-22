@@ -58,6 +58,13 @@ def _pads(description):
 def _volts(description):
     return _num(description, "Must be a finite number > {gt}", gt=0)
 
+
+def _percent(description):
+    return _num(description, "Must be between {ge} and {le}", "Must be between {ge} and {le}", ge=0, le=50)
+
+
+ACCURACY = "Accuracy of the voltage, ± %; 0 when absent."
+
 _FINITE = "Must be a finite number"
 _FINITE_MIN = "Must be a finite number ≥ {ge}"
 _table = ConfigDict(extra="forbid")
@@ -175,6 +182,7 @@ class SourceSettings:
     supply: _pads("Pads (REF.NUM) the current enters the board through.") = None
     ground: _pads("Pads it goes back through.") = None
     volts: _volts("Voltage of the source, V.") = None
+    accuracy_pct: _percent(ACCURACY) = None
     proposed: Proposed = _proposed()
 
 
@@ -192,6 +200,9 @@ class RegulatorSettings:
     efficiency: _num("Efficiency of a switching or isolated regulator, 0 to 1 (no unit); 0.85 when absent.",
                      "Must be above {gt} and at most {le}", gt=0, le=1) = None
     quiescent_a: _num("Current a linear regulator draws for itself, A; 0 when absent.", _FINITE_MIN, ge=0) = None
+    accuracy_pct: _percent(ACCURACY) = None
+    sense: _pads("Remote sense: supply pads where the regulator holds its voltage, instead of its output pads.") = None
+    sense_ground: _pads("Remote sense: ground pads that voltage is measured from, instead of its ground pads.") = None
     proposed: Proposed = _proposed()
 
 
@@ -204,6 +215,8 @@ class LoadSettings:
     amps: Annotated[Union[Amps, Annotated[Dict[str, Amps], Field(min_length=1)]],
                     Field(description="Current, A: one number, or a table {scenario = A}."),
                     Msg("Must be a number ≥ 0, or a table {{scenario = A}}")] = None
+    tolerance_pct: _percent("How far from the nominal voltage the load may be, ± %.") = None
+    v_min: _volts("Lowest voltage the load works with, between its supply and ground pads, V.") = None
     proposed: Proposed = _proposed()
 
 

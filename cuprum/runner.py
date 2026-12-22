@@ -18,6 +18,7 @@ from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .config import load_declared, merged, results_dir
 from .corners import NOMINAL, WORST, combine, worst_case
+from .model.settings import source_of
 from .engine.executor import execute, perform
 from .engine.graph import Task, plan
 from .engine.registry import is_quick
@@ -146,7 +147,8 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
 
     def add(check, res, elapsed=0.0, kept=False, took=None):
         if check.id == first_current:
-            res.findings += [Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", "declared")])
+            sources = {c.name: source_of(c, "injections") for c in ctx.raw.declared.currents}
+            res.findings += [Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", sources[name])])
                              for name, why in ctx.skipped]
         row = {"id": check.id, "group": check.group, "title": check.title, "needs": check.needs, "status": res.status,
                "summary": res.summary, "elapsed_s": round(elapsed, 2), "took_s": round(elapsed, 2) if took is None else took, "kept": kept,
@@ -171,7 +173,8 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
 
     def whole(check_id):
         got = parts[check_id]
-        return combine(got[NOMINAL], got[WORST]) if WORST in got else got[NOMINAL]
+        marked = "proposed" if ctx.raw.declared.corners_proposed else "declared"
+        return combine(got[NOMINAL], got[WORST], marked) if WORST in got else got[NOMINAL]
     try:
         tasks, kept = plan(contexts, [c for c in checks if c.id in chosen])
         for t in tasks:

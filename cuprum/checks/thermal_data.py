@@ -5,9 +5,10 @@ from typing import List, Optional
 
 from ..engine.registry import Artifact, register_artifact
 from ..config import PartSettings, is_heatsinked, sink_of
+from ..model.settings import source_of
 from ..infer_parts import part_power
 from ..solvers import thermal_board as tb
-from ..values import Value
+from ..values import Value, stated
 
 
 @dataclass
@@ -31,7 +32,7 @@ def _power(ctx, ref, cases) -> Value:
     """Power of a part in the scenario of `cases`: declared, else its field, else what the currents say."""
     d = ctx.declared.parts.get(ref)
     if d is not None and d.power_w is not None:
-        return Value(d.power_w, "declared", "declared in cuprum.toml")
+        return Value(**stated(d.power_w, "power_w" in d.proposed))
     p = ctx.inferred.parts[ref]
     return p.power_w if p.power_w.known else part_power(ctx.inferred, ref, cases)
 
@@ -51,8 +52,8 @@ def part_rows(ctx, scenario):
                      "heatsink": is_heatsinked(ctx.declared, ref, p),
                      "theta_jb": float(_eff(ctx.declared, ref, "theta_jb", p.theta_jb.value) or 0.0),
                      "t_max": float(_eff(ctx.declared, ref, "t_max_c", p.t_max_c.value)),
-                     "theta_source": "declared" if d and d.theta_jb is not None else p.theta_jb.source,
-                     "t_max_source": "declared" if d and d.t_max_c is not None else p.t_max_c.source})
+                     "theta_source": source_of(d, "theta_jb") if d and d.theta_jb is not None else p.theta_jb.source,
+                     "t_max_source": source_of(d, "t_max_c") if d and d.t_max_c is not None else p.t_max_c.source})
     return rows, missing
 
 
@@ -84,9 +85,11 @@ def sink_rows(ctx, scenario) -> List[dict]:
                     "theta_jc": d.theta_jc, "theta_cs": d.theta_cs, "theta_sa": theta_sa, "missing": missing,
                     "t_sink": t_sink, "t_case": t_case, "t_junction": t_junction,
                     "t_max": float(_eff(ctx.declared, ref, "t_max_c", p.t_max_c.value)),
-                    "t_max_source": "declared" if d.t_max_c is not None else p.t_max_c.source,
-                    "heatsink_source": "declared" if d.heatsink is not None else p.heatsink.source,
-                    "sink_source": "declared" if d.sink else "default"})
+                    "t_max_source": source_of(d, "t_max_c") if d.t_max_c is not None else p.t_max_c.source,
+                    "heatsink_source": source_of(d, "heatsink") if d.heatsink is not None else p.heatsink.source,
+                    "sink_source": source_of(d, "sink") if d.sink else "default",
+                    "theta_jc_source": source_of(d, "theta_jc"), "theta_cs_source": source_of(d, "theta_cs"),
+                    "theta_sa_source": source_of(s, "theta_sa")})
     return out
 
 

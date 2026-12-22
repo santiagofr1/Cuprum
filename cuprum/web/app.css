@@ -88,6 +88,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .swatch-ring { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
 .src-declared { --ring: #3fb950; }
 .src-field { --ring: #58a6ff; }
+.src-proposed { --ring: #bc8cff; }
 .src-inferred { --ring: #d29922; }
 .src-default { --ring: #6e7681; }
 .src-missing { --ring: #f85149; }
@@ -103,6 +104,9 @@ main { flex: 1; display: flex; min-height: 0; }
 .ring select option { background: #222; }
 .ring input:focus, .ring select:focus { outline: none; }
 .ring .ro { padding: 4px 8px; }
+.ring button.confirm { font-size: 10px; padding: 0 5px; margin: 0 2px; border: 0; border-radius: 4px; background: var(--ring); color: #111; cursor: pointer; }
+.hidden-mark { margin-top: 4px; }
+table.parts .ring:has(> button.confirm) { flex-direction: column; }
 .why-tip { position: fixed; z-index: 50; display: none; max-width: 300px; background: #000; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font-size: 12px; pointer-events: none; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; }
 .row .lbl { color: var(--muted); }

@@ -10,10 +10,16 @@
 - A run only works out what changed since an earlier one: without changes it takes under a second.
 - The slow checks run at the same time in several processes, within the cores and the free memory (`[run] jobs`, `memory_gb`, `--jobs`).
 - `--quick` runs only the checks that take no time.
+- A value can be marked as proposed (`proposed = ["v_max"]` in its table): it is used like a declared one and shown apart
+  until you change or confirm it.
 - A project can be saved as one `.cuprum` file (`--snapshot`) that opens and runs without KiCad, to share a board or a problem.
 
 ### Changed
 
+- Saving keeps the comments, the order and the layout you gave `cuprum.toml`: only what changed is edited.
+- `cuprum.toml` has a version (`schema = 1`). An older file is updated when it is opened, after a copy of it is left next to
+  it (`cuprum.toml.v0.bak`).
+- Saving from the web refuses fields Cuprum does not know, also inside a current case.
 - The Docker image starts faster: it comes with its code compiled.
 - Currents are solved on a triangular mesh that follows the copper. On tracks narrower than 0.4 mm, and on any that is not horizontal or vertical, the
   drop, the width of the section and its current were off by up to 80 %; now they are within 1 %. `[run] mesh = "grid"` goes back to the old way.

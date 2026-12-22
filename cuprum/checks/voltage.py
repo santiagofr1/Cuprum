@@ -2,6 +2,7 @@
 import numpy as np
 
 
+from ..model.settings import source_of
 from . import Check, Finding, Result, fmt, register
 from .maps import POTENTIAL_STOPS, overlay
 
@@ -122,7 +123,7 @@ def _sense_ref(ctx, shunt, resistor, ground):
     declared on the shunt, else the grounded resistor on the other input of the op-amp that `resistor` feeds."""
     declared = ctx.declared.parts.get(shunt)
     if declared and declared.sense_ref:
-        return declared.sense_ref, "declared"
+        return declared.sense_ref, source_of(declared, "sense_ref")
     found = set()
     for pad in _pads_of(ctx, resistor):
         if pad["net"] == ground or ctx.kind(pad["net"]) == "ground":

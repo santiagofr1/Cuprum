@@ -4,10 +4,11 @@ Nothing here reads cuprum.toml: declared values are merged on top by config.merg
 """
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, get_args
 
 from .infer_parts import infer_parts
 from .infer_volts import opamp_outputs, resistive
+from .model.settings import Kind
 from .schematic import Netlist, parse_rating, parse_value
 from .values import Value, fmt
 
@@ -28,7 +29,7 @@ FB_VREF = [
 ]
 DEFAULT_VREF = 0.8
 
-KIND_ORDER = ["power", "ground", "switching", "analog", "highspeed", "signal"]
+KIND_ORDER = list(get_args(Kind))
 REG_PREFIX = re.compile(r"^(AMS|LM|LD|AP|MCP|XC|TLV|TPS|RT|MP|LMR|LM2596|L78|78)\w*", re.I)
 IN_FN, OUT_FN, SW_FN = {"VIN", "IN", "VI"}, {"VO", "VOUT", "OUT"}, {"SW", "LX", "PH"}
 REG_FN = IN_FN | OUT_FN | SW_FN | {"FB", "GND"}

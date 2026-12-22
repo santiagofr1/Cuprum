@@ -1,5 +1,5 @@
 // Nets tab: kind and maximum voltage of every net; clicking a row selects the net on the board.
-import { field, h, P } from "./form_common.js";
+import { field, h, hiddenMarks, P } from "./form_common.js";
 
 const STRINGS = {
   filter: "Filter nets…",
@@ -31,7 +31,7 @@ export function renderNets(form, body) {
     for (const n of rows) {
       const tr = h("tr", { class: "pick" + (state.selected === n.name ? " sel" : ""), "data-net": n.name },
         h("td", { class: "name", title: n.name }, n.name, n.v_low ? h("div", { class: "msg err small v-low", title: n.v_low.why },
-          STRINGS.low(n.v_low.value)) : []),
+          STRINGS.low(n.v_low.value)) : [], hiddenMarks(form, ["nets", n.name], ["v_min", "moves_with"])),
         h("td", {}, field(form, { type: "select", path: ["nets", n.name, "kind"], state: n.kind,
           errorPath: P.net(n.name, "kind"),
           options: Object.entries(STRINGS.kinds) })),

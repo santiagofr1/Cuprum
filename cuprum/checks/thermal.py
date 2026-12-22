@@ -202,10 +202,10 @@ def _board_junction(ctx, tag, row, p):
 def _sink_junction(ctx, tag, s):
     """(finding, data row) of a heatsinked part; a warning naming what is missing when its junction cannot be computed."""
     ref, sink = s["ref"], s["sink"]
-    given = lambda v: "declared" if v is not None else "missing"
+    given = lambda key: s[f"{key}_source"] if s[key] is not None else "missing"
     prov = [ctx.prov(f"power of {r}", p.source) for r, p in s["mates"].items()] + \
-        [ctx.prov(f"θjc of {ref}", given(s["theta_jc"])), ctx.prov(f"θcs of {ref}", given(s["theta_cs"])),
-         ctx.prov(f"θsa of heatsink '{sink}'", given(s["theta_sa"])), ctx.prov(f"{ref} on a heatsink", s["heatsink_source"]),
+        [ctx.prov(f"θjc of {ref}", given("theta_jc")), ctx.prov(f"θcs of {ref}", given("theta_cs")),
+         ctx.prov(f"θsa of heatsink '{sink}'", given("theta_sa")), ctx.prov(f"{ref} on a heatsink", s["heatsink_source"]),
          ctx.prov(f"heatsink '{sink}' of {ref}", s["sink_source"]), ctx.prov(f"Tmax of {ref}", s["t_max_source"]),
          ctx.env_prov("ambient_c", "ambient")]
     head = f"{tag}{ref} ({s['value']}): "

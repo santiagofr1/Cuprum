@@ -1,5 +1,5 @@
 // Currents tab: DC current cases. Each case injects current at pads of one net; the sum must be 0.
-import { field, h, P, ring, setSource } from "./form_common.js";
+import { field, h, markProposed, P, ring, setSource } from "./form_common.js";
 
 const STRINGS = {
   newCase: "New case",
@@ -78,14 +78,19 @@ export function renderCurrents(form, body) {
     draw();
   }
 
+  // points that are edited are no longer proposed
+  const unmark = (c) => form.unmark(["currents", cases().indexOf(c), "injections"]);
+
   // the first point of a case is an entry, the following ones exits
   function addPoint(c, inj, d = c.injections.length ? -1 : 1) {
+    unmark(c);
     st.dirs.set(dirKey(c, inj), d);
     c.injections.push(inj);
     spread(c);
   }
 
   function removePoint(c, j) {
+    unmark(c);
     st.proposed.delete(dirKey(c, c.injections[j]));
     c.injections.splice(j, 1);
     spread(c);
@@ -270,7 +275,8 @@ export function renderCurrents(form, body) {
       const amps = h("input", { type: "number", class: "num", min: 0, step: "any", value: fmt(Math.abs(inj.amps)) });
       const key = dirKey(c, inj), why = st.proposed.get(key);
       const box = ring(amps, why ? { source: "inferred", why } : { source: "declared", why: "" }, P.inj(i, j, ".amps"));
-      const confirm = () => { st.proposed.delete(key); setSource(box, "declared", "edited"); };
+      markProposed(box, form, ["currents", i, "injections"]);
+      const confirm = () => { st.proposed.delete(key); unmark(c); setSource(box, "declared", "edited"); };
       const btn = h("button", { type: "button", "data-dir": "" });
       const showDir = () => {
         const d = dir(c, inj) > 0 ? "in" : "out";
@@ -311,6 +317,7 @@ export function renderCurrents(form, body) {
       value: c.injections.some((x) => x.amps) || st.totals.has(c.name) ? fmt(totalOf()) : "", placeholder: "—" });
     total.addEventListener("input", () => {
       const t = total.value.trim();
+      unmark(c);
       if (t === "") st.totals.delete(c.name); else st.totals.set(c.name, Math.abs(Number(t) || 0));
       spread(c);
       shown.forEach((f) => f());
@@ -320,6 +327,7 @@ export function renderCurrents(form, body) {
     if (proposed.length) {
       form.onConfirm(() => { for (const x of proposed) st.proposed.delete(dirKey(c, x)); });
     }
+    if (c.proposed?.includes("injections")) form.onConfirm(() => unmark(c));
     const used = new Set(c.injections.map((x) => x.pad));
     const free = [...new Set(form.viewer.board.pads.filter((p) => !used.has(p.id) && netName(p.net) === c.net).map((p) => p.id))]
       .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));

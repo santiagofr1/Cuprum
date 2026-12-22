@@ -62,8 +62,10 @@ cuprum/
                           parse_value / parse_rating
   infer.py                inference of nets and regulators (see "Inference"); infer_parts.py: heat
                           candidates, limits, ratings, part_power()
-  config.py               cuprum.toml load/save (hand-written serializer), dataclasses, merged();
-                          config_validate.py: validation of declared values before saving
+  model/settings.py       the schema of cuprum.toml (dataclasses read by pydantic), declared_from_dict(), json_schema()
+  model/settings_file.py  cuprum.toml on disk: edits that keep comments and order (tomlkit), schema versions, migrations
+  config.py               which file a project uses, load/save, merged();
+                          config_validate.py: validation of declared values before saving (the schema, then the board)
   server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
   runner.py               one run: plan, engine, results; RunState runs it in a thread for the server
   engine/                 what is kept between runs and how the rest is worked out (see "Engine"): registry.py (inputs, artifacts),
@@ -160,7 +162,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/open` | body `{path}` (folder, .kicad_pro or .kicad_pcb): loads it like the CLI (same English errors, 400), adds it to recent, returns `{project, board}`; 409 while a run is active |
 | GET | `/api/board` | board JSON (below), cached; recomputed when the .kicad_pcb mtime changes |
 | POST | `/api/reload` | reload project files, returns the new board JSON |
-| GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}`, nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
+| GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}` (a net row and a current case also list their `proposed` keys), nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}`. Optional `base_revision` (the `toml_revision` the form was read at): if the file differs when saving, 409 `{error, conflict: true}` and the file is untouched; the form shows the message with a Reload button and keeps its draft until pressed |
 | GET | `/api/infer` | inference results only |
 | PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active |
@@ -309,15 +311,18 @@ document `cuprum.toml` and `cuprum-results/` stand for these. The provenance of 
 | Source | Meaning |
 |---|---|
 | `declared` | present in `cuprum.toml` |
+| `proposed` | present in `cuprum.toml` and named in the `proposed` list of its table: used like a declared value, shown apart until confirmed |
 | `field` | a symbol field `Cuprum_P`, `Cuprum_Vmax`, `Cuprum_I`, `Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink`; wins over inferred, loses to declared |
 | `inferred` | a rule in `infer.py`, with a `why` string in English |
 | `default` | a generic assumption, with `why` |
 | `missing` | no value (for example the power of a part nobody told us about) |
 
-Precedence: declared > field > inferred > default. The file starts with the comment
+Precedence: declared (or proposed) > field > inferred > default. A new file starts with the comment
 `# Cuprum settings for <project>. Only values you declared are stored; the rest is inferred on every run.`
 
 ```toml
+schema = 1                # version of the file format
+
 [environment]
 ambient_c = 30            # °C
 airflow = "natural"       # natural | forced
@@ -356,6 +361,27 @@ theta_sa = 0.4            # K/W heatsink to ambient, with the airflow the owner 
 [run]                     # optional: the checks to run; absent = all
 checks = ["integrity.drc", "current.density"]
 ```
+
+**Schema.** `model/settings.py` is the only place that says which keys exist, their type, unit, meaning and limits: a
+dataclass per table with annotated fields. `problem()` validates one value with pydantic, `json_schema()` describes a whole
+file (descriptions included, unknown keys not allowed). Reading a file stays lenient: unknown keys are ignored, and so are
+values of `[corners]` and `[run]` that make no sense. Saving from a client is strict (`config_validate.py`): unknown fields
+are rejected, and only what needs the board or several values is checked in code (nets, pads, layers, points on copper,
+`v_min` <= `v_max`, `moves_with`, case names, currents adding up to 0).
+
+**Writing.** A save edits the file that is there (`model/settings_file.py`): the values that changed are replaced, removed
+entries go away (a removed table with the comment right above it) and new ones are added; comments, order, layout and keys
+Cuprum does not know stay. `[[currents]]` are matched by name and `[[accept]]` by their content. The result is read back before
+it is written: a layout that cannot be edited safely gives an error and the file is not touched.
+
+**Versions.** `schema = N` at the top; a file without it is schema 0. An older file is migrated when it is opened
+(`MIGRATIONS`, one function per step; 0 to 1 only adds the key), after copying the original to `<file name>.v<N>.bak` once
+(never overwritten). Where nothing can be written, the file is read as if migrated. A file of a newer schema is refused with
+a message and never rewritten. The `toml_revision` a client gets is that of the migrated file.
+
+**Proposed values.** `[environment]`, `[corners]`, each `[nets.X]`, `[parts.X]` and `[heatsinks.X]` may name keys in
+`proposed = ["v_max", ...]`; a `[[currents]]` entry may name `injections` and `fault_amps`. The marks are kept by every save
+until the value is changed or confirmed.
 
 **Check selection.** `[run] checks` is not part of the form: it is written by `PUT /api/run-selection` (the boxes of the
 Run tab), Save keeps it as it is, and the command line only reads it. The section is not written when everything is
@@ -433,9 +459,10 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V
 ## Form (web/form.js and form_*.js)
 
 Right-hand panel. At the top a legend of the provenance rings; every editable field is wrapped in a
-2 px ring: declared `#3fb950`, field `#58a6ff`, inferred `#d29922`, default `#6e7681`, missing
+2 px ring: declared `#3fb950`, field `#58a6ff`, proposed `#bc8cff` (with a "confirm" button; values without a control of
+their own, such as `v_min`, `moves_with`, `sense_ref` and `soa`, are listed under the net or part), inferred `#d29922`, default `#6e7681`, missing
 `#f85149` dashed. Hovering shows the `why` in a small tooltip. Editing a field makes it `declared`
-and the form dirty. A sticky footer has "Save" (`PUT /api/config`), "Confirm all visible"
+(and removes its `proposed` mark) and the form dirty. A sticky footer has "Save" (`PUT /api/config`), "Confirm all visible"
 (copies the visible inferred/field values into declared) and a dirty indicator; server errors are
 listed in the footer and shown next to the field; after Save the footer says "Saved to <path of the toml>". No emojis; state is colour and rings. All strings
 live in a `STRINGS` object per file.

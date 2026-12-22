@@ -1,15 +1,9 @@
-"""Validation of declared values before saving (messages in English, with the field path)."""
-import math
+"""Validation of declared values before saving (messages in English, with the field path). What a value may be comes
+from the schema (model/settings.py); here is only what depends on the board or on several values."""
+from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
+                             CopperUm, declared_from_dict, message, names, problem, proposable)
 
-from .config import AIRFLOW, ENV_ALL, FABS, KINDS, PART_FIELDS, declared_from_dict
-from .corners import FIELDS
-
-TOP = {"environment", "nets", "currents", "parts", "heatsinks", "corners"}
-NUM_ENV = {"ambient_c": (-100, None), "air_speed_ms": (0, None), "copper_rise_c": (0, None)}
-
-
-def _num(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
 
 
 class Ctx:
@@ -17,6 +11,30 @@ class Ctx:
 
     def __init__(self, net_names, layers, pad_net, point_in_net):
         self.net_names, self.layers, self.pad_net, self.point_in_net = set(net_names), list(layers), pad_net, point_in_net
+
+    def pad(self, ref):
+        return self.pad_net(ref) if isinstance(ref, str) else None
+
+
+def _marks(p, cls, marks, err):
+    allowed = proposable(cls)
+    if not isinstance(marks, list) or not all(isinstance(k, str) and k in allowed for k in marks):
+        err(f"{p}.proposed", "Must be a list of: " + ", ".join(allowed))
+
+
+def _fields(p, cls, table, err, board=None):
+    """Every key of a table against the schema; `board[key]` then says what is wrong with a value that fits it."""
+    if not isinstance(table, dict):
+        return err(p, "Must be an object")
+    for k, v in table.items():
+        if k == "proposed":
+            _marks(p, cls, v, err)
+        elif k not in names(cls):
+            err(f"{p}.{k}", f"Unknown field: {k}")
+        elif msg := problem(cls, k, v):
+            err(f"{p}.{k}", msg)
+        elif board and k in board:
+            board[k](f"{p}.{k}", v)
 
 
 def validate(raw, ctx: Ctx):
@@ -38,94 +56,41 @@ def validate(raw, ctx: Ctx):
 
     env = dict_of("environment")
     for k, v in env.items():
-        p = f"environment.{k}"
-        if k not in ENV_ALL:
-            err(p, f"Unknown field: {k}")
-        elif k == "copper_um":
-            if not isinstance(v, dict):
-                err(p, "Must be an object {layer: µm}")
-            for lname, um in (v.items() if isinstance(v, dict) else []):
+        if k == "copper_um" and isinstance(v, dict):
+            for lname, um in v.items():
                 if lname not in ctx.layers:
-                    err(f"{p}.{lname}", f"Layer {lname} does not exist")
-                elif not _num(um) or um <= 0:
-                    err(f"{p}.{lname}", "Must be a finite number > 0")
-        elif k == "airflow" and v not in AIRFLOW:
-            err(p, "Must be natural or forced")
-        elif k == "fab" and v not in FABS:
-            err(p, "Must be generic, jlcpcb or pcbway")
-        elif k in NUM_ENV:
-            lo = NUM_ENV[k][0]
-            if not _num(v):
-                err(p, "Must be a finite number")
-            elif v < lo:
-                err(p, f"Must be ≥ {lo}")
-    for k, v in dict_of("corners").items():
-        if k not in FIELDS:
-            err(f"corners.{k}", f"Unknown field: {k}")
-        elif not _num(v) or not FIELDS[k][0] <= v <= FIELDS[k][1]:
-            err(f"corners.{k}", f"Must be between {FIELDS[k][0]} and {FIELDS[k][1]}")
+                    err(f"environment.copper_um.{lname}", f"Layer {lname} does not exist")
+                elif problem(Environment, k, {lname: um}):
+                    err(f"environment.copper_um.{lname}", message(CopperUm, um))
+        else:
+            _fields("environment", Environment, {k: v}, err)
+    _fields("corners", Corners, dict_of("corners"), err)
     for name, s in dict_of("nets").items():
-        p = f'nets."{name}"'
-        if not isinstance(s, dict):
-            err(p, "Must be an object")
-            continue
-        for k, v in s.items():
-            if k == "kind":
-                if v not in KINDS:
-                    err(f"{p}.kind", "Invalid kind: " + ", ".join(KINDS))
-            elif k == "v_max":
-                if not _num(v) or v < 0:
-                    err(f"{p}.v_max", "Must be a finite number ≥ 0")
-            elif k == "v_min":
-                if not _num(v) or (_num(s.get("v_max")) and v > s["v_max"]):
-                    err(f"{p}.v_min", "Must be a finite number, not above v_max")
-            elif k == "moves_with":
-                if v not in ctx.net_names or v == name:
-                    err(f"{p}.moves_with", "Must be another net of the board")
-            else:
-                err(f"{p}.{k}", f"Unknown field: {k}")
+        def v_min(path, v, top=s):
+            if problem(NetSettings, "v_max", top.get("v_max")) is None and v > top["v_max"]:
+                err(path, problem(NetSettings, "v_min", None))
+
+        def moves_with(path, v, name=name):
+            if v not in ctx.net_names or v == name:
+                err(path, problem(NetSettings, "moves_with", None))
+        _fields(f'nets."{name}"', NetSettings, s, err, {"v_min": v_min, "moves_with": moves_with})
     cases = raw.get("currents", [])
     if not isinstance(cases, list):
         err("currents", "Must be a list")
         cases = []
     seen = set()
     for i, c in enumerate(cases):
-        _case(i, c, ctx, errs, seen)
+        _case(i, c, ctx, err, seen)
+
+    def sense_ref(path, v):
+        if ctx.pad(v) is None:
+            err(path, problem(PartSettings, "sense_ref", None))
     for ref, s in dict_of("parts").items():
-        p = f"parts.{ref}"
-        if not isinstance(s, dict):
-            err(p, "Must be an object")
-            continue
-        for k, v in s.items():
-            if k == "heatsink":
-                if not isinstance(v, bool):
-                    err(f"{p}.heatsink", "Must be true or false")
-            elif k == "sense_ref":
-                if not isinstance(v, str) or ctx.pad_net(v) is None:
-                    err(f"{p}.sense_ref", "Must be a pad of the board")
-            elif k == "sink":
-                if not isinstance(v, str) or not v.strip():
-                    err(f"{p}.sink", "Must be a heatsink name")
-            elif k in ("power_w", "theta_jb", "theta_jc", "theta_cs", "t_max_c"):
-                if not _num(v) or (k != "t_max_c" and v < 0):
-                    err(f"{p}.{k}", "Must be a finite number" + ("" if k == "t_max_c" else " ≥ 0"))
-            elif k == "soa":
-                if not (isinstance(v, list) and all(isinstance(q, list) and len(q) == 2 and all(_num(z) and z >= 0 for z in q) for q in v)):
-                    err(f"{p}.soa", "Must be a list of [V, A] pairs ≥ 0")
-            else:
-                err(f"{p}.{k}", f"Unknown field: {k}")
+        _fields(f"parts.{ref}", PartSettings, s, err, {"sense_ref": sense_ref})
     for name, s in dict_of("heatsinks").items():
-        p = f"heatsinks.{name}"
         if not name.strip():
-            err(p, "The heatsink needs a name")
-        if not isinstance(s, dict):
-            err(p, "Must be an object")
-            continue
-        for k, v in s.items():
-            if k != "theta_sa":
-                err(f"{p}.{k}", f"Unknown field: {k}")
-            elif not _num(v) or v < 0:
-                err(f"{p}.theta_sa", "Must be a finite number ≥ 0")
+            err(f"heatsinks.{name}", "The heatsink needs a name")
+        _fields(f"heatsinks.{name}", HeatsinkSettings, s, err)
     if errs:
         return None, errs
     return declared_from_dict(raw), []
@@ -144,29 +109,30 @@ def validate_selection(raw, known):
     return (None, "Unknown check ids: " + ", ".join(unknown)) if unknown else (ids, None)
 
 
-def _case(i, c, ctx, errs, seen):
+def _case(i, c, ctx, err, seen):
     p = f"currents[{i}]"
-    err = lambda path, msg: errs.append({"path": path, "message": msg})
     if not isinstance(c, dict):
         return err(p, "Must be an object")
+    for k in c:
+        if k == "proposed":
+            _marks(p, CurrentCase, c[k], err)
+        elif k not in names(CurrentCase):
+            err(f"{p}.{k}", f"Unknown field: {k}")
     name, net = c.get("name"), c.get("net")
-    if not isinstance(name, str) or not name.strip():
-        err(f"{p}.name", "The case needs a name")
+    if msg := problem(CurrentCase, "name", name):
+        err(f"{p}.name", msg)
     elif name in seen:
         err(f"{p}.name", f"A case named '{name}' already exists")
     else:
         seen.add(name)
-    if net not in ctx.net_names:
+    if not isinstance(net, str) or net not in ctx.net_names:
         err(f"{p}.net", f"Net '{net}' does not exist on the board")
-    sc = c.get("scenario", "main")
-    if not isinstance(sc, str) or not sc.strip():
-        err(f"{p}.scenario", "The scenario needs a name")
-    fa = c.get("fault_amps", 0)
-    if not _num(fa) or fa < 0:
-        err(f"{p}.fault_amps", "Must be a finite number ≥ 0")
+    for k, default in (("scenario", "main"), ("fault_amps", 0)):
+        if msg := problem(CurrentCase, k, c.get(k, default)):
+            err(f"{p}.{k}", msg)
     inj = c.get("injections", [])
     if not isinstance(inj, list):
-        return err(f"{p}.injections", "Must be a list")
+        return err(f"{p}.injections", problem(CurrentCase, "injections", None))
     total, ok = 0.0, True
     for j, it in enumerate(inj):
         q = f"{p}.injections[{j}]"
@@ -174,23 +140,26 @@ def _case(i, c, ctx, errs, seen):
             err(q, "Must be an object")
             ok = False
             continue
-        if not _num(it.get("amps")):
-            err(f"{q}.amps", "Must be a finite number")
+        for k in it:
+            if k not in Injection.__annotations__:
+                err(f"{q}.{k}", f"Unknown field: {k}")
+        if msg := problem(Injection, "amps", it.get("amps")):
+            err(f"{q}.amps", msg)
             ok = False
         else:
             total += it["amps"]
         if "pad" in it:
-            padnet = ctx.pad_net(it["pad"])
+            padnet = ctx.pad(it["pad"])
             if padnet is None:
                 err(f"{q}.pad", f"Pad {it['pad']} does not exist on the board")
             elif padnet != net:
                 err(f"{q}.pad", f"Pad {it['pad']} is on net '{padnet}', not '{net}'")
         elif all(k in it for k in ("x", "y", "layer")):
-            if not (_num(it["x"]) and _num(it["y"])):
-                err(f"{q}.x", "Coordinates must be finite numbers")
+            if msg := problem(Injection, "x", it["x"]) or problem(Injection, "y", it["y"]):
+                err(f"{q}.x", msg)
             elif it["layer"] not in ctx.layers:
                 err(f"{q}.layer", f"Layer {it['layer']} does not exist")
-            elif net in ctx.net_names and not ctx.point_in_net(it["x"], it["y"], it["layer"], net):
+            elif isinstance(net, str) and net in ctx.net_names and not ctx.point_in_net(it["x"], it["y"], it["layer"], net):
                 err(f"{q}", f"Point ({it['x']}, {it['y']}) is not on copper of '{net}' on {it['layer']}")
         else:
             err(q, "Needs a pad or the coordinates x, y, layer")

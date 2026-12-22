@@ -351,7 +351,7 @@ running on save and being a local web page.
 
 ```
 cuprum/
-  model/        board.py  circuit.py  settings.py  values.py
+  model/        board.py  circuit.py  settings.py  settings_file.py  values.py
   ingest/       kicad_files/{sexpr,pcb,sch,shapes,outline}.py  kicad_cli.py  snapshot.py
   infer/        nets.py  regulators.py  parts.py  power_tree.py
   geometry/     ops.py  raster.py  mesh.py

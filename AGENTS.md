@@ -32,6 +32,8 @@ no KiCad.
 1. **List** the board: `python -m cuprum <project> --list` prints JSON with the `layers`, every net with its pads (and
    pin functions) and its inferred `kind` and `v_max`, the parts with their value, datasheet link and symbol fields, the
    regulators, fuses and copper thickness. Each inferred value has a `source` and a `why`.
+   If the project has a KiPI setup (`<board>.kipi-setup.yml`), `--import-kipi FILE` writes its power tree as proposed
+   values, keeping what the file already says, and lists what it could not translate. Check those values like your own.
 2. **Read the datasheets** of the parts that matter: sources, regulators, loads, transistors, shunts, connectors.
 3. **Write** `cuprum.toml`, every value in `proposed`.
 4. **Validate**: `python -m cuprum <project> --validate`. Neither it nor `--list` changes the project (only `kicad-cli`

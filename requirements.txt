@@ -6,3 +6,4 @@ pytest
 pyamg
 pydantic>=2
 tomlkit
+pyyaml

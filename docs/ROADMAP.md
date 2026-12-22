@@ -80,6 +80,8 @@ sequential run; cancelling takes under 2 s.
 
 ## F3 · Settings and circuit model
 
+Closed on 2026-12-22.
+
 | Order | Issue | Depends on |
 |---|---|---|
 | 1 | #68 Settings schema with pydantic, tomlkit, versions and migration | F0 |

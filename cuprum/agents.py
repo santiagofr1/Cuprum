@@ -17,7 +17,8 @@ from .model.settings import SCHEMA, Accept, RunSettings, declared_from_dict
 from .schematic import load_netlist
 
 
-def _read(project):
+def read_board(project):
+    """(board, facts, netlist, inferred) of a project, without writing anything."""
     board = load_board(project.pcb)
     facts, netlist = board_facts(board), load_netlist(project)
     return board, facts, netlist, infer(project, facts, netlist)
@@ -25,7 +26,7 @@ def _read(project):
 
 def list_project(project) -> dict:
     """The nets with their pads, the parts, the layers and everything inferred, each value with its source and why."""
-    _board, facts, netlist, inf = _read(project)
+    _board, facts, netlist, inf = read_board(project)
     functions = {f"{n.ref}.{n.pin}": n.pinfunction for nodes in netlist.nets.values() for n in nodes}
     pads = {}
     for p in facts["pads"]:
@@ -106,7 +107,7 @@ def validate_project(project) -> dict:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError, settings_file.SettingsError) as e:
         out["errors"].append({"path": "", "message": str(e)})
         return out
-    board, facts, netlist, inf = _read(project)
+    board, facts, netlist, inf = read_board(project)
     pad_net = {p["id"]: p["net"] for p in facts["pads"]}
 
     def point_in_net(x, y, layer, net):

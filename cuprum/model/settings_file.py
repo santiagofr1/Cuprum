@@ -371,6 +371,20 @@ def edit(text, declared) -> str:
     return out.replace("\n", newline)
 
 
+def annotate(text, keys, comment) -> str:
+    """`text` with `# comment` after each of `keys` ({table path: [key]}); a table written inline is left as it is."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    file = _File(text.replace("\r\n", "\n"))
+    for path, names in keys.items():
+        found = file.locate(path)
+        if not found or isinstance(found[1], tomlkit.items.InlineTable):
+            continue
+        for k in names:
+            if k in found[1] and not found[1].item(k).trivia.comment:
+                found[1].item(k).comment(comment)
+    return file.text().replace("\n", newline)
+
+
 def new_text(declared, project_name="") -> str:
     return edit(HEADER.format(project_name), declared)
 

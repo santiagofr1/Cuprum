@@ -40,7 +40,7 @@ requirements.txt          numpy scipy shapely pillow
 Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
   __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
-                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs
+                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs, --resistance
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
   store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
                           netlist, inferred, cached board JSON, last results) replaced as a whole when a
@@ -81,9 +81,10 @@ cuprum/
   solvers/                dc.py (current/voltage FEM on the grid), sections.py (cross sections of the copper and
                           their current), thermal.py (conductance network, pure numpy),
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
+  resistance.py           point to point resistance (see "Point to point resistance")
   results.py              the results folder: write, read, queries, finding ids, accepted findings, retention
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
-  web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js),
+  web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js), resistance.js,
                           form.js with one form_*.js per tab (and form_heatsink.js), results.js, groups.js (one group of checks at a time:
                           summary, part temperatures, default map), report.js + report.css (report.py inlines these with groups.js; no build step)
 tests/                    pytest on the generated boards of tests/boards (see its README.md); boards_common.py copies and loads one,
@@ -167,6 +168,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}`. Optional `base_revision` (the `toml_revision` the form was read at): if the file differs when saving, 409 `{error, conflict: true}` and the file is untouched; the form shows the message with a Reload button and keeps its draft until pressed |
 | GET | `/api/infer` | inference results only |
 | PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active |
+| POST | `/api/resistance` | body `{a, b}`: two ends of a net, each `"REF.NUM"` or `"x,y,layer"` (see "Point to point resistance"); returns `{net, a: {label, x, y}, b, ohms, maps: [{id: density\|potential, title, layer, png_base64, bbox, colorbar}]}`; 400 for bad ends, 409 without a project. It holds no lock while it solves and writes nothing |
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; body `{mode: "quick"}` (optional) leaves out the slow checks; 400 when nothing is selected; 409 while one is active |
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
@@ -630,7 +632,8 @@ live in a `STRINGS` object per file.
    The copper table of the Environment tab is editable (`copper_um`).
 
 Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref or [refs])`,
-`viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`),
+`viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`), `viewer.setTool(fn)` (the same for a
+tool on the board, before the picker),
 `viewer.mark(id, x, y, severity|"in"|"out", r)`, `viewer.clearMarks()`.
 
 ## Checks
@@ -753,6 +756,19 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
   The temperature map overlay is shared by all layers of a scenario (ambient to hottest point, dark blue → red →
   yellow, in °C); the check result data holds `scenarios: {name: {parts, h, balance_error, loss_pass1_w, …}}`, which
   the form reads back.
+
+## Point to point resistance (resistance.py)
+
+1 A between two ends of one net, without a current case: the same `dc.solve`, copper thickness, resistivity (20 °C, nominal values, no
+worst case) and `[run] mesh` as the checks. An end is a pad `REF.NUM` (every pad with that number) or a point `x,y,layer`, a disk of
+0.3 mm radius. The first end is held at 0 V over its copper and the current enters evenly over the second, so the resistance is the
+mean voltage there; swapping them changes it a little when the two pads differ. It refuses an unknown pad or layer, a point off the
+copper, ends on different nets or whose copper overlaps, and ends the copper does not join. Its maps (current density, ending at the 99th
+percentile so that the corners of a pad do not hide the rest, and voltage) go to the page and nowhere else: nothing is written.
+
+`--resistance END END` prints the value; in the web it is the "Resistance" button over the board (`web/resistance.js`): the two ends are
+clicked (a pad, or a point of the copper) or typed, the map is drawn over the board in place of the one of the results, and Clear,
+Close, or reading the board again remove it.
 
 ## Results
 

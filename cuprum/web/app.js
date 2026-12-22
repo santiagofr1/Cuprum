@@ -1,5 +1,6 @@
 import { Form } from "/static/form.js";
 import { Picker } from "/static/picker.js";
+import { resistanceTool } from "/static/resistance.js";
 import { Results } from "/static/results.js";
 import { Viewer } from "/static/viewer.js";
 
@@ -14,6 +15,7 @@ const STRINGS = {
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($("viewer"));
+resistanceTool(viewer);
 const form = new Form({ viewer, side: $("side"), body: $("tab-body") });
 const results = new Results({ viewer, form, goTab: (i) => select(i) });
 const picker = new Picker({ onOpened: (data) => adopt(data) });

@@ -4,6 +4,8 @@
 
 ### Added
 
+- Point to point resistance: click two pads or points of a net (or `--resistance END END` on the command line) and get the
+  resistance of the copper between them, the drop at 1 A and the maps of that current. Nothing is saved.
 - Power tree: declare the sources and loads (`[sources]`, `[loads]`) and Cuprum works out the current of every net from the
   loads up, through linear, switching and isolated regulators, found in the schematic or declared (`[regulators]`). Those
   currents are checked like the declared ones, regulators get their dissipation, and the Run tab and the report draw the tree.

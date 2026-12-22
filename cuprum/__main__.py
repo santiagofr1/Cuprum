@@ -1,5 +1,6 @@
-"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST] [--quick] [--jobs N]] [--snapshot FILE]."""
+"""Command line entry point: python -m cuprum [project] [--port N] [--no-browser] [--run [--only LIST] [--skip LIST] [--quick] [--jobs N]] [--snapshot FILE] [--resistance END END]."""
 import argparse
+import re
 import sys
 import webbrowser
 
@@ -72,6 +73,23 @@ def save_snapshot(project, path):
     return 0
 
 
+def run_resistance(project, a, b):
+    """Print the resistance between two ends of a net. Exit 1 when it cannot be worked out."""
+    from . import resistance
+    from .runner import read_project
+    try:
+        inp = read_project(project)
+        end_a, end_b, _res, ohms = resistance.of_project(project, inp.board, inp.facts, inp.netlist, inp.inferred, a, b)
+    except ValueError as e:
+        print(f"Cuprum: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # a board that cannot be read
+        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+        return 1
+    print(f"{end_a['label']} to {end_b['label']} on {end_a['net']}: {ohms * 1000:.4g} mohm ({ohms * 1000:.4g} mV at 1 A)")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cuprum", description="Checks a KiCad 10 project the way a bench test would.")
     ap.add_argument("--version", action="version", version=version_line())
@@ -84,7 +102,10 @@ def main(argv=None):
     ap.add_argument("--quick", action="store_true", help="with --run: only the checks that take no time, without the solvers and kicad-cli")
     ap.add_argument("--jobs", type=int, metavar="N", help="with --run: worker processes (default: what the cores and the memory allow; 1 = none)")
     ap.add_argument("--snapshot", metavar="FILE.cuprum", help="save what Cuprum reads from the project in one file, which opens without KiCad")
-    args = ap.parse_args(argv)
+    ap.add_argument("--resistance", nargs=2, metavar="END",
+                    help="print the resistance between two ends of a net, each a pad REF.NUM or a point x,y,layer")
+    # a point with a negative x is not an option
+    args = ap.parse_args([" " + a if re.match(r"-[\d.]+,", a) else a for a in (sys.argv[1:] if argv is None else argv)])
 
     if not args.run and (args.only is not None or args.skip is not None or args.quick or args.jobs is not None):
         print("Cuprum: --only, --skip, --quick and --jobs need --run", file=sys.stderr)
@@ -99,6 +120,9 @@ def main(argv=None):
     if args.snapshot and (args.run or not args.project or not args.snapshot.endswith(SNAPSHOT)):
         print(f"Cuprum: --snapshot needs a project and a file name that ends in {SNAPSHOT}, without --run", file=sys.stderr)
         return 1
+    if args.resistance and (args.run or args.snapshot or not args.project):
+        print("Cuprum: --resistance needs a project, without --run or --snapshot", file=sys.stderr)
+        return 1
     project = None
     if args.project:
         try:
@@ -108,6 +132,8 @@ def main(argv=None):
             return 1
     if args.snapshot:
         return save_snapshot(project, args.snapshot)
+    if args.resistance:
+        return run_resistance(project, *args.resistance)
     if args.run:
         return run_headless(project, args.only, args.skip, args.quick, args.jobs)
 

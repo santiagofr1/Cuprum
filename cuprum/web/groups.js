@@ -104,6 +104,39 @@ export function thermalTable(rows, onPick) {
     el("table", {}, el("thead", {}, el("tr", {}, STRINGS.cols.map((c) => el("th", {}, c)))), el("tbody", {}, body)));
 }
 
+// ---- voltage budget (voltage.budget): what each load has left, one row per load and scenario ----
+const BUDGET = {
+  title: "Voltage budget",
+  cols: ["Load", "Voltage V", "Drop mV", "Margin mV"],
+  split: (r) => `supply ${mv(r.supply_mv)}, return ${mv(r.return_mv)}, links ${mv(r.links_mv)}, accuracy ${mv(r.accuracy_mv)} mV` +
+    `${r.sensed ? ", after remote sense" : ""}`,
+  nominal: (r) => `${+r.nominal_v.toPrecision(5)} V from ${r.feeder}`,
+  noLimit: "no limit",
+  tooHigh: (r) => `can reach ${+r.high_v.toPrecision(5)} V, above its tolerance`,
+  notEvaluated: "not evaluated",
+};
+const mv = (v) => String(+v.toFixed(Math.abs(v) < 10 ? 2 : 1) + 0);
+
+export function budgetTable(rows) {
+  const check = rows.find((r) => r.id === "voltage.budget");
+  const data = (check && check.data && check.data.rows) || [];
+  if (!data.length) return null;
+  const several = new Set(data.map((r) => r.scenario)).size > 1;
+  const body = data.flatMap((r) => {
+    const known = r.status !== "none";
+    const dot = r.status === "none" ? "warn" : r.status;
+    const note = !known ? `${BUDGET.notEvaluated}: ${r.reason}` :
+      [BUDGET.nominal(r), BUDGET.split(r), r.too_high ? BUDGET.tooHigh(r) : ""].filter(Boolean).join("; ");
+    return [el("tr", { class: "main", "data-load": r.load, "data-status": r.status },
+      el("td", {}, el("span", { class: `dot st-${dot}` }), several ? `${r.load} (${r.scenario})` : r.load),
+      el("td", { class: "n" }, known ? r.effective_v.toFixed(3) : "-"), el("td", { class: "n" }, known ? mv(r.drop_mv) : "-"),
+      el("td", { class: "n" }, !known ? "-" : r.margin_mv === null ? BUDGET.noLimit : mv(r.margin_mv))),
+    el("tr", { class: "note" }, el("td", { colspan: 4, class: "muted" }, note))];
+  });
+  return el("div", { id: "voltage-budget" }, el("h3", {}, BUDGET.title),
+    el("table", {}, el("thead", {}, el("tr", {}, BUDGET.cols.map((c) => el("th", {}, c)))), el("tbody", {}, body)));
+}
+
 // watts to 3 significant digits (the same as the findings)
 const watts = (v) => (v === 0 ? "0" : String(+v.toPrecision(3)));
 

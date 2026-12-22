@@ -338,8 +338,64 @@ def tree_expected():
                 u1_watts=d["volts"] * buck_in - v5 * buck_out, u2_watts=v5 * linear_in - 3.3 * d["load3"])
 
 
+# ---------------------------------------------------------------------------------------------- budget
+def budget_dims():
+    """A linear regulator to 5 V (U1, only in cuprum.toml) feeds a 5 A load through two 60 x 10 mm strips joined by a link
+    declared as Q1, and takes it back through a 120 x 5 mm strip. J5 and J8 are remote sense points on the way."""
+    return dict(volts=5.0, amps=5.0, accuracy_pct=1.0, tolerance_pct=2.0, ohms=0.005, l1=60.0, l2=60.0, width=10.0,
+                ground_l=120.0, ground_w=5.0, sense_mm=20.0, sense_ground_mm=60.0, pad=1.0)
+
+
+def budget():
+    d = budget_dims()
+    half = d["pad"] / 2
+    x1, x3, xg = 6.0, 75.0, 11.0                # where the three strips start
+    y, yg = 10.0, 27.5                          # their centre lines
+    extra = ('\n[sources.bench]\nsupply = ["J9.1"]\nground = ["J6.1"]\nvolts = 12\n'
+             f'\n[regulators.U1]\ntype = "linear"\ninput = ["J10.1"]\noutput = ["J1.1"]\nground = ["J6.1"]\n'
+             f'volts = {d["volts"]:g}\naccuracy_pct = {d["accuracy_pct"]:g}\nsense = ["J5.1"]\nsense_ground = ["J8.1"]\n'
+             f'\n[loads.far]\nsupply = ["J4.1"]\nground = ["J7.1"]\namps = {d["amps"]:g}\ntolerance_pct = {d["tolerance_pct"]:g}\n'
+             f'\n[links.Q1]\na = ["J2.1"]\nb = ["J3.1"]\nohms = {d["ohms"]:g}\n')
+    p = _P("budget", 140, 55, toml=_toml(extra))
+
+    def pad(ref, value, x, y, w, h, net):
+        p.add(ref, "Conn_01x01", f"TestPad_Rect_{w:g}x{h:g}mm", value, x, y, nets={"1": net})
+    for net, x0, length, first, second in (("/VIN", x1, d["l1"], "J1", "J2"), ("/OUT", x3, d["l2"], "J3", "J4")):
+        pad(first, net[1:], x0 - half, y, d["pad"], d["width"], net)
+        pad(second, net[1:], x0 + length + half, y, d["pad"], d["width"], net)
+        p.zone(net, "F.Cu", _box(x0, y - d["width"] / 2, x0 + length, y + d["width"] / 2), connect="solid", name=net[1:])
+    pad("J5", "SENSE", x3 + d["sense_mm"], y, 1, 1, "/OUT")
+    pad("J6", "GND_IN", xg - half, yg, d["pad"], d["ground_w"], "GND")
+    pad("J7", "GND_LOAD", xg + d["ground_l"] + half, yg, d["pad"], d["ground_w"], "GND")
+    p.zone("GND", "F.Cu", _box(xg, yg - d["ground_w"] / 2, xg + d["ground_l"], yg + d["ground_w"] / 2), connect="solid",
+           name="GND strip")
+    pad("J8", "SENSE_GND", xg + d["sense_ground_mm"], yg, 1, 1, "GND")
+    pad("J9", "BENCH", 10, 45, 1, 1, "/IN")
+    pad("J10", "U1_IN", 15, 45, 1, 1, "/IN")
+    p.track("/IN", "F.Cu", [(10, 45), (15, 45)], 1.0)
+    return p
+
+
+def budget_expected():
+    """The drops of the load from rho L / (w t), with and without remote sense."""
+    d = budget_dims()
+    r = lambda length, width: RHO * length * 1e-3 / (width * 1e-3 * CU_UM * 1e-6)
+    amps = d["amps"]
+    supply = amps * (r(d["l1"], d["width"]) + r(d["l2"], d["width"]))
+    back = amps * r(d["ground_l"], d["ground_w"])
+    link = amps * d["ohms"]
+    accuracy = d["volts"] * d["accuracy_pct"] / 100
+    sensed_supply = amps * r(d["l2"] - d["sense_mm"], d["width"])
+    sensed_back = amps * r(d["ground_l"] - d["sense_ground_mm"], d["ground_w"])
+    return dict(supply_mv=supply * 1e3, return_mv=back * 1e3, links_mv=link * 1e3, accuracy_mv=accuracy * 1e3,
+                sensed_supply_mv=sensed_supply * 1e3, sensed_return_mv=sensed_back * 1e3,
+                effective_v=d["volts"] - accuracy - supply - back - link,
+                sensed_v=d["volts"] - accuracy - sensed_supply - sensed_back,
+                limit_v=d["volts"] * (1 - d["tolerance_pct"] / 100))
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
                                  flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
-                                 heat, tree)}
+                                 heat, tree, budget)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
-            "plane": plane_expected, "tree": tree_expected}
+            "plane": plane_expected, "tree": tree_expected, "budget": budget_expected}

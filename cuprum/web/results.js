@@ -1,7 +1,7 @@
 // Run tab: an overview (missing data, Run button with live progress over SSE, check list) and one view per group of checks
 // (summary, its maps, part temperatures, findings).
 import { h as build } from "./form_common.js";
-import { balanceTable, checkNote, defaultMap, groupStatus, groupSummary, powerTree, thermalTable } from "./groups.js";
+import { balanceTable, budgetTable, checkNote, defaultMap, groupStatus, groupSummary, powerTree, thermalTable } from "./groups.js";
 
 // children that are null/undefined/false are skipped (form_common.h would print "null")
 const h = (tag, attrs = {}, ...kids) => build(tag, attrs, ...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
@@ -161,7 +161,8 @@ export class Results {
     const parts = group === "Thermal" ? thermalTable(rows, (ref) => this.focusPart(ref)) : null;
     const balance = group === "Thermal" ? balanceTable(rows) : null;
     const tree = group === "Current" ? powerTree(rows) : null;
-    return [this._runBar(), head, this._mapsBox(group, rows), parts, balance, tree, h("div", { id: "findings" }, this._findings(rows))];
+    const budget = group === "Voltage" ? budgetTable(rows) : null;
+    return [this._runBar(), head, this._mapsBox(group, rows), parts, balance, tree, budget, h("div", { id: "findings" }, this._findings(rows))];
   }
 
   focusPart(ref) {

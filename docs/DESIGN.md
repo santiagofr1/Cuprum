@@ -371,6 +371,7 @@ what converts it, what takes it and which parts it passes through; see "Power tr
 supply = ["J1.1"]         # the current enters the board here
 ground = ["J1.2"]         # and goes back here
 volts = 12
+# accuracy_pct = 2        # of the voltage, ± %; 0 when absent
 
 [regulators.U1]           # optional: a regulator found in the schematic is in the tree without a table
 type = "switching"        # linear | switching | isolated
@@ -381,11 +382,16 @@ ground = ["U1.4", "U1.9"]
 volts = 5                 # output
 efficiency = 0.9          # switching and isolated
 # quiescent_a = 0.005     # linear
+accuracy_pct = 1          # of the output voltage, ± %; 0 when absent
+# sense = ["J2.1"]        # remote sense: the supply pads where the voltage is held, instead of the output pads
+# sense_ground = ["J2.2"] # and the ground pads it is measured from, instead of the ground pads
 
 [loads.logic]
 supply = ["J2.1"]
 ground = ["J2.2"]
 amps = 0.5                # or { idle = 0.1, full = 1.5 }: one current per scenario
+tolerance_pct = 5         # voltage budget: how far from nominal it may be, ± %
+# v_min = 4.6             # and/or the lowest voltage it works with, V
 
 [links.FB1]               # optional for resistors up to 0.1 ohm, fuses and ferrites: they are found in the schematic
 ohms = 0.05               # DC resistance
@@ -483,6 +489,34 @@ load or regulator table (`[links]` alone make no tree).
   wrong table are errors; after a wrong table nothing is computed. Only positive rails are meant.
 - The check `current.tree` reports all this and carries the blocks source → links → regulators → loads, and apart the
   links of the ground return, that the Run tab and the report draw (`powerTree` in `groups.js`), read only.
+
+### Voltage budget (checks/budget.py)
+
+`voltage.budget` gives, per load and scenario, the voltage between its supply and ground pads:
+
+```
+effective = nominal x (1 - accuracy) - copper on the supply - copper on the return - links
+```
+
+- **Nominal** and accuracy are those of the source or regulator that feeds the group of the load's supply net (declared or
+  inferred voltage; accuracy 0 by `default`). The voltage is held between its output and ground pads (`output_ground` when
+  isolated). Upstream of a regulator nothing counts; its dropout is not checked.
+- **Copper** drops are potential differences between pads of one net in the DC solutions: the case of the tree, plus any
+  `[[currents]]` of the same net and scenario (linear, so they add). **Links** drop I x R with the signed currents of the tree.
+- **Worst**: with several pads, from the highest supply pad of the feeder to the lowest of the load, and from the highest
+  return pad of the load to the lowest of the feeder; with parallel paths through links, the path that loses most.
+- **Remote sense** (`sense`, `sense_ground`, pads on any net of the same group): what drops from the feeder to the sense
+  pads is taken off, along the path that shares the most links with the one of the load. A sense point beyond a load can
+  leave it above nominal (negative drop).
+- **Verdict**: fail below the higher of `nominal x (1 - tolerance_pct)` and `v_min`, or when `nominal x (1 + accuracy)`
+  (plus what sense adds) is above `nominal x (1 + tolerance_pct)`; info with the numbers without either limit.
+- **Not evaluated** (a warning, never a pass): a net on the way that was not computed or whose case has a pad not joined by
+  copper, a link without resistance that carries current, a link named `D*` (its forward voltage is not modelled), a return
+  that does not reach the feeder's ground, an unknown voltage or ground, or an error in the tree. A scenario where the load
+  draws nothing and no current flows on its way has no row; a load with no other scenario is not evaluated.
+- The rows (`data.rows`) make the "Voltage budget" table of the Voltage view and of the report (`budgetTable` in `groups.js`).
+  With `[corners]` the check also runs with the thinnest copper, the highest currents and resistivity; link resistances and
+  accuracies stay as declared.
 
 ## Inference (infer.py)
 
@@ -635,6 +669,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Current | Thermal reliefs | spokes of pads in a current path: solver current vs spoke capacity | ≤ 1 |
 | Current | Fusing | Onderdonk on the same sections: the current of each one, scaled to `fault_amps`, must not fuse its width x copper thickness in 1 s | survives |
 | Voltage | DC drop | solver: drop between injections, loss in W | drop ≤ 2 % of v_max (warn) |
+| Voltage | Voltage budget | per load of the power tree and scenario: the voltage between its supply and ground pads after accuracy, copper (supply and return) and series links, with remote sense (see "Voltage budget") | ≥ tolerance / v_min; warn when not evaluated, info without a limit |
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) | meets table |

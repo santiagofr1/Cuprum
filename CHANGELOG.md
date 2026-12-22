@@ -11,6 +11,10 @@
   any other part declared in `[links]`, pass the current from one net to the next, also on the ground side and in parallel.
   Their I²R loss shows in the tree and heats them in the thermal checks. The resistance of a fuse or ferrite comes from a
   `Cuprum_R` field or from `ohms`.
+- Voltage budget: for every load, the voltage between its supply and ground pads after the regulator's accuracy, the copper
+  there and back and the series parts, against `tolerance_pct` or `v_min`. Sources and regulators take `accuracy_pct`, and
+  regulators their remote sense points (`sense`, `sense_ground`). A table per load in the Run tab and the report; what is not
+  known leaves the load not evaluated.
 - Worst case: declare the copper tolerance, the highest ambient and the highest currents, and the checks run with them too. The summary says both results.
 - Any finding can be accepted by its id, with a reason, in `[[accept]]`.
 - The values of every map are saved as `.npz`, to open with numpy.

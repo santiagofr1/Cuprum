@@ -7,6 +7,10 @@
 - Power tree: declare the sources and loads (`[sources]`, `[loads]`) and Cuprum works out the current of every net from the
   loads up, through linear, switching and isolated regulators, found in the schematic or declared (`[regulators]`). Those
   currents are checked like the declared ones, regulators get their dissipation, and the Run tab and the report draw the tree.
+- Series parts in the power tree: shunts, 0 ohm resistors, fuses and ferrites found in the schematic, and load switches or
+  any other part declared in `[links]`, pass the current from one net to the next, also on the ground side and in parallel.
+  Their I²R loss shows in the tree and heats them in the thermal checks. The resistance of a fuse or ferrite comes from a
+  `Cuprum_R` field or from `ohms`.
 - Worst case: declare the copper tolerance, the highest ambient and the highest currents, and the checks run with them too. The summary says both results.
 - Any finding can be accepted by its id, with a reason, in `[[accept]]`.
 - The values of every map are saved as `.npz`, to open with numpy.

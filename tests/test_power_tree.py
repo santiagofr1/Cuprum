@@ -129,6 +129,9 @@ full = 1.0
 [loads.logic]
 supply = ["J2.1"]
 ground = ["J2.2"]
+
+[links.F1]
+ohms = 0.05  # datasheet
 '''
 
 
@@ -147,6 +150,9 @@ def test_settings_round_trip(tmp_path):
     assert "# the bench supply" in text and "volts = 13  # measured" in text and "idle" not in text
     assert tomllib.loads(text)["regulators"] == {"U1": {"efficiency": 0.9, "proposed": ["efficiency"]}}
     assert config.load_toml(path).to_dict() == d.to_dict()
+    d.links["F1"].enabled = False
+    config.save_toml(path, d)
+    assert "ohms = 0.05  # datasheet" in path.read_text() and config.load_toml(path).links["F1"].enabled is False
     d.sources.clear()
     config.save_toml(path, d)
     assert "sources" not in path.read_text() and config.load_toml(path).to_dict() == d.to_dict()
@@ -173,12 +179,15 @@ def test_the_web_form_keeps_the_tree(tmp_path):
     folder = copy_board(tmp_path, "tree")
     store = BoardStore(find_project(folder))
     store.load()
-    body = {k: v for k, v in store.config_json()["declared"].items() if k not in ("sources", "regulators", "loads")}
+    with (folder / "cuprum.toml").open("a") as f:
+        f.write("\n[links.R1]\nenabled = false\n")
+    body = {k: v for k, v in store.config_json()["declared"].items() if k not in ("sources", "regulators", "loads", "links")}
     body["environment"]["ambient_c"] = 40
     before = tomllib.loads((folder / "cuprum.toml").read_text())
     out, errors = store.put_config(body)
     after = tomllib.loads((folder / "cuprum.toml").read_text())
-    assert not errors and {k: after[k] for k in ("sources", "regulators", "loads")} == {k: before[k] for k in ("sources", "regulators", "loads")}
+    tables = ("sources", "regulators", "loads", "links")
+    assert not errors and {k: after[k] for k in tables} == {k: before[k] for k in tables}
     assert out["tree"]["cases"]
 
 

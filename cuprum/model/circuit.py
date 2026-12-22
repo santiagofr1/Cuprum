@@ -1,4 +1,4 @@
-"""The power tree: sources, regulators and loads, and the currents solved from the loads up to the source.
+"""The power tree: sources, regulators, loads and series links, and the currents solved from the loads up to the source.
 
 Pure functions, no I/O. An element touches nets through Terminals (the pads of one net). Currents are injections: positive
 enters the net, negative leaves it, so every net of a solved case adds up to 0.
@@ -7,11 +7,17 @@ enters the net, negative leaves it, so every net of a solved case adds up to 0.
 - Switching and isolated: Iin = Vout Iout / (efficiency Vin); 0 without output current.
 - Ground of a regulator: Iin - Iout; an isolated one has two grounds, +Iin on the input side and -Iout on the output side.
 - Dissipation of a regulator: Vin Iin - Vout Iout.
+- Links (shunts, fuses, ferrites, switches) join nets into a group, which has one supply. The current of each link comes from
+  nodal analysis of the links alone (the resistance of the copper is neglected, and so is the voltage across a link):
+  a link on no loop carries what its far side takes, whatever its resistance; parallel paths share by resistance, and 0 ohm
+  ones in parallel equally. Dissipation of a link: I^2 R.
 
 What cannot be worked out is left out and named in `problems`; nothing is assumed in its place. `errors` are mistakes in the
 tree itself (a loop, two supplies on one net)."""
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple, Union
+
+import numpy as np
 
 from ..values import fmt
 
@@ -64,6 +70,18 @@ class Regulator:
 
 
 @dataclass
+class Link:
+    """A part that passes current from the net of `a` to the net of `b`; `ohms` None is unknown."""
+    ref: str
+    a: Terminal
+    b: Terminal
+    ohms: Optional[float] = None
+    proposed: bool = False
+    note: str = ""                       # where the resistance comes from
+    declared: bool = False
+
+
+@dataclass
 class NetCase:
     """The DC currents of one net in one scenario."""
     net: str
@@ -101,41 +119,124 @@ def _unique(items):
     return list(dict.fromkeys(items))
 
 
+def _components(nodes, edges):
+    """{node: the tuple of the nodes joined with it by the edges [(a, b)]}, sorted."""
+    near = {n: [] for n in nodes}
+    for a, b in edges:
+        near.setdefault(a, []).append(b)
+        near.setdefault(b, []).append(a)
+    out = {}
+    for start in near:
+        if start in out:
+            continue
+        found, todo = {start}, [start]
+        while todo:
+            for n in near[todo.pop()]:
+                if n not in found:
+                    found.add(n)
+                    todo.append(n)
+        group = tuple(sorted(found))
+        out.update({n: group for n in group})
+    return out
+
+
+def _potentials(nodes, edges, inject):
+    """Potential of each node of a resistor network: edges [(a, b, conductance)], {node: A fed in}; each part adds up to 0."""
+    at = {n: i for i, n in enumerate(nodes)}
+    g = np.zeros((len(nodes), len(nodes)))
+    for a, b, c in edges:
+        i, j = at[a], at[b]
+        g[i, i] += c
+        g[j, j] += c
+        g[i, j] -= c
+        g[j, i] -= c
+    v = np.linalg.lstsq(g, np.array([inject.get(n, 0.0) for n in nodes]), rcond=None)[0]
+    return {n: float(v[i]) for n, i in at.items()}
+
+
+def split(links, leaving):
+    """(currents from a to b of each link, the links whose resistance is missing). `leaving` is {net: A that goes out of the
+    net through its links}; it adds up to 0 over the group. Currents are None when a resistance is missing."""
+    nets = _unique([n for l in links for n in (l.a.net, l.b.net)])
+    missing = []
+    for i, l in enumerate(links):
+        if l.ohms is None:
+            others = _components(nets, [(x.a.net, x.b.net) for j, x in enumerate(links) if j != i])
+            if others[l.a.net] == others[l.b.net]:      # on a loop: how the current splits depends on it
+                missing.append(l)
+    if missing:
+        return None, missing
+    ohms = [1.0 if l.ohms is None else l.ohms for l in links]      # a link on no loop carries the same whatever it is
+    joined = _components(nets, [(l.a.net, l.b.net) for l, r in zip(links, ohms) if not r])      # 0 ohm: one node
+    nodes = _unique([joined[n] for n in nets])
+    at_node = {}
+    for n in nets:
+        at_node[joined[n]] = at_node.get(joined[n], 0.0) + leaving.get(n, 0.0)
+    resistive = [(joined[l.a.net], joined[l.b.net], 1.0 / r) for l, r in zip(links, ohms) if r and joined[l.a.net] != joined[l.b.net]]
+    v = _potentials(nodes, resistive, at_node)
+    amps = [(v[joined[l.a.net]] - v[joined[l.b.net]]) / r if r else None for l, r in zip(links, ohms)]
+    rest = {n: leaving.get(n, 0.0) for n in nets}                  # what the 0 ohm links have to carry
+    for l, i in zip(links, amps):
+        if i is not None:
+            rest[l.a.net] -= i
+            rest[l.b.net] += i
+    v = _potentials(nets, [(l.a.net, l.b.net, 1.0) for l, r in zip(links, ohms) if not r], rest)
+    return [v[l.a.net] - v[l.b.net] if i is None else i for l, i in zip(links, amps)], []
+
+
+def _named(group, kind="Net"):
+    return f"{kind} {group[0]}" if len(group) == 1 else f"{kind}s {', '.join(group)}"
+
+
 class _Scenario:
-    def __init__(self, name, sources, regulators, loads, out: Solution):
+    def __init__(self, name, sources, regulators, loads, links, ground_names, out: Solution):
         self.name, self.sources, self.regulators, self.loads, self.out = name, sources, regulators, loads, out
-        self.feeders = {}                # supply net -> [Source | Regulator]
+        self.links = links
+        self.groups = _components([], [(l.a.net, l.b.net) for l in links])       # net -> the nets its links join
+        self.grounded = {t.net for t in [*(s.ground for s in sources), *(l.ground for l in loads),
+                                         *(t for r in regulators for t in (r.ground, r.output_ground) if t)]}
+        self.ground_names = set(ground_names)
+        self.feeders = {}                # group of supply nets -> [Source | Regulator]
         for s in sources:
-            self.feeders.setdefault(s.supply.net, []).append(s)
+            self.feeders.setdefault(self.group(s.supply.net), []).append(s)
         for r in regulators:
             if r.output:
-                self.feeders.setdefault(r.output.net, []).append(r)
+                self.feeders.setdefault(self.group(r.output.net), []).append(r)
         self._demand, self._iin, self._stack = {}, {}, []
-        self.computed = set()            # supply nets with a case
+        self.computed = set()            # supply nets whose current is known
+        self.amps = {}                   # link ref -> |A|
 
-    # ---- what a net takes ----
+    def group(self, net):
+        return self.groups.get(net, (net,))
+
+    def links_of(self, group):
+        return [l for l in self.links if l.a.net in group]
+
+    # ---- what a group of nets takes ----
     def volts(self, net):
-        found = self.feeders.get(net, [])
+        found = self.feeders.get(self.group(net), [])
         return found[0].volts if len(found) == 1 else None
 
     def demand(self, net):
-        """(A drawn from a net, or None when unknown; does a proposed value take part)."""
-        if net in self._demand:
-            return self._demand[net]
-        if net in self._stack:
-            path = self._stack[self._stack.index(net):] + [net]
+        """(A drawn from the group of a net, or None when unknown; does a proposed value take part)."""
+        group = self.group(net)
+        if group in self._demand:
+            return self._demand[group]
+        if group in self._stack:
+            path = ["+".join(g) for g in self._stack[self._stack.index(group):]]
+            path.append(path[0])
             start = min(range(len(path) - 1), key=lambda i: path[i])      # the same text wherever the walk began
             ring = path[start:-1] + path[:start]
             self.out.errors.append("Loop in the power tree: " + " -> ".join(ring + ring[:1]))
             return None, False
-        self._stack.append(net)
-        total, proposed, known = 0.0, False, True
+        self._stack.append(group)
+        total, proposed, known = 0.0, any(l.proposed for l in self.links_of(group)), True
         for l in self.loads:
-            if l.supply.net == net:
+            if l.supply.net in group:
                 total += l.current(self.name)
                 proposed |= l.proposed
         for r in self.regulators:
-            if r.input and r.input.net == net:
+            if r.input and r.input.net in group:
                 flow = self.flow(r)
                 proposed |= flow.proposed
                 if flow.amps_in is None:
@@ -143,8 +244,8 @@ class _Scenario:
                 else:
                     total += flow.amps_in
         self._stack.pop()
-        self._demand[net] = (total if known else None, proposed)
-        return self._demand[net]
+        self._demand[group] = (total if known else None, proposed)
+        return self._demand[group]
 
     def flow(self, r: Regulator) -> Flow:
         if r.ref in self._iin:
@@ -194,47 +295,79 @@ class _Scenario:
     def supplies(self):
         nets = _unique([s.supply.net for s in self.sources] + [l.supply.net for l in self.loads]
                        + [t.net for r in self.regulators for t in (r.input, r.output) if t])
-        grounds = {t.net for t in [*(s.ground for s in self.sources), *(l.ground for l in self.loads),
-                                   *(t for r in self.regulators for t in (r.ground, r.output_ground) if t)]}
-        for net in nets:
-            total, proposed = self.demand(net)
-            feeders = self.feeders.get(net, [])
-            if net in grounds:
-                self.out.errors.append(f"Net {net} is both a supply and a ground of the power tree")
+        for group in _unique([self.group(n) for n in nets]):
+            total, proposed = self.demand(group[0])
+            feeders = self.feeders.get(group, [])
+            ground = [n for n in group if n in self.grounded or len(group) > 1 and n in self.ground_names]
+            if ground and len(group) == 1:
+                self.out.errors.append(f"Net {group[0]} is both a supply and a ground of the power tree")
+            elif ground:
+                who = ", ".join(l.ref for l in self.links_of(group))
+                supply = ", ".join(n for n in group if n in nets and n not in ground)
+                self.out.errors.append(f"Links ({who}) join a supply net ({supply or 'none'}) with a ground net "
+                                       f"({', '.join(ground)}): remove the wrong one with enabled = false in [links]")
             elif len(feeders) > 1:
                 who = ", ".join(f.ref if isinstance(f, Regulator) else f.name for f in feeders)
-                self.out.errors.append(f"Two supplies on net {net} ({who}): how they share is not known")
+                self.out.errors.append(f"Two supplies on {_named(group, "net")} ({who}): how they share is not known")
             elif not feeders:
                 if total is None or total > 0:
                     drawn = "current is" if total is None else f"{fmt(total, 4)} A are"
-                    self.out.problems.append(f"Net {net} not computed: {drawn} drawn from it and nothing feeds it "
-                                             "(a shunt, fuse, ferrite or switch in between is not followed yet)")
+                    self.out.problems.append(f"{_named(group)} not computed: {drawn} drawn and nothing feeds it "
+                                             "(a shunt, fuse, ferrite or switch in between is declared in [links])")
             elif total is None:
                 unknown = [f"{r.ref} ({self.flow(r).why})" for r in self.regulators
-                           if r.input and r.input.net == net and self.flow(r).amps_in is None]
-                self.out.problems.append(f"Net {net} not computed: the current into {', '.join(unknown)} is unknown")
+                           if r.input and r.input.net in group and self.flow(r).amps_in is None]
+                self.out.problems.append(f"{_named(group)} not computed: the current into {', '.join(unknown)} is unknown")
             else:
-                self.computed.add(net)
-                if total > 0:
-                    self._supply_case(net, feeders[0], total, proposed)
+                self.computed.update(group)
+                self._supply_group(group, feeders[0], total, proposed)
 
-    def _supply_case(self, net, feeder, total, proposed):
-        pads, why = {}, []
-        if isinstance(feeder, Source):
-            out, name = feeder.supply, f"source {feeder.name}"
-        else:
-            out, name = feeder.output, f"{feeder.ref} output"
-        _spread(pads, out, total)
-        why.append(f"{name} gives {fmt(total, 4)} A")
-        for l in self.loads:
-            if l.supply.net == net and l.current(self.name):
-                _spread(pads, l.supply, -l.current(self.name))
-                why.append(f"load {l.name} draws {fmt(l.current(self.name), 4)} A")
-        for r in self.regulators:
-            if r.input and r.input.net == net and self.flow(r).amps_in:
-                _spread(pads, r.input, -self.flow(r).amps_in)
-                why.append(self.flow(r).why)
-        self._case(net, pads, why, proposed or feeder.proposed)
+    def _supply_group(self, group, feeder, total, proposed):
+        pads, why = {n: {} for n in group}, {n: [] for n in group}
+
+        def put(terminal, amps, text):
+            _spread(pads[terminal.net], terminal, amps)
+            why[terminal.net].append(text)
+
+        if total > 0:
+            if isinstance(feeder, Source):
+                out, name = feeder.supply, f"source {feeder.name}"
+            else:
+                out, name = feeder.output, f"{feeder.ref} output"
+            put(out, total, f"{name} gives {fmt(total, 4)} A")
+            for l in self.loads:
+                if l.supply.net in group and l.current(self.name):
+                    put(l.supply, -l.current(self.name), f"load {l.name} draws {fmt(l.current(self.name), 4)} A")
+            for r in self.regulators:
+                if r.input and r.input.net in group and self.flow(r).amps_in:
+                    put(r.input, -self.flow(r).amps_in, self.flow(r).why)
+        self._through(group, pads, why, proposed or feeder.proposed)
+
+    def _through(self, group, pads, why, proposed, kind="Net"):
+        """The currents of the links of a group, and the case of each of its nets."""
+        links = self.links_of(group)
+        if links:
+            leaving = {n: sum(pads[n].values()) for n in group}
+            if all(abs(a) <= TOLERANCE_A for a in leaving.values()):
+                amps = [0.0] * len(links)
+            else:
+                amps, missing = split(links, leaving)
+                if missing:
+                    who = ", ".join(l.ref for l in missing)
+                    self.out.problems.append(f"{_named(group, kind)} not computed: the current splits between parallel links and "
+                                             f"the resistance of {who} is unknown (give `ohms` in [links] or a Cuprum_R field)")
+                    return
+            for link, i in zip(links, amps):
+                _spread(pads[link.a.net], link.a, -i)
+                _spread(pads[link.b.net], link.b, i)
+                self.amps[link.ref] = 0.0 if abs(i) <= TOLERANCE_A else abs(i)
+                if abs(i) > TOLERANCE_A:
+                    start, end = (link.a, link.b) if i > 0 else (link.b, link.a)
+                    text = f"link {link.ref} carries {fmt(abs(i), 4)} A from {start.net} to {end.net}"
+                    why[start.net].append(text)
+                    why[end.net].append(text)
+        for net in group:
+            self._case(net, pads[net], why[net], proposed)
 
     def switch_nodes(self):
         for r in self.regulators:
@@ -282,17 +415,21 @@ class _Scenario:
                 add(l.ground, amps, f"{fmt(amps, 4)} A from load {l.name}", l.proposed)
         for r in self.regulators:
             self._regulator_ground(r, add, leave_open)
-        for net, pads in inject.items():
-            reasons = _unique(open_.get(net, []) + everywhere)
-            total = sum(pads.values())
+        for group in _unique([self.group(n) for n in inject]):
+            pads = {n: inject.get(n, {}) for n in group}
+            if any(self.feeders.get(group, ())):
+                continue                 # joined with a supply: already an error
+            reasons = _unique([x for n in group for x in open_.get(n, [])] + everywhere)
+            total = sum(sum(p.values()) for p in pads.values())
             if reasons:
-                if any(abs(a) > TOLERANCE_A for a in pads.values()) or net in open_:
-                    self.out.problems.append(f"Ground net {net} not computed: {'; '.join(reasons)}")
+                if any(abs(a) > TOLERANCE_A for p in pads.values() for a in p.values()) or any(n in open_ for n in group):
+                    self.out.problems.append(f"{_named(group, 'Ground net')} not computed: {'; '.join(reasons)}")
             elif abs(total) > TOLERANCE_A:
-                self.out.problems.append(f"Ground net {net} not computed: its currents add up to {fmt(total, 4)} A, not 0 "
-                                         "(ground nets joined by a part are not followed yet)")
+                self.out.problems.append(f"{_named(group, 'Ground net')} not computed: the currents add up to {fmt(total, 4)} A, "
+                                         "not 0 (a part that joins it to another ground is declared in [links])")
             else:
-                self._case(net, pads, why.get(net, []), proposed.get(net, False))
+                self._through(group, pads, {n: why.get(n, []) for n in group},
+                              any(proposed.get(n, False) for n in group) or any(l.proposed for l in self.links_of(group)), "Ground net")
 
     def _regulator_ground(self, r, add, leave_open):
         flow = self.flow(r)
@@ -341,6 +478,15 @@ class _Scenario:
             self.out.flows[self.name, "load", l.name] = Flow(amps, None, None if volts is None else volts * amps, "", l.proposed)
         for r in self.regulators:
             self.out.flows[self.name, "regulator", r.ref] = self.flow(r)
+        for l in self.links:
+            amps = self.amps.get(l.ref)
+            flow = Flow(amps, amps, proposed=l.proposed)
+            if l.ohms is None:
+                flow.why = f"{l.ref}: its resistance is unknown, so its loss is too"
+            else:
+                flow.why = f"{l.ref}: {fmt(l.ohms, 4)} ohm{f' ({l.note})' if l.note else ''}"
+                flow.watts = None if amps is None else amps ** 2 * l.ohms
+            self.out.flows[self.name, "link", l.ref] = flow
 
 
 def _note(r, key):
@@ -353,10 +499,11 @@ def _spread(pads, terminal, amps):
         pads[p] = pads.get(p, 0.0) + amps / len(terminal.pads)
 
 
-def solve(sources, regulators, loads) -> Solution:
+def solve(sources, regulators, loads, links=(), ground_names=()) -> Solution:
+    """`ground_names`: nets known to be grounds though nothing of the tree returns through them."""
     out = Solution(scenarios_of(loads))
     for name in out.scenarios:
-        one = _Scenario(name, sources, regulators, loads, out)
+        one = _Scenario(name, sources, regulators, loads, list(links), ground_names, out)
         one.supplies()
         one.switch_nodes()
         one.grounds()

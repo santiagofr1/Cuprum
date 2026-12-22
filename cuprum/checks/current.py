@@ -173,7 +173,7 @@ def _tree(ctx):
     """What the power tree computed and what it could not."""
     tree = ctx.merged["tree"]
     if not (tree["nodes"] or tree["errors"] or tree["problems"]):
-        return Result("info", "no power tree: declare [sources], [regulators] and [loads] in cuprum.toml")
+        return Result("info", "no power tree: declare [sources] and [loads] in cuprum.toml")
     findings = [Finding("error", e, {}, [ctx.prov("power tree of cuprum.toml", "declared")]) for e in tree["errors"]]
     findings += [Finding("warning", p, {}, [ctx.prov("power tree of cuprum.toml", "declared")]) for p in tree["problems"]]
     findings += [Finding("info", f"Case '{c['name']}': {c['why']}", {"net": c["net"]}, [ctx.prov(f"currents of case '{c['name']}'", c["source"])])

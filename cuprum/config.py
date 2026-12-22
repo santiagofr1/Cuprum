@@ -111,7 +111,7 @@ def _pick(table, key, inferred: Value) -> dict:
 
 
 def tree_power(tree, ref, scenario) -> Value:
-    """Dissipation of a regulator in a scenario as the power tree has it; missing when it does not."""
+    """Dissipation of a regulator or link in a scenario as the power tree has it; missing when it does not."""
     found = tree["power"].get(scenario, {}).get(ref)
     return Value(**found) if found else Value()
 

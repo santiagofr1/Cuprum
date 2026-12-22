@@ -100,7 +100,8 @@ def validate(raw, ctx: Ctx):
     return declared_from_dict(raw), []
 
 
-REQUIRED = {"SourceSettings": ("supply", "ground", "volts"), "LoadSettings": ("supply", "ground", "amps"), "RegulatorSettings": ()}
+REQUIRED = {"SourceSettings": ("supply", "ground", "volts"), "LoadSettings": ("supply", "ground", "amps"), "RegulatorSettings": (),
+            "LinkSettings": ()}
 
 
 def _element(p, cls, name, s, ctx, err):
@@ -114,12 +115,22 @@ def _element(p, cls, name, s, ctx, err):
             err(path, "The pads of a list must be on one net, not on " + " and ".join(sorted(set(nets))))
     if not name.strip():
         err(p, "It needs a name")
-    _fields(p, cls, s, err, {k: pads for k in ("supply", "ground", "input", "output", "output_ground")})
+    _fields(p, cls, s, err, {k: pads for k in ("supply", "ground", "input", "output", "output_ground", "a", "b")})
     if not isinstance(s, dict):
         return
     for k in REQUIRED[cls.__name__]:
         if k not in s:
             err(f"{p}.{k}", "Required")
+    if cls.__name__ == "LinkSettings":
+        sides = [k for k in ("a", "b") if k in s]
+        if len(sides) == 1:
+            err(f"{p}.{'b' if sides == ['a'] else 'a'}", "Required when the other side is given")
+        elif sides and all(isinstance(s[k], list) and s[k] for k in sides):
+            nets = [ctx.pad(s[k][0]) for k in sides]
+            if nets[0] is not None and nets[0] == nets[1]:
+                err(f"{p}.b", "Both sides are on the same net")
+        elif not sides and ctx.refs is not None and name not in ctx.refs:
+            err(p, f"Part {name} does not exist on the board")
     if cls.__name__ == "RegulatorSettings":
         if ctx.refs is not None and name not in ctx.refs:
             err(p, f"Part {name} does not exist on the board")

@@ -37,7 +37,11 @@ def _power(ctx, ref, cases, scenario) -> Value:
     if p.power_w.known:
         return p.power_w
     found = tree_power(ctx.merged["tree"], ref, scenario)
-    return found if found.known else part_power(ctx.inferred, ref, cases)
+    if found.known and not any(n["id"] == f"link:{ref}" for n in ctx.merged["tree"]["nodes"]):
+        return found
+    other = part_power(ctx.inferred, ref, cases)
+    # a link may also carry [[currents]] written by hand, which the tree does not know: the larger loss is taken
+    return found if found.known and not (other.known and other.value > found.value) else other
 
 
 def part_rows(ctx, scenario):

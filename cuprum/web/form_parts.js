@@ -66,7 +66,7 @@ export function renderParts(form, body) {
     const mount = f("heatsink", "bool");
     const hs = heatsink(p, mount.querySelector("input"));
     const tr = h("tr", { class: "pick", "data-ref": p.ref },
-      h("td", { class: "name", title: p.why_candidate }, p.ref, hiddenMarks(form, ["parts", p.ref], ["sense_ref", "soa"])),
+      h("td", { class: "name", title: p.why_candidate }, p.ref),
       h("td", { class: "val", title: p.value }, p.value),
       h("td", {}, f("power_w", "number", { min: 0 })),
       h("td", { class: "c hs-cell" }, mount, hs.toggle),
@@ -79,7 +79,9 @@ export function renderParts(form, body) {
       for (const r of tbody.children) r.classList.toggle("sel", r === tr);
       form.viewer.selectFootprint(p.ref);
     });
-    tbody.append(tr, hs.detail);
+    // proposed values with no column of their own go on a row under the part, so they do not widen one
+    const marks = hiddenMarks(form, ["parts", p.ref], ["sense_ref", "soa"]);
+    tbody.append(tr, ...(marks.length ? [h("tr", {}, h("td", { colspan: 8 }, marks))] : []), hs.detail);
     if (p.role === "transistor") {
       const detail = h("tr", { class: "soa-detail", hidden: true }, h("td", { colspan: 8 }, soaEditor(form, p)));
       tools.append(h("button", { type: "button", class: "soa-toggle", title: STRINGS.soaTitle, onclick: (e) => {

@@ -208,6 +208,18 @@ class LoadSettings:
 
 
 @dataclass
+class LinkSettings:
+    """[links.REF]: a part that passes DC current from one net to another; what is absent is taken from the schematic."""
+    __pydantic_config__ = _table
+    a: _pads("Pads of one side of the part; absent on both sides for a part with two terminals.") = None
+    b: _pads("Pads of the other side.") = None
+    ohms: _num("DC resistance, Ω; absent: the Cuprum_R field, or the value of a resistor.", _FINITE_MIN, ge=0) = None
+    enabled: Annotated[bool, Field(strict=True, description="false removes a link found in the schematic."),
+                       Msg("Must be true or false")] = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
 class RunSettings:
     """[run]: how to run the checks."""
     __pydantic_config__ = _table
@@ -232,6 +244,7 @@ class Settings:
     sources: Annotated[Dict[str, SourceSettings], Field(description="Power tree: the sources, by name.")] = None
     regulators: Annotated[Dict[str, RegulatorSettings], Field(description="Power tree: the regulators, by reference.")] = None
     loads: Annotated[Dict[str, LoadSettings], Field(description="Power tree: the loads, by name.")] = None
+    links: Annotated[Dict[str, LinkSettings], Field(description="Power tree: parts that join two nets, by reference.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
 
@@ -318,6 +331,7 @@ class Declared:
     sources: Dict[str, SourceSettings] = field(default_factory=dict)
     regulators: Dict[str, RegulatorSettings] = field(default_factory=dict)
     loads: Dict[str, LoadSettings] = field(default_factory=dict)
+    links: Dict[str, LinkSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -341,8 +355,8 @@ class Declared:
                 "parts": {r: clean(s) for r, s in self.parts.items() if clean(s)}}
 
 
-TREE = ("sources", "regulators", "loads")     # the tables of the power tree
-TREE_TABLES = {"sources": SourceSettings, "regulators": RegulatorSettings, "loads": LoadSettings}
+TREE = ("sources", "regulators", "loads", "links")     # the tables of the power tree
+TREE_TABLES = {"sources": SourceSettings, "regulators": RegulatorSettings, "loads": LoadSettings, "links": LinkSettings}
 
 
 def valid_corners(values):

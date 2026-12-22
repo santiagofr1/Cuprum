@@ -363,8 +363,8 @@ theta_sa = 0.4            # K/W heatsink to ambient, with the airflow the owner 
 checks = ["integrity.drc", "current.density"]
 ```
 
-**Power tree.** `[sources.NAME]`, `[regulators.REF]` and `[loads.NAME]` say where the power comes in, what converts it
-and what takes it; see "Power tree". A pad list holds pads of one net, and a current is split evenly among them.
+**Power tree.** `[sources.NAME]`, `[regulators.REF]`, `[loads.NAME]` and `[links.REF]` say where the power comes in,
+what converts it, what takes it and which parts it passes through; see "Power tree". A pad list holds pads of one net, and a current is split evenly among them.
 
 ```toml
 [sources.input]
@@ -386,9 +386,19 @@ efficiency = 0.9          # switching and isolated
 supply = ["J2.1"]
 ground = ["J2.2"]
 amps = 0.5                # or { idle = 0.1, full = 1.5 }: one current per scenario
+
+[links.FB1]               # optional for resistors up to 0.1 ohm, fuses and ferrites: they are found in the schematic
+ohms = 0.05               # DC resistance
+
+[links.Q3]                # a load switch, an inductor, a diode... is a link only when declared
+a = ["Q3.3"]              # a and b may be left out for a part with two terminals; a 4 terminal shunt needs them
+b = ["Q3.2"]
+
+[links.R7]
+enabled = false           # not a link, whatever the schematic says
 ```
 
-The web form does not send these three tables (there is no editor yet): a save from it keeps them as they are.
+The web form does not send these four tables (there is no editor yet): a save from it keeps them as they are.
 
 **Schema.** `model/settings.py` is the only place that says which keys exist, their type, unit, meaning and limits: a
 dataclass per table with annotated fields. `problem()` validates one value with pydantic, `json_schema()` describes a whole
@@ -436,28 +446,43 @@ as a `default`), lists every heatsinked part (also those that are no heat candid
 ## Power tree (model/circuit.py, power_tree.py)
 
 `power_tree.build` completes the tables with the schematic, `model/circuit.py` solves them (pure functions), and the
-result is `merged()["tree"]`: `cases`, `power`, `nodes`, `problems`, `errors`, `scenarios`. It is empty without tables.
+result is `merged()["tree"]`: `cases`, `power`, `nodes`, `problems`, `errors`, `scenarios`. It is empty without a source,
+load or regulator table (`[links]` alone make no tree).
 
 - **What is inferred** for a regulator: its type, input pins (VIN/IN/VI), output (the inductor pads on the output net of
   a switching one, else the OUT pins), ground pins, output voltage (as in "Inference", else the voltage in the net name).
   Defaults, said in the `why`: efficiency 0.85, quiescent current 0. Isolated regulators are declared, with their two
   grounds. A regulator of the schematic that shares no net with the tree is left out.
+- **Links** join two nets. Found without a table, among the parts that touch a net of the tree (or one reached from it
+  through other links): resistors of 0.1 ohm or less, 0 ohm included (the `Cuprum_R` field, else the value), fuses
+  (`F*`) and ferrites (`FB*`), with a resistance only from `Cuprum_R`: their value is a rating or an impedance at high
+  frequency, not a DC resistance. Parts marked DNP in the netlist are not links. A part on more than two nets (a 4
+  terminal shunt) is named as needing `a` and `b`. Load switches, inductors, diodes and the rest are links only when
+  declared; a declared link across the switching inductor of a regulator is left out, the regulator carries it.
 - **Solve**, per scenario, from the loads up: linear Iin = Iout + Iq; switching and isolated
   Iin = Vout·Iout / (efficiency·Vin). The ground of a regulator takes Iin − Iout (positive enters the net); an isolated
   one +Iin on the input side and −Iout on the output side. Every net adds up to 0.
+- **Groups**: nets joined by links are solved together, supplies and grounds alike. A group of supply nets has one
+  feeder. The current of each link comes from nodal analysis of the links alone: the resistance of the copper is
+  neglected, and so is the voltage a link drops (a regulator behind one sees the voltage of the feeder; behind a diode
+  that is optimistic by its forward voltage). A link on no loop carries what its far side takes and needs no resistance.
+  On parallel paths the current splits by resistance, so every link of a loop needs one, or the nets of the group get no
+  case and the missing value is named; 0 ohm links in parallel share equally. A group with both a supply and a ground net
+  is an error.
 - **Cases**: one per net and scenario, named `tree <net>` (`tree <net> (<scenario>)` outside `main`), with source
   `inferred`, or `proposed` when a proposed value takes part, and a `why`. The switch node of a buck gets its own: in at
   the SW pin, out at the inductor, the output current (DC average). Every check reads them like `[[currents]]`; those
   take no part in the tree and both add up in a scenario. A load whose table does not name a scenario draws 0 A in it
   (said in the run). `[corners] current_factor` multiplies the loads and the tree is solved again.
 - **Dissipation** of a regulator is Vin·Iin − Vout·Iout: its power for the thermal checks when neither `power_w` nor a
-  `Cuprum_P` field give one.
-- **Not computed, never guessed**: a net with consumers that nothing feeds (series parts are not followed), an unknown
-  current and everything above it, the ground nets such a current returns through, and ground nets whose currents do not
-  add up to 0 (two grounds joined by a part). A loop, two supplies on one net or a wrong table are errors; after a wrong
-  table nothing is computed. Only positive rails are meant.
-- The check `current.tree` reports all this and carries the blocks source → regulators → loads that the Run tab and the
-  report draw (`powerTree` in `groups.js`), read only.
+  `Cuprum_P` field give one. Of a link it is I²R, used the same way (and before the I²R the currents alone would say);
+  with an unknown resistance the loss is unknown, said in the tree, and not guessed.
+- **Not computed, never guessed**: nets with consumers that nothing feeds (the part in between is not a link), an
+  unknown current and everything above it, the ground nets such a current returns through, and ground nets whose currents
+  do not add up to 0 (two grounds joined by a part that is not a link). A loop, two supplies on one group of nets or a
+  wrong table are errors; after a wrong table nothing is computed. Only positive rails are meant.
+- The check `current.tree` reports all this and carries the blocks source → links → regulators → loads, and apart the
+  links of the ground return, that the Run tab and the report draw (`powerTree` in `groups.js`), read only.
 
 ## Inference (infer.py)
 

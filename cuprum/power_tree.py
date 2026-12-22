@@ -3,18 +3,23 @@
 `build` returns plain values (it goes into the merged configuration, the web and the report):
   cases    DC current cases for the solvers, one per net and scenario
   power    {scenario: {ref: {value, source, why}}} dissipation of the regulators
-  nodes    the blocks of the tree: source -> regulators -> loads
+  nodes    the blocks of the tree: source -> regulators -> loads, with the series links in between
   problems, errors, scenarios
 """
+import re
+
 from .infer import is_ground_name, name_voltage
 from .model import circuit
 from .model.settings import TREE_TABLES, names, problem
+from .schematic import parse_rating, parse_value
 from .values import Value, fmt
 
 DEFAULT_EFFICIENCY = 0.85
 IN_PINS, OUT_PINS, SW_PINS = {"VIN", "IN", "VI"}, {"VO", "VOUT", "OUT"}, {"SW", "LX", "PH"}
 GROUND_PINS = {"GND", "PGND", "AGND", "EP", "PAD"}
-REQUIRED = {"sources": ("supply", "ground", "volts"), "loads": ("supply", "ground", "amps"), "regulators": ()}
+REQUIRED = {"sources": ("supply", "ground", "volts"), "loads": ("supply", "ground", "amps"), "regulators": (), "links": ()}
+LINK_PARTS = re.compile(r"^(R|FB|F)\d")     # resistors, ferrites and fuses: links without a table
+SHUNT_OHMS = 0.1                            # a resistor up to this is a link
 
 
 def empty():
@@ -156,16 +161,123 @@ def _regulator(board, ref, table, found, problems, errors):
     return reg
 
 
-def _connected(regulators, sources, loads, declared_refs):
-    """The declared regulators, and the inferred ones that share a supply net with the tree."""
-    nets = {t.net for x in (*sources, *loads) for t in [x.supply]}
+def _ohms(board, ref):
+    """(ohms or None, where from) as the schematic says it: the Cuprum_R field, else the value of a resistor."""
+    comp = board.netlist.components.get(ref)
+    if comp is None:
+        return None, ""
+    given = parse_value(comp.fields.get("Cuprum_R"))
+    if given is not None:
+        return given, "field Cuprum_R"
+    if re.match(r"^R\d", ref):
+        value = parse_value(comp.value)
+        if value is None:
+            value = parse_rating(comp.value)["value"]
+        if value is not None:
+            return value, f"value {comp.value}"
+    return None, ""
+
+
+def _sides(board, ref):
+    """[Terminal] of the nets a part is connected to, one per net."""
+    pads = {}
+    for pad, net, _fn in board.pins.get(ref, []):
+        if net and not net.startswith("unconnected-"):
+            pads.setdefault(net, []).append(pad)
+    return [circuit.Terminal(net, tuple(dict.fromkeys(p))) for net, p in sorted(pads.items())]
+
+
+def _inferred_link(board, ref):
+    """(Link or None, the sides) of a part that is a link without a table saying so."""
+    comp = board.netlist.components.get(ref)
+    if comp is None or comp.dnp or not LINK_PARTS.match(ref):
+        return None, []
+    ohms, note = _ohms(board, ref)
+    if re.match(r"^R\d", ref) and (ohms is None or ohms > SHUNT_OHMS):
+        return None, []
+    sides = _sides(board, ref)
+    if len(sides) < 2:
+        return None, []
+    return circuit.Link(ref, sides[0], sides[1], ohms, note=note), sides
+
+
+def _declared_link(board, ref, table, errors, problems):
+    if table.a is None and table.b is None:
+        sides = _sides(board, ref)
+        if len(sides) != 2:
+            errors.append(f"[links.{ref}]: " + (f"{ref} is on {len(sides)} nets: declare `a` and `b`" if ref in board.pins
+                                                else f"part {ref} is not on the board: declare `a` and `b`"))
+            return None
+    elif table.a is None or table.b is None:
+        errors.append(f"[links.{ref}] needs both `a` and `b`, or neither")
+        return None
+    else:
+        sides = [board.terminal(table.a), board.terminal(table.b)]
+        bad = [f"[links.{ref}] {k}: {t}" for k, t in zip("ab", sides) if isinstance(t, str)]
+        errors.extend(bad)
+        if bad:
+            return None
+        if sides[0].net == sides[1].net:
+            errors.append(f"[links.{ref}]: both sides are on net {sides[0].net}")
+            return None
+    comp = board.netlist.components.get(ref)
+    if comp and comp.dnp:
+        problems.append(f"{ref} is marked not fitted in the schematic and is taken as a link because [links] declares it")
+    ohms, note = (table.ohms, "declared") if table.ohms is not None else _ohms(board, ref)
+    return circuit.Link(ref, *sides, ohms, bool(table.proposed), note, True)
+
+
+def _links(board, declared, nets):
+    """(links found in the schematic that touch `nets` or one another, refs with more than two terminals that do).
+    `nets` grows with the nets the links lead to."""
+    off = set(declared)          # a table, whatever it says, replaces what would be inferred
+    found, many = {}, []
+    candidates = [(ref, *_inferred_link(board, ref)) for ref in sorted(board.pins) if ref not in off]
+    while True:
+        more = False
+        for ref, link, sides in candidates:
+            if link is None or ref in found or ref in many or not any(s.net in nets for s in sides):
+                continue
+            if len(sides) > 2:
+                many.append(ref)
+                continue
+            found[ref] = link
+            nets |= {s.net for s in sides}
+            more = True
+        if not more:
+            return list(found.values()), many
+
+
+def _connected(board, regulators, sources, loads, declared_refs, links, link_tables):
+    """(the declared regulators and the inferred ones that share a supply net with the tree, directly or through links;
+    the links found in the schematic; the refs of parts that need their sides declared)."""
+    nets = {t.net for x in (*sources, *loads) for t in (x.supply, x.ground)}
+    nets |= {t.net for l in links for t in (l.a, l.b)}
     chosen = {r.ref: r for r in regulators if r.ref in declared_refs}
     while True:
-        nets |= {t.net for r in chosen.values() for t in (r.input, r.output) if t}
-        more = {r.ref: r for r in regulators if r.ref not in chosen and any(t and t.net in nets for t in (r.input, r.output))}
+        nets |= {t.net for r in chosen.values() for t in (r.input, r.output, r.ground, r.output_ground) if t}
+        found, many = _links(board, link_tables, nets)
+        supplies = ({t.net for x in (*sources, *loads) for t in [x.supply]}
+                    | {t.net for r in chosen.values() for t in (r.input, r.output) if t})
+        joined = circuit._components(supplies, [(l.a.net, l.b.net) for l in (*links, *found)])
+        supplies = {n for s in supplies for n in joined[s]}
+        more = {r.ref: r for r in regulators if r.ref not in chosen and any(t and t.net in supplies for t in (r.input, r.output))}
         if not more:
-            return [r for r in regulators if r.ref in chosen]
+            return [r for r in regulators if r.ref in chosen], found, many
         chosen |= more
+
+
+def _without_coils(links, regulators, problems):
+    """The links but those across the switching inductor of a regulator, which the regulator already carries."""
+    coils = {frozenset((r.switch[0].net, r.output.net)): r.ref for r in regulators if r.switch and r.output}
+    out = []
+    for l in links:
+        ref = coils.get(frozenset((l.a.net, l.b.net)))
+        if ref is None:
+            out.append(l)
+        elif l.declared:
+            problems.append(f"[links.{l.ref}] is left out: the inductor of {ref} is already part of the regulator")
+    return out
 
 
 def build(declared, facts, netlist, inf) -> dict:
@@ -185,25 +297,34 @@ def build(declared, facts, netlist, inf) -> dict:
             if not bad:
                 value = table.volts if group == "sources" else table.amps
                 store.append(cls(name, supply, ground, value, bool(table.proposed)))
+    links = []
+    for ref, table in declared.links.items():
+        if _check("links", ref, table, errors) and table.enabled is not False:
+            link = _declared_link(board, ref, table, errors, problems)
+            if link:
+                links.append(link)
     usable = {ref: t for ref, t in declared.regulators.items() if _check("regulators", ref, t, errors)}
     for ref in dict.fromkeys([*usable, *inf.regulators]):
         notes = []
         reg = _regulator(board, ref, usable.get(ref), inf.regulators.get(ref), notes, errors)
         regulators.append((reg, notes))
-    kept = _connected([r for r, _n in regulators], sources, loads, set(usable))
+    kept, found, many = _connected(board, [r for r, _n in regulators], sources, loads, set(usable), links, declared.links)
+    problems.extend(f"{ref} has more than two terminals: declare which pads are `a` and `b` in [links.{ref}]" for ref in many)
+    links = _without_coils([*links, *found], kept, problems)
     for reg, notes in regulators:
         if reg in kept:
             problems.extend(notes)
     if errors:                  # a wrong table would leave currents out without saying so
         errors.append("Nothing of the power tree is computed until these are fixed")
         return out
-    solution = circuit.solve(sources, kept, loads)
+    grounds = {n for l in links for n in (l.a.net, l.b.net) if is_ground_name(n)}
+    solution = circuit.solve(sources, kept, loads, links, grounds)
     errors.extend(solution.errors)
     problems.extend(solution.problems)
     out["scenarios"] = solution.scenarios
     out["cases"] = _cases(solution, {c.name for c in declared.currents})
-    out["power"] = _power(solution, kept)
-    out["nodes"] = _nodes(solution, sources, kept, loads)
+    out["power"] = _power(solution, kept, links)
+    out["nodes"] = _nodes(solution, sources, kept, loads, links)
     return out
 
 
@@ -221,7 +342,7 @@ def _cases(solution, taken):
     return out
 
 
-def _power(solution, regulators):
+def _power(solution, regulators, links):
     out = {}
     for s in solution.scenarios:
         for r in regulators:
@@ -230,29 +351,63 @@ def _power(solution, regulators):
                 continue
             why = f"power tree: input {fmt(flow.amps_in, 4)} A, output {fmt(flow.amps_out, 4)} A at {fmt(r.volts, 4)} V; {flow.why}"
             out.setdefault(s, {})[r.ref] = Value(flow.watts, "proposed" if flow.proposed else "inferred", why).to_dict()
+    carrying = [l for l in links if any(solution.flows[s, "link", l.ref].amps_in for s in solution.scenarios)]
+    for s in solution.scenarios:
+        for l in carrying:           # one that never carries anything says nothing of the part: hand cases may
+            flow = solution.flows[s, "link", l.ref]
+            if flow.watts is None:
+                continue
+            why = f"power tree: {fmt(flow.amps_in, 4)} A through {flow.why}"
+            out.setdefault(s, {})[l.ref] = Value(flow.watts, "proposed" if flow.proposed else "inferred", why).to_dict()
     return out
 
 
-def _nodes(solution, sources, regulators, loads):
-    feeder = {}
+def _places(sources, regulators, links):
+    """({supply net: id of the node that feeds it}, {link ref: id of the node it hangs from}), walking from the feeders."""
+    feeder, above = {}, {}
     for s in sources:
         feeder.setdefault(s.supply.net, f"source:{s.name}")
     for r in regulators:
         if r.output:
             feeder.setdefault(r.output.net, f"regulator:{r.ref}")
+    todo = list(feeder)
+    for net in todo:                     # grows while it is walked
+        for l in links:
+            if l.ref not in above and net in (l.a.net, l.b.net):
+                above[l.ref] = feeder[net]
+                other = l.b.net if net == l.a.net else l.a.net
+                if other not in feeder:
+                    feeder[other] = f"link:{l.ref}"
+                    todo.append(other)
+    return feeder, above
 
-    def node(kind, name, label, net, volts, terminal_net, proposed):
+
+def _nodes(solution, sources, regulators, loads, links):
+    feeder, above = _places(sources, regulators, links)
+    grounds = {t.net for t in [*(s.ground for s in sources), *(l.ground for l in loads),
+                               *(t for r in regulators for t in (r.ground, r.output_ground) if t)]}
+    grounds |= {n for l in links for n in (l.a.net, l.b.net) if is_ground_name(n)}
+    joined = circuit._components([], [(l.a.net, l.b.net) for l in links])
+    volts = {}
+    for net, value in [(r.output.net, r.volts) for r in regulators if r.output] + [(s.supply.net, s.volts) for s in sources]:
+        volts.update({n: value for n in joined.get(net, (net,))})
+
+    def node(kind, name, label, net, v, parent, proposed, given):
         flows = {s: solution.flows[s, kind, name] for s in solution.scenarios}
-        return {"id": f"{kind}:{name}", "kind": kind, "name": name, "label": label, "net": net, "volts": volts,
-                "parent": feeder.get(terminal_net) if kind != "source" else None,
+        return {"id": f"{kind}:{name}", "kind": kind, "name": name, "label": label, "net": net, "volts": v, "parent": parent,
                 "amps": {s: f.amps_out if kind == "source" else f.amps_in for s, f in flows.items()},
                 "amps_out": {s: f.amps_out for s, f in flows.items()},
                 "watts": {s: f.watts for s, f in flows.items()},
-                "source": "proposed" if proposed or any(f.proposed for f in flows.values()) else "declared" if kind != "regulator" else "inferred",
+                "source": "proposed" if proposed or any(f.proposed for f in flows.values()) else given,
                 "why": "; ".join(dict.fromkeys(f.why for f in flows.values() if f.why))}
-    out = [node("source", s.name, s.name, s.supply.net, s.volts, None, s.proposed) for s in sources]
+    out = [node("source", s.name, s.name, s.supply.net, s.volts, None, s.proposed, "declared") for s in sources]
     out += [node("regulator", r.ref, f"{r.ref} ({r.type or 'unknown type'})", r.output.net if r.output else "", r.volts,
-                 r.input.net if r.input else None, r.proposed) for r in regulators]
-    volts = {r.output.net: r.volts for r in regulators if r.output} | {s.supply.net: s.volts for s in sources}
-    out += [node("load", l.name, l.name, l.supply.net, volts.get(l.supply.net), l.supply.net, l.proposed) for l in loads]
+                 feeder.get(r.input.net) if r.input else None, r.proposed, "inferred") for r in regulators]
+    out += [node("load", l.name, l.name, l.supply.net, volts.get(l.supply.net), feeder.get(l.supply.net), l.proposed, "declared")
+            for l in loads]
+    for l in links:
+        ground = l.a.net in grounds or l.b.net in grounds
+        label = f"{l.ref} ({'resistance unknown' if l.ohms is None else f'{fmt(l.ohms, 4)} ohm'})"
+        out.append(node("link", l.ref, label, f"{l.a.net} - {l.b.net}", volts.get(l.a.net), above.get(l.ref), l.proposed,
+                        "declared" if l.declared else "inferred") | {"ground": ground})
     return out

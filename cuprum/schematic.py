@@ -72,6 +72,7 @@ class Component:
     description: str
     fields: Dict[str, str] = field(default_factory=dict)
     datasheet: str = ""
+    dnp: bool = False    # not fitted
 
 
 @dataclass
@@ -152,7 +153,8 @@ def parse_netlist_xml(path) -> Netlist:
         nl.components[ref] = Component(
             ref=ref, value=c.findtext("value") or "", footprint=c.findtext("footprint") or "",
             lib=ls.get("lib", "") if ls is not None else "", part=ls.get("part", "") if ls is not None else "",
-            description=c.findtext("description") or "", fields=fields, datasheet=fields.get("Datasheet", ""))
+            description=c.findtext("description") or "", fields=fields, datasheet=fields.get("Datasheet", ""),
+            dnp=any(p.get("name") == "dnp" for p in c.findall("property")))
     nets_el = root.find("nets")
     for net in (nets_el if nets_el is not None else []):
         nodes = []

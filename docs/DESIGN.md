@@ -40,7 +40,12 @@ requirements.txt          numpy scipy shapely pillow
 Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
   __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
-                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs, --resistance
+                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs, --resistance,
+                          --list, --validate
+  agents.py               --list (the board and what is inferred, as JSON) and --validate (cuprum.toml: the schema, the board,
+                          the power tree and what has no data); neither writes or migrates anything
+  schema_doc.py           the key tables of AGENTS.md from the JSON Schema, plus where each value is found; a test fails when
+                          they are out of date (`python -m cuprum.schema_doc AGENTS.md`)
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
   store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
                           netlist, inferred, cached board JSON, last results) replaced as a whole when a

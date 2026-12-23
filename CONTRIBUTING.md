@@ -41,6 +41,22 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
 6. Commit messages say what changed and why, in English, and name the issue (`(#60)`).
 7. The pull request closes its issue (`Closes #60`).
 
+## Frontend
+
+The new interface (served at `/new`) is in `frontend/` (Svelte 5, TypeScript, Vite; Node as in `frontend/.nvmrc`). Its build is
+committed in `cuprum/web/dist/`, so running Cuprum needs no Node. In `frontend/`:
+
+```
+npm ci
+npm run dev        # with Cuprum on port 8765; open http://localhost:5173/?token=<its token> once, then http://localhost:5173/static/dist/
+npm run check      # types
+npm test           # Vitest
+npm run build      # then commit cuprum/web/dist with the change; CI fails when it is out of date
+```
+
+After a change to the API: `CUPRUM_UPDATE_OPENAPI=1 .venv/bin/python -m pytest tests/test_frontend.py`, then `npm run gen:api`, and
+commit both. The browser tests of the interface are in Python (`tests/test_ui_new.py`).
+
 ## License
 
 Cuprum is GPL-3.0; contributions are accepted under the same license.

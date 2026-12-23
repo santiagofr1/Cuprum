@@ -173,3 +173,11 @@ coordinates (there is nowhere in KiCad to type them; the CSV export has them for
 **Why.** It is the only one of the options of the issue that KiCad 10 can open.
 **What KiCad does not do.** Markers have two severities (no notes), cannot be listed back, do not refresh an open dialog, are
 gone on the next "Run DRC" or restart, and need the API and a native Cuprum.
+
+## D22 · The new interface lives at /new until it covers everything (2026-12-23)
+
+**Context.** The Svelte interface (D6) arrives screen by screen; the current one does everything.
+**Decision.** It is served at `/new`, with a link from `/` and back; `/` keeps the current interface until the new one covers it.
+Its build is committed, and CI fails when it is out of date. Browser tests stay in Python Playwright, with the fixtures of the
+other tests; Vitest covers only geometry, the API client and the drawing.
+**Why.** Nothing is lost in between, running from git needs no Node, and one test runner drives the real server.

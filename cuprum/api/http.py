@@ -37,6 +37,7 @@ POLL_S = 0.05                       # how often a stream of events looks for new
 REF = "#/components/schemas/"
 log = logging.getLogger("cuprum.web")
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("font/woff2", ".woff2")
 
 
 def _dumps(obj):
@@ -130,6 +131,10 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
     @app.get("/", include_in_schema=False)
     def index():
         return static("index.html")
+
+    @app.get("/new", include_in_schema=False)
+    def new_interface():
+        return static("dist/index.html")            # frontend/, built; needs the token, as "/" leaves it in a cookie
 
     @app.get("/static/{rel:path}", include_in_schema=False)
     def static_file(rel: str):

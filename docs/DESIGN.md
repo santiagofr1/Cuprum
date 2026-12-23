@@ -192,6 +192,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/` and `/static/*` | `web/` files |
+| GET | `/new` | the new interface (`web/dist/index.html`); needs the token |
 | GET | `/api/state` | `{project: null \| {name, dir, pro}}` |
 | GET | `/api/recent` | `[{name, pro, dir, opened_at, exists}]` from `~/.config/cuprum/recent.json`, newest first, max 15 (a project goes to the top when opened) |
 | DELETE | `/api/recent?pro=<path>` | removes one entry, returns the list |
@@ -492,6 +493,21 @@ shapely `simplify(0.005)`.
   or Esc clears; in pick mode clicks go to the picker.
 - Overlays API (used by results.js): `viewer.setOverlay(name, {image, bbox} | svgString, layer)`,
   `viewer.clearOverlay(name)`, `viewer.zoomTo(x, y, mm)`, `viewer.mark(id, x, y, severity)`.
+
+## New interface (frontend/, served at /new)
+
+Svelte 5 + TypeScript + Vite, built into `cuprum/web/dist/` (committed; fixed file names, fonts included, nothing loaded from
+the network). `GET /new` serves its page and needs the token, which opening `/?token=` leaves in a cookie; the interface at `/`
+is unchanged and links to it. So far: the project picker, the board view, the selected pad and net in the inspector, the bug report
+and the shell of UI.md (steps without status; their contents are still at `/`).
+
+- `src/api/schema.d.ts` is generated from `frontend/openapi.json`, the server's OpenAPI (`tests/test_frontend.py` keeps it
+  current); `client.ts` has typed helpers that throw `ApiError(status, message)`.
+- `src/board/`: `BoardDrawing` (`drawing.ts`) is what the interface needs of a drawing; `SvgBoard` (`svg.ts`) is the port of
+  `web/viewer.js` with the same DOM classes and behaviour; the geometry is in `view.ts`, without DOM.
+- `src/components/`: `BoardView` wraps the drawing, `LayerPanel`, `ProjectPicker`, `TopBar`, `Steps`, `Inspector`,
+  `BugReportDialog`. Below 900 px the steps become a row, the inspector drops below the board and the layer panel starts closed.
+- `window.cuprum.viewer` is the drawing, for the browser tests.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 

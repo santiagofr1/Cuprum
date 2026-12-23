@@ -67,6 +67,12 @@ def centre(page, selector):
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
+def open_layers(page):
+    button = page.get_by_role("button", name="Layers")
+    if button.get_attribute("aria-expanded") == "false":
+        button.click()
+
+
 def test_picker_opens_load(page, app):
     page.wait_for_selector("#picker:not([hidden])")
     assert page.title() == "Cuprum"
@@ -95,6 +101,7 @@ def test_board_is_drawn(page):
 
 
 def test_layer_toggle_hides_copper(page):
+    open_layers(page)
     layer = page.locator('#viewer g.cu[data-layer="F.Cu"]')
     box = page.locator(".layer-panel label", has_text="F.Cu").locator("input")
     box.uncheck()
@@ -133,6 +140,7 @@ def test_wheel_zooms_drag_pans_and_flip(page):
     assert v1["cx"] < v0["cx"] and v1["cy"] < v0["cy"] and v1["s"] == v0["s"]
     page.mouse.wheel(0, -300)
     page.wait_for_function("(s) => window.cuprum.viewer.view.s > s", arg=v1["s"])
+    open_layers(page)
     flip = page.locator(".layer-panel label", has_text="View from below").locator("input")
     flip.check()
     assert view(page)["flipped"] is True

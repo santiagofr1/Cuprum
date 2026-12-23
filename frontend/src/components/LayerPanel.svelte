@@ -2,6 +2,7 @@
   import type { BoardDrawing } from "../board/drawing";
   import type { Visibility } from "../board/types";
   import Icon from "./Icon.svelte";
+  import ResistanceTool from "./ResistanceTool.svelte";
 
   const STRINGS = {
     layers: "Layers",
@@ -23,14 +24,8 @@
     flipped: boolean;
   }
   let shown = $state.raw<Snapshot | null>(null);
-  // open in wide windows, closed where it would cover the board
-  const wide = window.matchMedia?.("(min-width: 900px)");
-  let expanded = $state(wide?.matches ?? true);
-  $effect(() => {
-    const follow = () => (expanded = !!wide?.matches);
-    wide?.addEventListener("change", follow);
-    return () => wide?.removeEventListener("change", follow);
-  });
+  // closed until asked for: open, it covers part of the board
+  let expanded = $state(false);
 
   function read(d: BoardDrawing): Snapshot | null {
     if (!d.board) return null;
@@ -59,6 +54,7 @@
       <Icon name="layers" />{STRINGS.layers}
     </button>
     <button type="button" onclick={() => drawing.fit()}><Icon name="fit" />{STRINGS.fit}</button>
+    <ResistanceTool {drawing} />
   </div>
   <div id="layer-panel" class="layer-panel" role="group" aria-label={STRINGS.layers} hidden={!expanded}>
     {#each shown.layers as layer (layer.name)}

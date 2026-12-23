@@ -25,6 +25,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly body: unknown = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -35,13 +36,14 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
   if (response.ok) return response;
   let message = response.statusText || `HTTP ${response.status}`;
+  let body: unknown = null;
   try {
-    const body: unknown = await response.json();
+    body = await response.json();
     if (body && typeof body === "object" && "error" in body && typeof body.error === "string") message = body.error;
   } catch {
     // not JSON: the status says it
   }
-  throw new ApiError(response.status, message);
+  throw new ApiError(response.status, message, body);
 }
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
@@ -76,3 +78,11 @@ export async function bugReport(board: boolean): Promise<{ blob: Blob; filename:
   const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
   return { blob: await response.blob(), filename: name ?? "cuprum-bug-report.zip" };
 }
+
+export const getConfig = () => json<Ok<"/api/config", "get">>("/api/config");
+export const putConfig = (body: object) =>
+  json<Ok<"/api/config", "put">>("/api/config", { ...post(body), method: "PUT" });
+export const runs = () => json<Ok<"/api/results", "get">>("/api/results");
+export const latestRun = () => json<Ok<"/api/results/latest", "get">>("/api/results/latest");
+export const resistance = (a: string, b: string) =>
+  json<Ok<"/api/resistance", "post">>("/api/resistance", post({ a, b } satisfies Schemas["ResistanceRequest"]));

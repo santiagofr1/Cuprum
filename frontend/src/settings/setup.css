@@ -1,0 +1,64 @@
+/* The Setup forms (components/settings/). */
+.setup { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+.setup .tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.setup .tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
+.setup .tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+#tab-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+#tab-body > * + * { margin-top: 8px; }
+.setup h3 { font-size: 13px; margin-top: 16px; }
+.setup .small { font-size: 12px; }
+.setup .spacer { flex: 1; }
+.setup input[type="number"], .setup input[type="text"], .setup input[type="search"], .setup input:not([type]), .setup select {
+  min-height: var(--target); max-width: 100%; padding: 4px 8px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; font: inherit;
+}
+.setup select[size] { min-height: 0; }
+.setup input.num { width: 76px; font-family: var(--mono); }
+.setup input:disabled, .setup select:disabled { opacity: .5; }
+.setup .wide { display: block; width: 100%; }
+.setup .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.setup .lbl { flex: 1; min-width: 160px; }
+.setup .inline, .setup .toolbar, .setup .btns, .setup .chips, .setup .hs-line, .setup .hs-sa, .setup .soa-row,
+.setup .case-head, .setup .foot-row, .setup .hidden-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setup .inline { min-height: var(--target); }
+.setup .toolbar .filter { flex: 1; }
+.setup table.grid { width: 100%; border-collapse: collapse; }
+.setup .grid th { text-align: left; color: var(--muted); font-weight: 400; font-size: 12px; padding: 4px; }
+.setup .grid td { padding: 4px; vertical-align: top; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.setup .grid tr.marks-row td { border: 0; padding: 0 4px; }
+.setup .grid.parts input.num { width: 64px; }
+.setup .grid.parts td.name { max-width: 90px; }
+.setup .grid.nets td.name { max-width: 150px; }
+.setup tr.pick { cursor: pointer; }
+.setup tr.pick.sel td { background: #24201a; }
+.setup button.rowname { justify-content: flex-start; min-width: 0; padding: 0; background: none; border: 0; text-align: left;
+  overflow-wrap: anywhere; }
+.setup .soa-toggle, .setup .hs-toggle { padding: 4px 8px; white-space: nowrap; }
+.setup .msg.err { color: var(--fail); }
+.setup .field-err { color: var(--fail); font-size: 12px; width: 100%; }
+.setup .has-err input, .setup .has-err select, .setup [data-path].has-err { outline: 1px solid var(--fail); }
+.setup .hs-editor, .setup .soa-editor, .setup .panel-box { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.setup .panel-box { align-items: stretch; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.setup .case-list { display: flex; flex-direction: column; gap: 4px; }
+.setup .case-item { justify-content: flex-start; flex-wrap: wrap; text-align: left; }
+.setup .case-item.sel { border-color: var(--accent); }
+.setup .case-item .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); }
+.setup .case-item.ok .dot { border-color: var(--pass); }
+.setup .case-item.bad .dot { border-color: var(--fail); }
+.setup .case-item.warn .dot { border-color: var(--warn); }
+.setup .case-detail { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.setup button.on, .setup button.chip.on { border-color: var(--accent); color: var(--accent); }
+.setup button.dir.in { color: #3fb950; }
+.setup button.dir.out { color: #f0883e; }
+.setup .pad-list { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.setup .pad-list label, .setup summary { display: flex; align-items: center; gap: 6px; min-height: var(--target); cursor: pointer; }
+.setup .sum.ok { color: var(--pass); }
+.setup .sum.bad { color: var(--fail); }
+.setup .sum.warn { color: var(--warn); }
+.setup footer { border-top: 1px solid var(--line); padding: 8px 12px; background: var(--panel-2); }
+#form-status { max-height: 120px; overflow: auto; overflow-wrap: anywhere; font-size: 12px; }
+#form-status.err { color: var(--fail); }
+#form-status.ok { color: var(--pass); }
+#form-status ul { margin: 4px 0; padding-left: 18px; }
+#dirty { font-size: 12px; color: var(--muted); }
+#dirty.dirty { color: var(--warn); }

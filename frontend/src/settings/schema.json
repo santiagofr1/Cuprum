@@ -1,0 +1,364 @@
+{
+  "TomlAccept": {
+    "id": {
+      "description": "Id of the finding.",
+      "type": "string"
+    },
+    "net": {
+      "description": "Only for this net.",
+      "type": "string"
+    },
+    "reason": {
+      "description": "Why it is accepted; without it the entry does nothing.",
+      "type": "string"
+    },
+    "ref": {
+      "description": "Only for this part.",
+      "type": "string"
+    },
+    "rule": {
+      "description": "Rule of the finding.",
+      "type": "string"
+    }
+  },
+  "TomlCorners": {
+    "ambient_max_c": {
+      "description": "Highest ambient temperature, °C.",
+      "minimum": -100,
+      "maximum": 300,
+      "type": "number"
+    },
+    "copper_tolerance_pct": {
+      "description": "Copper thinner than nominal by this much, %.",
+      "minimum": 0,
+      "maximum": 50,
+      "type": "number"
+    },
+    "current_factor": {
+      "description": "Factor on every declared current (no unit).",
+      "minimum": 1,
+      "maximum": 10,
+      "type": "number"
+    },
+    "resistivity_factor": {
+      "description": "Factor on the resistivity of the copper (no unit).",
+      "minimum": 1,
+      "maximum": 2,
+      "type": "number"
+    }
+  },
+  "TomlCurrentCase": {
+    "fault_amps": {
+      "description": "Short-circuit current for the fusing check, A; 0 skips it.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "injections": {
+      "description": "Entry and exit points of the current.",
+      "type": "array"
+    },
+    "name": {
+      "description": "Name of the case, unique.",
+      "type": "string"
+    },
+    "net": {
+      "description": "Net that carries the current.",
+      "type": "string"
+    },
+    "scenario": {
+      "description": "Cases of one scenario happen at the same time.",
+      "type": "string"
+    }
+  },
+  "TomlEnvironment": {
+    "air_speed_ms": {
+      "description": "Air speed over the board when the airflow is forced, m/s.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "airflow": {
+      "description": "Cooling: natural convection or forced air.",
+      "enum": [
+        "natural",
+        "forced"
+      ],
+      "type": "string"
+    },
+    "ambient_c": {
+      "description": "Ambient air temperature, °C.",
+      "minimum": -100,
+      "type": "number"
+    },
+    "copper_rise_c": {
+      "description": "Allowed temperature rise of the copper over ambient, °C.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "copper_um": {
+      "description": "Copper thickness by layer name, µm; overrides the stackup.",
+      "type": "object",
+      "values": {
+        "description": "Copper thickness of one layer, µm.",
+        "exclusiveMinimum": 0,
+        "type": "number"
+      }
+    },
+    "fab": {
+      "description": "Manufacturing rule set.",
+      "enum": [
+        "generic",
+        "jlcpcb",
+        "pcbway"
+      ],
+      "type": "string"
+    }
+  },
+  "TomlHeatsinkSettings": {
+    "theta_sa": {
+      "description": "Thermal resistance heatsink to ambient, K/W, with the airflow there is.",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlInjection": {
+    "amps": {
+      "description": "Current, A: positive enters the net, negative leaves it.",
+      "type": "number"
+    },
+    "layer": {
+      "description": "Copper layer of the point.",
+      "type": "string"
+    },
+    "pad": {
+      "description": "Pad as REF.NUM.",
+      "type": "string"
+    },
+    "x": {
+      "description": "Board coordinate, mm.",
+      "type": "number"
+    },
+    "y": {
+      "description": "Board coordinate, mm.",
+      "type": "number"
+    }
+  },
+  "TomlLinkSettings": {
+    "a": {
+      "description": "Pads of one side of the part; absent on both sides for a part with two terminals.",
+      "type": "array"
+    },
+    "b": {
+      "description": "Pads of the other side.",
+      "type": "array"
+    },
+    "enabled": {
+      "description": "false removes a link found in the schematic.",
+      "type": "boolean"
+    },
+    "ohms": {
+      "description": "DC resistance, Ω; absent: the Cuprum_R field, or the value of a resistor.",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlLoadSettings": {
+    "amps": {
+      "description": "Current, A: one number, or a table {scenario = A}."
+    },
+    "ground": {
+      "description": "Pads it returns it through.",
+      "type": "array"
+    },
+    "supply": {
+      "description": "Pads the load takes its current from.",
+      "type": "array"
+    },
+    "tolerance_pct": {
+      "description": "How far from the nominal voltage the load may be, ± %.",
+      "minimum": 0,
+      "maximum": 50,
+      "type": "number"
+    },
+    "v_min": {
+      "description": "Lowest voltage the load works with, between its supply and ground pads, V.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlNetSettings": {
+    "kind": {
+      "description": "What the net is for.",
+      "enum": [
+        "power",
+        "ground",
+        "switching",
+        "analog",
+        "highspeed",
+        "signal"
+      ],
+      "type": "string"
+    },
+    "moves_with": {
+      "description": "Another net that rises and falls together with this one.",
+      "type": "string"
+    },
+    "v_max": {
+      "description": "Highest voltage of the net relative to ground, V.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "v_min": {
+      "description": "Lowest voltage of the net relative to ground, V; not above v_max.",
+      "type": "number"
+    }
+  },
+  "TomlPartSettings": {
+    "heatsink": {
+      "description": "The part sheds its heat on a heatsink, not into the board.",
+      "type": "boolean"
+    },
+    "power_w": {
+      "description": "Power the part dissipates, W.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "sense_ref": {
+      "description": "Of a shunt: the ground pad (REF.NUM) its low side is measured from.",
+      "type": "string"
+    },
+    "sink": {
+      "description": "Name of its heatsink; absent: one of its own, named after the ref.",
+      "type": "string"
+    },
+    "soa": {
+      "description": "DC safe operating area from the datasheet: [V, A] points.",
+      "type": "array"
+    },
+    "t_max_c": {
+      "description": "Highest temperature the part stands, °C.",
+      "type": "number"
+    },
+    "theta_cs": {
+      "description": "Thermal resistance case to heatsink (interface), K/W.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "theta_jb": {
+      "description": "Thermal resistance junction to board, K/W; 0 reports the board temperature only.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "theta_jc": {
+      "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlRegulatorSettings": {
+    "accuracy_pct": {
+      "description": "Accuracy of the voltage, ± %; 0 when absent.",
+      "minimum": 0,
+      "maximum": 50,
+      "type": "number"
+    },
+    "efficiency": {
+      "description": "Efficiency of a switching or isolated regulator, 0 to 1 (no unit); 0.85 when absent.",
+      "maximum": 1,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "ground": {
+      "description": "Ground pads (isolated: of the input side).",
+      "type": "array"
+    },
+    "input": {
+      "description": "Pads the input current goes into the regulator through.",
+      "type": "array"
+    },
+    "output": {
+      "description": "Pads the output current comes out of (of a switching one: the inductor pads on the output net).",
+      "type": "array"
+    },
+    "output_ground": {
+      "description": "Ground pads of the output side; isolated only.",
+      "type": "array"
+    },
+    "quiescent_a": {
+      "description": "Current a linear regulator draws for itself, A; 0 when absent.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "sense": {
+      "description": "Remote sense: supply pads where the regulator holds its voltage, instead of its output pads.",
+      "type": "array"
+    },
+    "sense_ground": {
+      "description": "Remote sense: ground pads that voltage is measured from, instead of its ground pads.",
+      "type": "array"
+    },
+    "type": {
+      "description": "Kind of regulator; an isolated one has two grounds.",
+      "enum": [
+        "linear",
+        "switching",
+        "isolated"
+      ],
+      "type": "string"
+    },
+    "volts": {
+      "description": "Output voltage, V.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlRunSettings": {
+    "checks": {
+      "description": "Ids of the checks to run; absent: all.",
+      "type": "array"
+    },
+    "jobs": {
+      "description": "Worker processes of a run.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "keep": {
+      "description": "Runs kept in cuprum-results.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "memory_gb": {
+      "description": "Memory the workers may use together, GB.",
+      "minimum": 0.5,
+      "type": "number"
+    },
+    "mesh": {
+      "description": "How the currents are solved: on triangles or on a grid.",
+      "enum": [
+        "triangles",
+        "grid"
+      ],
+      "type": "string"
+    }
+  },
+  "TomlSourceSettings": {
+    "accuracy_pct": {
+      "description": "Accuracy of the voltage, ± %; 0 when absent.",
+      "minimum": 0,
+      "maximum": 50,
+      "type": "number"
+    },
+    "ground": {
+      "description": "Pads it goes back through.",
+      "type": "array"
+    },
+    "supply": {
+      "description": "Pads (REF.NUM) the current enters the board through.",
+      "type": "array"
+    },
+    "volts": {
+      "description": "Voltage of the source, V.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  }
+}

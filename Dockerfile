@@ -40,7 +40,7 @@ RUN uv pip install --compile-bytecode --python /opt/venv/bin/python -r /tmp/requ
     && /opt/venv/bin/playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 COPY tests /opt/cuprum/tests
 COPY kicad_plugin /opt/cuprum/kicad_plugin
-COPY AGENTS.md CHANGELOG.md cuprum.sh /opt/cuprum/
+COPY AGENTS.md CHANGELOG.md cuprum.sh requirements.txt /opt/cuprum/
 RUN chown 1000:1000 /opt/cuprum
 USER 1000
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "pytest"]

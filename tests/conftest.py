@@ -10,6 +10,9 @@ import pytest
 
 from server_common import AUTH, TOKEN
 
+# The image sets it (the server inside a container): tests run as a native install unless they set it themselves
+os.environ.pop("CUPRUM_BIND", None)
+
 if os.environ.get("PYTEST_XDIST_WORKER"):
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):

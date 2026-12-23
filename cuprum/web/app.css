@@ -103,6 +103,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .src-inferred { --ring: #d29922; }
 .src-default { --ring: #6e7681; }
 .src-missing { --ring: #f85149; }
+.src-what-if { --ring: #f0954a; }
 .swatch-ring { box-shadow: 0 0 0 2px var(--ring); margin: 2px; }
 .swatch-ring.src-missing { box-shadow: none; outline: 2px dashed var(--ring); }
 .ring { display: inline-flex; align-items: center; border-radius: 5px; box-shadow: 0 0 0 2px var(--ring); background: var(--panel-2); max-width: 100%; }

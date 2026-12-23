@@ -84,6 +84,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `links` | table of table | Power tree: parts that join two nets, by reference. | Table below. |
 | `accept` | list of table | Accepted findings. | Table below. |
 | `run` | table | how to run the checks. | Table below. |
+| `what_if` | table | thicknesses to try in a separate run; the runs of the real board never use them. | Table below. |
 
 ### [environment]
 
@@ -237,6 +238,13 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `memory_gb` | number ≥ 0.5 | Memory the workers may use together, GB. | The machine: free memory. |
 | `keep` | whole number ≥ 1 | Runs kept in cuprum-results. | Preference of the user. |
 | `mesh` | `triangles` \| `grid` | How the currents are solved: on triangles or on a grid. | Leave it out. |
+
+### [what_if]
+
+| Key | Value | Meaning and unit | Where to find it |
+| --- | --- | --- | --- |
+| `copper_um` | table of number > 0 and ≤ 500 | Copper thickness by layer name, µm. | A thickness to try, never a fact about the board: what the user asks about (2 oz = 70 µm). |
+| `dielectric_mm` | table of number > 0 and ≤ 10 | Thickness of a dielectric by name, mm. | A thickness to try; the names are those of the stackup ("dielectric 1"...). |
 
 <!-- end of keys -->
 

@@ -240,7 +240,7 @@ export interface paths {
         };
         /**
          * Get Report
-         * @description `scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with.
+         * @description `run`: by default the last one of the real board. `scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with.
          */
         get: operations["get_report"];
         put?: never;
@@ -964,6 +964,7 @@ export interface components {
             sources?: {
                 [key: string]: components["schemas"]["TomlSourceSettings"];
             };
+            what_if?: components["schemas"]["TomlWhatIf"];
         };
         /**
          * DoneEvent
@@ -989,6 +990,11 @@ export interface components {
             error: string | null;
             /** Id */
             id: string;
+            /**
+             * What If
+             * @default null
+             */
+            what_if: boolean | null;
         };
         /** End */
         End: {
@@ -1637,6 +1643,7 @@ export interface components {
             started: string;
             /** Version */
             version: string;
+            what_if?: components["schemas"]["WhatIfRun"] | null;
         };
         /** RunInfo */
         RunInfo: {
@@ -1653,6 +1660,7 @@ export interface components {
             started: string;
             /** Version */
             version: string;
+            what_if?: components["schemas"]["WhatIfRun"] | null;
         };
         /** RunRequest */
         RunRequest: {
@@ -1662,6 +1670,11 @@ export interface components {
              * @enum {string}
              */
             mode: "full" | "quick";
+            /**
+             * What If
+             * @default false
+             */
+            what_if: boolean;
         };
         /** RunSummary */
         RunSummary: {
@@ -1680,6 +1693,7 @@ export interface components {
             started: string;
             /** Version */
             version: string;
+            what_if?: components["schemas"]["WhatIfRun"] | null;
         };
         /** SavedSelection */
         SavedSelection: {
@@ -1710,7 +1724,10 @@ export interface components {
             accepted: {
                 [key: string]: unknown;
             }[];
+            board_stack: components["schemas"]["Stackup"];
             corners: components["schemas"]["Corners"];
+            /** Cross Section */
+            cross_section: components["schemas"]["StackLayer"][];
             /** Currents */
             currents: components["schemas"]["CurrentCase"][];
             /** Declared */
@@ -1742,6 +1759,25 @@ export interface components {
             /** Toml Revision */
             toml_revision: string;
             tree: components["schemas"]["PowerTree"];
+        };
+        /** StackLayer */
+        StackLayer: {
+            conductivity_s_m: components["schemas"]["NumberValue"];
+            /** Editable */
+            editable: ("copper_um" | "dielectric_mm") | null;
+            epsilon_r: components["schemas"]["NumberValue"];
+            material: components["schemas"]["TextValue"];
+            /** Name */
+            name: string;
+            thermal_w_mk: components["schemas"]["NumberValue"];
+            thickness: components["schemas"]["NumberValue"];
+            /** Type */
+            type: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "µm" | "mm";
         };
         /** Stackup */
         Stackup: {
@@ -2293,6 +2329,26 @@ export interface components {
              */
             volts?: number;
         };
+        /**
+         * WhatIf
+         * @description [what_if]: thicknesses to try in a separate run; the runs of the real board never use them.
+         */
+        TomlWhatIf: {
+            /**
+             * Copper Um
+             * @description Copper thickness by layer name, µm.
+             */
+            copper_um?: {
+                [key: string]: number;
+            };
+            /**
+             * Dielectric Mm
+             * @description Thickness of a dielectric by name, mm.
+             */
+            dielectric_mm?: {
+                [key: string]: number;
+            };
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -2340,6 +2396,8 @@ export interface components {
             run_id: string | null;
             /** Running */
             running: boolean;
+            /** What If */
+            what_if: boolean;
         };
         /** WatchRequest */
         WatchRequest: {
@@ -2351,6 +2409,22 @@ export interface components {
              * @enum {string}
              */
             mode: "full" | "quick";
+        };
+        /**
+         * WhatIfRun
+         * @description The stackup a run was made with when it is not that of the board.
+         */
+        WhatIfRun: {
+            /** Changes */
+            changes: string[];
+            /** Copper Um */
+            copper_um: {
+                [key: string]: number;
+            };
+            /** Dielectric Mm */
+            dielectric_mm: {
+                [key: string]: number;
+            };
         };
         /** Where */
         Where: {
@@ -3213,6 +3287,7 @@ export interface operations {
             query?: {
                 download?: string;
                 scales?: string;
+                run?: string;
             };
             header?: never;
             path?: never;

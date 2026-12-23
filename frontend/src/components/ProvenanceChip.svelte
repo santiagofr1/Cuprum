@@ -6,7 +6,7 @@
   const STRINGS = {
     sources: {
       declared: "declared", field: "schematic field", proposed: "proposed", inferred: "inferred",
-      default: "default", missing: "missing",
+      default: "default", missing: "missing", "what-if": "what-if",
     } as Record<string, string>,
     confirm: "Confirm",
   };
@@ -64,6 +64,7 @@
   .src-field { --c: var(--prov-field); }
   .src-default { --c: var(--prov-default); }
   .src-missing { --c: var(--prov-missing); }
+  .src-what-if { --c: var(--whatif); border-style: double; border-width: 3px; }
   .confirm { padding: 4px 8px; font-size: 12px; }
   .why-tip {
     position: fixed; z-index: 20; max-width: 280px; visibility: hidden; background: #000; border: 1px solid var(--line);

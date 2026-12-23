@@ -23,7 +23,8 @@ from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
 from .checks import all_checks, selection
-from .config import (inferred_json, load_declared, merged, migrate_project, save_declared, toml_path, toml_revision)
+from .config import (dielectric_names, inferred_json, load_declared, merged, migrate_project, save_declared, toml_path,
+                     toml_revision, what_if_run)
 from .config_validate import Ctx, validate, validate_selection
 from .files import write_atomic
 from .infer import infer
@@ -40,6 +41,8 @@ from .watch import INTERVAL_S, SETTLE_S, Watcher, watched
 MODES = ("full", "quick")
 KEEPALIVE_S = 15
 log = logging.getLogger("cuprum.session")
+NO_WHAT_IF = "There is no what-if stackup: change a thickness in Setup, Stackup, and save it."
+OF_WHAT_IF = "This run is of the what-if stackup, not of the board"
 CONFLICT = "cuprum.toml changed outside this page. Reload it to see the changes; what you have not saved is lost."
 
 
@@ -115,7 +118,8 @@ class State:
 
     def validation_context(self):
         pads = {p["id"]: p["net"] for p in self.facts["pads"]}
-        return Ctx(self.facts["nets"], self.facts["layers"], pads.get, self.point_in_net, {p["ref"] for p in self.facts["pads"]})
+        return Ctx(self.facts["nets"], self.facts["layers"], pads.get, self.point_in_net, {p["ref"] for p in self.facts["pads"]},
+                   dielectric_names(self.facts))
 
 
 @dataclass(frozen=True)
@@ -146,8 +150,8 @@ class Selection(NamedTuple):
 class Job:
     """One run in a thread. Its events are kept, so a late subscriber sees them all."""
 
-    def __init__(self, session, selected, mode="full", jobs=None):
-        self.selected, self.mode, self.jobs = selected, mode, jobs
+    def __init__(self, session, selected, mode="full", jobs=None, what_if=False):
+        self.selected, self.mode, self.jobs, self.what_if = selected, mode, jobs, what_if
         self.project = session.project
         self.id = new_run_id(results_dir(self.project))
         self.result = None              # the results dict; None until it ends, and when cancelled
@@ -183,7 +187,8 @@ class Job:
                 if kind == "done":          # results are on disk by now; cache them before announcing
                     st.results = self._session.state.results = results.latest(st.project)
                 self._emit(kind, data)
-            self.result = run_all(st.project, st.run_input(), emit, self._cancel, self.selected, self.id, self.jobs, self.mode)
+            self.result = run_all(st.project, st.run_input(), emit, self._cancel, self.selected, self.id, self.jobs, self.mode,
+                                  self.what_if)
         except Exception as e:
             self.error = e
             log.exception("run %s failed", self.id)
@@ -424,7 +429,7 @@ class Session:
             self._check_revision(base_rev)
             old = load_declared(st.project)
             declared.checks, declared.accepted, declared.run = old.checks, old.accepted, old.run
-            for key in TREE:
+            for key in (*TREE, "what_if"):
                 if key not in body:
                     setattr(declared, key, getattr(old, key))
             save_declared(st.project, declared)
@@ -469,6 +474,7 @@ class Session:
         """Accept a finding of a run with a reason: an [[accept]] in cuprum.toml, the rest of the file as it was.
         Returns the new revision. It counts from the next run on."""
         project = self._need_project()
+        self._real(run)
         if not isinstance(reason, str) or not reason.strip():
             raise Invalid([{"path": "reason", "message": "A reason is needed"}])
         found = next((f for f in self.results(run).findings()["findings"] if f.get("id") == finding_id), None)
@@ -546,8 +552,8 @@ class Session:
         return Plan(checks, list(missing.values()), round(sum(c["last_elapsed_s"] or 0 for c in chosen), 2),
                     [c["id"] for c in chosen if c["selectable"] and c["last_elapsed_s"] is None])
 
-    def run(self, selection=None, mode="full", jobs=None):
-        """Start a run of `selection` (ids; None = the stored one) and return its Job. Raises Busy while one is active
+    def run(self, selection=None, mode="full", jobs=None, what_if=False):
+        """Start a run of `selection` (ids; None = the stored one) and return its Job. `what_if`: with the [what_if] stackup. Raises Busy while one is active
         and ValueError when nothing is selected."""
         _check_mode(mode)
         self._need_state()
@@ -557,8 +563,10 @@ class Session:
             chosen = _selectable(load_declared(self.project).checks if selection is None else selection)
             if not chosen:
                 raise ValueError(NOTHING_SELECTED)
-            self.job = Job(self, chosen, mode, jobs)
-            log.info("run %s started: %s, %d checks", self.job.id, mode, len(chosen))
+            if what_if and not load_declared(self.project).what_if:
+                raise ValueError(NO_WHAT_IF)
+            self.job = Job(self, chosen, mode, jobs, what_if)
+            log.info("run %s started: %s%s, %d checks", self.job.id, mode, " with the what-if" if what_if else "", len(chosen))
             self.job.start()
             return self.job
 
@@ -598,10 +606,16 @@ class Session:
         error = watcher and watcher.error or (job and job.finished and job.error and str(job.error)) or None
         return {"enabled": watcher is not None, "mode": watcher.mode if watcher else "quick",
                 "run_id": job.id if job else None, "running": bool(job and not job.finished),
+                "what_if": bool(job and job.what_if),
                 "board": str(st.mtime) if st else None, "error": error,
                 "modified": _modified(self.project) if self.project else None}
 
     # ---- results ----
+    def _real(self, run):
+        """Refuse to take to the real board what a what-if run found."""
+        if run != "latest" and results.is_what_if(self.results(run).folder):
+            raise Invalid([{"path": "id", "message": OF_WHAT_IF}])
+
     def results(self, run="latest"):
         """A kept run; raises NoResults."""
         return Results(self._need_project(), run)
@@ -626,7 +640,7 @@ class Session:
 
     def comparison(self, before=None, after=None):
         """compare.runs() of two runs; by default `after` is the newest and `before` the one older than it."""
-        kept = results.runs(self._need_project())
+        kept = results.real_runs(self._need_project())
         b = self.results(after or "latest")
         if not before:
             before = next((i for i in kept if i < b.id), None)
@@ -645,18 +659,20 @@ class Session:
         net = next((n for n, g in st.board.copper_by_net(layer).items() if g.intersects(at)), None)
         return {"net": net, "layer": layer, "values": values}
 
-    def report(self, looks=None):
-        """The HTML report of the last run: the file the run wrote, or built now when it is missing or stale. With
+    def report(self, looks=None, run="latest"):
+        """The HTML report of a run, by default the last one: the file the run wrote, or built now when it is missing or stale. With
         `looks` {map id: look, see results.drawn_scale} it is built with those colour scales, and not kept."""
         from . import report
         with self.report_lock:
             st = self._need_state()
-            folder = run_folder(st.project, "latest")       # on disk: a run that is ending may be ahead of st
+            folder = run_folder(st.project, run)            # on disk: a run that is ending may be ahead of st
             path = folder / REPORT
             if not looks and not report.stale(path, folder / "summary.json"):
                 return path.read_text(encoding="utf-8")
-            text = report.build(st.project.name, results.read(st.project, folder.name, looks=looks), json.loads(st.json_bytes),
-                                merged(st.project, st.facts, st.netlist, st.inferred),
+            read = results.read(st.project, folder.name, looks=looks)
+            declared = what_if_run(load_declared(st.project), read["what_if"]) if read.get("what_if") else None
+            text = report.build(st.project.name, read, json.loads(st.json_bytes),
+                                merged(st.project, st.facts, st.netlist, st.inferred, declared),
                                 store=None if looks else store_of(st.project))
             if folder.is_dir() and not looks:
                 write_atomic(path, text)
@@ -714,7 +730,8 @@ class Session:
 
     def mark_in_kicad(self, run="latest"):
         """Put the errors and warnings of a run in KiCad's DRC markers, replacing those put before: {added, without_place,
-        left_out}. Raises NoResults and kicad.KiCadError."""
+        left_out}. Raises NoResults, Invalid (a what-if run) and kicad.KiCadError."""
+        self._real(run)
         findings = self.results(run).findings()["findings"]
         layers = {layer.name: layer.std for layer in self._need_state().board.layers}
         with self.kicad_lock:

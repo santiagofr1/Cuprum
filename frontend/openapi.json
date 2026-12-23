@@ -918,6 +918,9 @@
             "description": "Power tree: the sources, by name.",
             "title": "Sources",
             "type": "object"
+          },
+          "what_if": {
+            "$ref": "#/components/schemas/TomlWhatIf"
           }
         },
         "title": "DeclaredSettings",
@@ -977,6 +980,18 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "what_if": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "What If"
           }
         },
         "required": [
@@ -2912,6 +2927,16 @@
           "version": {
             "title": "Version",
             "type": "string"
+          },
+          "what_if": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatIfRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2966,6 +2991,16 @@
           "version": {
             "title": "Version",
             "type": "string"
+          },
+          "what_if": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatIfRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2990,6 +3025,11 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "what_if": {
+            "default": false,
+            "title": "What If",
+            "type": "boolean"
           }
         },
         "title": "RunRequest",
@@ -3042,6 +3082,16 @@
           "version": {
             "title": "Version",
             "type": "string"
+          },
+          "what_if": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatIfRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3152,8 +3202,18 @@
             "title": "Accepted",
             "type": "array"
           },
+          "board_stack": {
+            "$ref": "#/components/schemas/Stackup"
+          },
           "corners": {
             "$ref": "#/components/schemas/Corners"
+          },
+          "cross_section": {
+            "items": {
+              "$ref": "#/components/schemas/StackLayer"
+            },
+            "title": "Cross Section",
+            "type": "array"
           },
           "currents": {
             "items": {
@@ -3245,6 +3305,8 @@
         "required": [
           "environment",
           "stackup",
+          "board_stack",
+          "cross_section",
           "corners",
           "nets",
           "currents",
@@ -3262,6 +3324,70 @@
           "toml_revision"
         ],
         "title": "Settings",
+        "type": "object"
+      },
+      "StackLayer": {
+        "additionalProperties": false,
+        "properties": {
+          "conductivity_s_m": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "editable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "copper_um",
+                  "dielectric_mm"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editable"
+          },
+          "epsilon_r": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "material": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "thermal_w_mk": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "thickness": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "\u00b5m",
+              "mm"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "unit",
+          "editable",
+          "thickness",
+          "material",
+          "epsilon_r",
+          "thermal_w_mk",
+          "conductivity_s_m"
+        ],
+        "title": "StackLayer",
         "type": "object"
       },
       "Stackup": {
@@ -4139,6 +4265,36 @@
         "title": "SourceSettings",
         "type": "object"
       },
+      "TomlWhatIf": {
+        "additionalProperties": false,
+        "description": "[what_if]: thicknesses to try in a separate run; the runs of the real board never use them.",
+        "properties": {
+          "copper_um": {
+            "additionalProperties": {
+              "description": "Copper thickness of one layer, \u00b5m.",
+              "exclusiveMinimum": 0,
+              "maximum": 500,
+              "type": "number"
+            },
+            "description": "Copper thickness by layer name, \u00b5m.",
+            "title": "Copper Um",
+            "type": "object"
+          },
+          "dielectric_mm": {
+            "additionalProperties": {
+              "description": "Thickness of one dielectric, mm.",
+              "exclusiveMinimum": 0,
+              "maximum": 10,
+              "type": "number"
+            },
+            "description": "Thickness of a dielectric by name, mm.",
+            "title": "Dielectric Mm",
+            "type": "object"
+          }
+        },
+        "title": "WhatIf",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -4283,6 +4439,10 @@
           "running": {
             "title": "Running",
             "type": "boolean"
+          },
+          "what_if": {
+            "title": "What If",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4292,7 +4452,8 @@
           "running",
           "board",
           "error",
-          "modified"
+          "modified",
+          "what_if"
         ],
         "title": "Watch",
         "type": "object"
@@ -4318,6 +4479,40 @@
           "enabled"
         ],
         "title": "WatchRequest",
+        "type": "object"
+      },
+      "WhatIfRun": {
+        "additionalProperties": false,
+        "description": "The stackup a run was made with when it is not that of the board.",
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "copper_um": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Copper Um",
+            "type": "object"
+          },
+          "dielectric_mm": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Dielectric Mm",
+            "type": "object"
+          }
+        },
+        "required": [
+          "copper_um",
+          "dielectric_mm",
+          "changes"
+        ],
+        "title": "WhatIfRun",
         "type": "object"
       },
       "Where": {
@@ -5351,7 +5546,7 @@
     },
     "/api/report": {
       "get": {
-        "description": "`scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with.",
+        "description": "`run`: by default the last one of the real board. `scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with.",
         "operationId": "get_report",
         "parameters": [
           {
@@ -5371,6 +5566,16 @@
             "schema": {
               "default": "",
               "title": "Scales",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "title": "Run",
               "type": "string"
             }
           }

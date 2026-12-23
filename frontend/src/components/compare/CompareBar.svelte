@@ -8,12 +8,14 @@
   import type { Marker } from "../../board/types";
   import { FILTERS, runName, type State } from "../../compare/logic";
   import { compare } from "../../compare/store.svelte";
+  import WhatIfBanner from "../review/WhatIfBanner.svelte";
   import { mapLabel, place, type GroupMap } from "../../review/logic";
   import type { Look } from "../../scales/logic";
 
   const STRINGS = {
     before: "Before", now: "Now", filters: "Findings shown", map: "Map", none: "No map", split: "Split view",
     filter: { all: "All", new: "New", fixed: "Fixed", still: "Still" },
+    whatIf: (side: string) => `${side} is a what-if run, not the board as it is`,
   };
 
   let { drawing, second, board }: { drawing: BoardDrawing | null; second: BoardDrawing | null; board: Board | null } = $props();
@@ -88,6 +90,9 @@
 
 <div class="comparebar">
   {#if compare.result}
+    {#each [[STRINGS.before, compare.result.before], [STRINGS.now, compare.result.after]] as const as [side, run] (side)}
+      {#if run.what_if}<WhatIfBanner title={STRINGS.whatIf(side)} changes={run.what_if.changes} />{/if}
+    {/each}
     <label class="pick">{STRINGS.before}
       <select id="run-before" value={compare.result.before.id} onchange={(e) => compare.choose("before", e.currentTarget.value)}>
         {#each compare.runs as r (r.id)}<option value={r.id}>{runName(r)}</option>{/each}

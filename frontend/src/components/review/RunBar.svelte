@@ -21,6 +21,7 @@
     report: "Report",
     download: "Download report",
     latest: (t: string) => `Latest result: ${t}`,
+    whatIf: "What-if",
   };
 
   let { onsetup }: { onsetup: (tab: number) => void } = $props();
@@ -32,7 +33,10 @@
   // the report draws the maps with the scales chosen here
   const chosen = $derived(reportScales(review.allMaps, scales.choices));
   const reportUrl = (download = false) => {
-    const q = new URLSearchParams({ ...(download ? { download: "1" } : {}), ...(chosen ? { scales: chosen } : {}) }).toString();
+    const q = new URLSearchParams({
+      ...(download ? { download: "1" } : {}), ...(chosen ? { scales: chosen } : {}),
+      ...(review.run?.what_if ? { run: review.run.id } : {}), // without it the report is of the board's latest run
+    }).toString();
     return q ? `/api/report?${q}` : "/api/report";
   };
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked;
@@ -75,7 +79,7 @@
     <a class="button" id="report-open" href={reportUrl()} target="_blank" rel="noreferrer">{STRINGS.report}</a>
     <a class="button" id="report-save" href={reportUrl(true)} download>{STRINGS.download}</a>
   {/if}
-  <span id="board-state" class="muted" title={review.run ? STRINGS.latest(review.run.started.replace("T", " ")) : undefined}>{boardState(review.run, review.modified)}</span>
+  <span id="board-state" class="muted" title={review.run ? STRINGS.latest(review.run.started.replace("T", " ")) : undefined}>{review.run?.what_if ? `${STRINGS.whatIf} · ` : ""}{boardState(review.run, review.modified)}</span>
 </div>
 
 <style>

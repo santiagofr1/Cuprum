@@ -360,5 +360,27 @@
       "exclusiveMinimum": 0,
       "type": "number"
     }
+  },
+  "TomlWhatIf": {
+    "copper_um": {
+      "description": "Copper thickness by layer name, µm.",
+      "type": "object",
+      "values": {
+        "description": "Copper thickness of one layer, µm.",
+        "maximum": 500,
+        "exclusiveMinimum": 0,
+        "type": "number"
+      }
+    },
+    "dielectric_mm": {
+      "description": "Thickness of a dielectric by name, mm.",
+      "type": "object",
+      "values": {
+        "description": "Thickness of one dielectric, mm.",
+        "maximum": 10,
+        "exclusiveMinimum": 0,
+        "type": "number"
+      }
+    }
   }
 }

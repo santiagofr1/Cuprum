@@ -84,11 +84,26 @@ def runs(project):
     return sorted(found | {p.stem for p in folder.glob("*.json") if RUN_ID.fullmatch(p.stem)}, reverse=True)
 
 
+def real_runs(project):
+    """Ids of the runs of the board as it is, newest first: those with the what-if stackup are only read by id."""
+    home = results_dir(project)
+    return [i for i in runs(project) if not is_what_if(home / i)]
+
+
+def is_what_if(folder):
+    """Was the run of this folder made with the what-if stackup?"""
+    path = _summary_file(folder)
+    try:
+        return _read_run(str(path), path.stat().st_mtime_ns)[0]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def run_folder(project, run_id):
-    """Folder of a run. Raises NoResults when there is none ("latest" is the newest); for a run of version 0.1, which has no folder, the
+    """Folder of a run. Raises NoResults when there is none ("latest" is the newest that is not a what-if); for a run of version 0.1, which has no folder, the
     path does not exist."""
     if run_id == "latest":
-        run_id = next(iter(runs(project)), "")
+        run_id = next(iter(real_runs(project)), "")
     folder = results_dir(project) / run_id
     if not RUN_ID.fullmatch(run_id) or not _summary_file(folder).is_file():
         raise NoResults(f"no run {run_id}" if run_id else "no results yet")
@@ -270,13 +285,15 @@ def latest(project):
 
 
 @functools.lru_cache(maxsize=2048)
-def _ran_in(path, mtime_ns):
-    """{check id: seconds it took when it was last worked out} of the checks that ran in one run."""
-    return {r["id"]: r.get("took_s", r.get("elapsed_s")) for r in json.loads(Path(path).read_text())["checks"] if r["status"] != "notrun"}
+def _read_run(path, mtime_ns):
+    """(made with the what-if, {check id: seconds it took when it was last worked out} of the checks that ran) of one run."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return bool(data.get("what_if")), {r["id"]: r.get("took_s", r.get("elapsed_s")) for r in data["checks"] if r["status"] != "notrun"}
 
 
 def last_ran(project, ids, before=None):
-    """{check id: (run id, seconds)} of the newest run (older than the run `before`) in which each check ran."""
+    """{check id: (run id, seconds)} of the newest run (older than the run `before`) in which each check ran; what-if
+    runs do not count."""
     wanted, found = set(ids), {}
     for run_id in runs(project):
         if not wanted:
@@ -285,8 +302,10 @@ def last_ran(project, ids, before=None):
             continue
         path = _summary_file(results_dir(project) / run_id)
         try:
-            ran = _ran_in(str(path), path.stat().st_mtime_ns)
+            what_if, ran = _read_run(str(path), path.stat().st_mtime_ns)
         except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if what_if:
             continue
         for i in wanted & ran.keys():
             found[i] = (run_id, ran[i])
@@ -334,7 +353,8 @@ def write(project, data, values=None, report=None):
     except BaseException:
         shutil.rmtree(aside, ignore_errors=True)
         raise
-    write_atomic(home / "latest", data["id"] + "\n")
+    if not data.get("what_if"):
+        write_atomic(home / "latest", data["id"] + "\n")
     for old in ("latest.json", REPORT):                 # version 0.1 kept a copy of the newest run here
         (home / old).unlink(missing_ok=True)
     return home / data["id"]
@@ -344,7 +364,9 @@ def prune(project, keep, checks):
     """Delete all but the `keep` newest runs and those History will compare with: the last one in which each of `checks` ran."""
     home = results_dir(project)
     needed = {run_id for run_id, _t in last_ran(project, checks).values()}
-    for run_id in runs(project)[keep:]:
+    real = real_runs(project)
+    others = [i for i in runs(project) if i not in real]       # kept apart: a what-if never pushes a real run out
+    for run_id in real[keep:] + others[keep:]:
         if run_id not in needed:
             shutil.rmtree(home / run_id, ignore_errors=True)
             (home / f"{run_id}.json").unlink(missing_ok=True)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canon, clone, confirmValue, fieldView, getPath, isDirty, isProposed, markAt, missingCount, normalize, setPath, unmark,
+  canon, clone, confirmValue, fieldView, getPath, isDirty, isProposed, markAt, missingCount, normalize, saveBody, setPath, unmark,
   unsetPath, type Draft, type Settings,
 } from "../src/settings/draft";
 
@@ -142,5 +142,15 @@ describe("missing", () => {
     expect(missingCount(config, draft({}))).toBe(4);
     expect(missingCount(config, draft({ nets: { a: { v_max: 5 } } }))).toBe(3);
     expect(missingCount(config, draft({ parts: { Q1: { heatsink: true } } }))).toBe(5); // jc and cs instead of jb
+  });
+});
+
+describe("the what-if stackup", () => {
+  it("is sent only when it changed, empty when it was cleared", () => {
+    const declared = { what_if: { copper_um: { "F.Cu": 70 } } };
+    expect("what_if" in saveBody(normalize(declared), declared)).toBe(false);
+    expect(saveBody(normalize({}), declared).what_if).toEqual({});
+    expect(saveBody(normalize(declared), {}).what_if).toEqual(declared.what_if);
+    expect("what_if" in normalize({ what_if: { copper_um: {} } })).toBe(false);
   });
 });

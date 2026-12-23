@@ -11,13 +11,18 @@
   import { review } from "../../review/store.svelte";
   import type { Look } from "../../scales/logic";
   import ProbeTool from "../probe/ProbeTool.svelte";
+  import WhatIfBanner from "./WhatIfBanner.svelte";
 
   const STRINGS = {
     map: "Map", left: "Map A", right: "Map B", none: "No map", opacity: "Opacity", split: "Split view", arrows: "Arrows",
     arrowsHint: "Direction of the current, longer where it is denser",
+    whatIf: "What-if run, not the board as it is", real: "Show the board's run", compare: "Compare with the board's run",
+    showWhatIf: "Show the what-if run",
   };
 
-  let { drawing, second, board }: { drawing: BoardDrawing | null; second: BoardDrawing | null; board: Board | null } = $props();
+  let { drawing, second, board, oncompare }: {
+    drawing: BoardDrawing | null; second: BoardDrawing | null; board: Board | null; oncompare: () => void;
+  } = $props();
 
   const chosen = $derived(review.chosenMap);
   const other = $derived(review.secondMap);
@@ -133,6 +138,18 @@
 </script>
 
 <div class="mapbar">
+  {#if review.run?.what_if}
+    <WhatIfBanner title={STRINGS.whatIf} changes={review.run.what_if.changes}>
+      {#snippet actions()}
+        {#if review.realRun}
+          <button type="button" id="show-real" onclick={() => review.view(null)}>{STRINGS.real}</button>
+          <button type="button" id="compare-real" onclick={oncompare}>{STRINGS.compare}</button>
+        {/if}
+      {/snippet}
+    </WhatIfBanner>
+  {:else if review.whatIfRun}
+    <button type="button" id="show-what-if" onclick={() => review.view(review.whatIfRun)}>{STRINGS.showWhatIf}</button>
+  {/if}
   <label class="pick">{review.split ? STRINGS.left : STRINGS.map}
     <select id="map-select" value={chosen?.id ?? ""} disabled={!review.maps.length}
       onchange={(e) => (review.map = e.currentTarget.value)}>

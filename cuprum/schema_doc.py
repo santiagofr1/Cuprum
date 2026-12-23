@@ -18,7 +18,7 @@ TABLES = [("top level", "Settings"), ("[environment]", "Environment"), ("[corner
           ("[[currents]]", "CurrentCase"), ("one of `injections`", "Injection"), ("[parts.REF]", "PartSettings"),
           ("[heatsinks.NAME]", "HeatsinkSettings"), ("[sources.NAME]", "SourceSettings"),
           ("[regulators.REF]", "RegulatorSettings"), ("[loads.NAME]", "LoadSettings"), ("[links.REF]", "LinkSettings"),
-          ("[[accept]]", "Accept"), ("[run]", "RunSettings")]
+          ("[[accept]]", "Accept"), ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
 
 _USER = "Ask the user: it is about where and how the board is used."
 _LIST = "`list`: the pads of the net."
@@ -27,7 +27,7 @@ WHERE = {
         "schema": "Write 1.", "environment": "Table below.", "corners": "Table below.", "nets": "Table below.",
         "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "sources": "Table below.",
         "regulators": "Table below.", "loads": "Table below.", "links": "Table below.", "accept": "Table below.",
-        "run": "Table below.",
+        "run": "Table below.", "what_if": "Table below.",
     },
     "Environment": {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
@@ -103,6 +103,10 @@ WHERE = {
         "id": "`id` of the finding in `findings.json`.", "rule": "`check`, or the rule named in the finding.",
         "ref": "Part of the finding.", "net": "Net of the finding.",
         "reason": "Only what the user decided, in their words: an agent does not accept findings on its own.",
+    },
+    "WhatIf": {
+        "copper_um": "A thickness to try, never a fact about the board: what the user asks about (2 oz = 70 µm).",
+        "dielectric_mm": "A thickness to try; the names are those of the stackup (\"dielectric 1\"...).",
     },
     "RunSettings": {
         "checks": "Ids of the checks (`--only` prints them for an unknown one).", "jobs": "The machine: cores.",

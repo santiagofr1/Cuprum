@@ -33,7 +33,7 @@ if [ "$use_docker" = 1 ]; then
   cmd=""                                                             # the subcommand; none in the old forms
   case "${1:-}" in
     open) cmd="$1"; passed+=("$1"); shift ;;
-    run|snapshot|report|resistance|list|validate|import-kipi) cmd="$1"; run=1; passed+=("$1"); shift ;;
+    run|snapshot|report|resistance|list|validate|import-kipi|mcp) cmd="$1"; run=1; passed+=("$1"); shift ;;
   esac
   for a in "$@"; do
     case "$prev" in
@@ -102,6 +102,7 @@ if [ "$use_docker" = 1 ]; then
   mkdir -p "$recents"
   tty=()
   [ -t 0 ] && [ -t 1 ] && [ -z "$output" ] && tty=(-it)              # a terminal would mix stderr into the document
+  [ "$cmd" != mcp ] || tty=(-i)                                      # the protocol goes through stdin and stdout
   publish=()
   if [ "$run" = 0 ]; then
     for _ in $(seq 20); do

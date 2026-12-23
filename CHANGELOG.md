@@ -14,6 +14,10 @@
 
 ### Added
 
+- `cuprum mcp`: an MCP server over stdio for agents such as Claude Code, native or in the image (`--docker mcp`). It opens a
+  board, shows what is missing and the source of every value, writes settings marked as proposed, runs the checks with progress
+  and cancelling, and pages through findings, maps and run comparisons. New requirement: mcp.
+- A proposed change no longer overrides a value given in a `Cuprum_*` symbol field.
 - `run --format json|sarif|junit` (`-o FILE`) and `--fail-on warn|fail`, for CI; SARIF paths are relative to the repository,
   so GitHub code scanning shows the findings.
 - `report PROJECT [-o FILE]`: the report of the last run.

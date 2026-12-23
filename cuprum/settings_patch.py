@@ -3,7 +3,8 @@
 The patch has the structure of the file, without [run] and [[accept]]. Only what it names changes: named tables
 (nets, parts, heatsinks, the power tree) are merged by name, [[currents]] by their `name`, `copper_um` by layer. None
 removes a key, or a whole entry. With `proposed`, what is written is marked as proposed and what a person declared is
-never changed or removed."""
+never changed or removed. A value the person gave in a Cuprum_* symbol field (`given`) is theirs too: a proposed change
+may not write over it from cuprum.toml."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, NetSettings, PartSettings, TREE_TABLES,
                              proposable)
 
@@ -20,14 +21,15 @@ class Refused(Exception):
 
 
 class _Merge:
-    def __init__(self, proposed):
-        self.proposed, self.refused, self.errors = proposed, [], []
+    def __init__(self, proposed, given=None):
+        self.proposed, self.given, self.refused, self.errors = proposed, given or set(), [], []
 
     def error(self, path, message):
         self.errors.append({"path": path, "message": message})
 
-    def table(self, path, cls, old, patch, own=False):
-        """The table `old` with the keys of `patch`. `own`: its keys that cannot be marked are the agent's too."""
+    def table(self, path, cls, old, patch, own=False, given=()):
+        """The table `old` with the keys of `patch`. `own`: its keys that cannot be marked are the agent's too. `given`: the
+        keys the person gave outside the file (symbol fields)."""
         new = dict(old)
         marks = list(new.pop("proposed", []))
         allowed = proposable(cls)
@@ -45,7 +47,7 @@ class _Merge:
                 if not self.proposed and key in marks:          # a person says the same: confirmed
                     marks.remove(key)
                 continue
-            if self.proposed and theirs:
+            if self.proposed and (theirs or (value is not None and key in given)):
                 self.refused.append(where)
                 continue
             if value is None:
@@ -76,7 +78,8 @@ class _Merge:
             elif not isinstance(change, dict):
                 self.error(path, "Must be an object")
             else:
-                out[name] = self.table(path, cls, out.get(name, {}), change)
+                out[name] = self.table(path, cls, out.get(name, {}), change,
+                                       given={k for g, n, k in self.given if (g, n) == (group, name)})
         return out
 
     def currents(self, old, patch):
@@ -107,10 +110,10 @@ class _Merge:
         return [c for c in out if c is not None]
 
 
-def merge(current, patch, proposed=False):
+def merge(current, patch, proposed=False, given=None):
     """(the new declared values, [{path, message}]). `current` is Declared.to_dict(). A case of [[currents]] is removed
-    with {name, remove: true}. Raises Refused."""
-    m = _Merge(proposed)
+    with {name, remove: true}. `given` is {(table, name, key)} of the values the symbol fields hold. Raises Refused."""
+    m = _Merge(proposed, given)
     out = dict(current)
     if not isinstance(patch, dict):
         return out, [{"path": "", "message": "The change must be an object"}]

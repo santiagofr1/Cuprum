@@ -85,3 +85,13 @@ def static_maps(board, results):
             _paste(bases[key].copy(), canvas, o).save(buf, "PNG", optimize=True)
             out[o["id"]] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
     return out
+
+
+def map_picture(board, overlay, max_side=1400):
+    """PNG bytes of one overlay over the board, neither side longer than `max_side` pixels (margins aside)."""
+    x0, y0, x1, y1 = board["bbox"]
+    canvas = Canvas(board["bbox"], width=max(1, int(min(WIDTH, max_side * (x1 - x0 + 2) / (y1 - y0 + 2)))))
+    layer = overlay.get("layer")
+    buf = io.BytesIO()
+    _paste(base_image(board, canvas, {layer} if layer else None), canvas, overlay).save(buf, "PNG", optimize=True)
+    return buf.getvalue()

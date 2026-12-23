@@ -24,6 +24,13 @@ The file holds only declared values: do not copy into it what `list` already say
 4. Do not add `[[accept]]` entries to make a finding go away.
 5. Tell the user, for each value, where it comes from (datasheet, page or figure).
 
+## Through MCP
+
+With the `cuprum` MCP server (`cuprum mcp`, see the README) the same work is done with tools: `open_project`, `get_settings`
+(every value as `[value, source]`), `propose_current`, `set_settings` (marks what it writes as proposed by itself),
+`run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance` and `accept_finding`. The rules above
+hold: `accept_finding` only when the user asks for it.
+
 ## Workflow
 
 Run these from the Cuprum folder. `./cuprum.sh` takes the same arguments as `python -m cuprum`, and with `--docker` needs

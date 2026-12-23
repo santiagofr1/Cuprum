@@ -79,6 +79,33 @@ the git repository, so GitHub code scanning can show the findings on a pull requ
 `--pdf` is not offered: a PDF needs a browser engine or a heavy library. Open the report and print it to PDF. The older
 forms (`./cuprum.sh <project> --run`, `--snapshot FILE`, `--list`, ...) still work, and exit with 1 for any problem.
 
+### Claude Code (MCP)
+
+`cuprum mcp [PROJECT]` serves [MCP](https://modelcontextprotocol.io) over stdin and stdout, so an agent can open a board, see what
+is missing and where each value comes from, fill `cuprum.toml`, run the checks and read the findings, maps and report a
+little at a time. Register it once, with the absolute path of this folder:
+
+```
+claude mcp add cuprum -- /path/to/Cuprum/cuprum.sh mcp
+```
+
+Without KiCad on the machine, run it in the image (`docker run -i`); only the folder of your projects is shared:
+
+```
+claude mcp add cuprum -e CUPRUM_PROJECTS=/path/to/projects -- /path/to/Cuprum/cuprum.sh --docker mcp
+```
+
+or without the script, once `cuprum:local` is built (`docker compose build cuprum`):
+
+```
+claude mcp add cuprum -- docker run -i --rm --init --user 1000:1000 --memory 6g -e CUPRUM_ROOTS=/path/to/projects \
+    -v /path/to/projects:/path/to/projects cuprum:local mcp
+```
+
+Put your own `id -u`:`id -g` in `--user`, and mount the projects at the same path as outside, so that the paths you give the agent
+are the same. What the agent writes is marked as **proposed** until you confirm it, it cannot change a value you declared
+(in `cuprum.toml` or in a `Cuprum_*` symbol field), and a finding it accepts says so in its reason.
+
 An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and the `list` and `validate` commands.
 
 ## Docker

@@ -136,3 +136,12 @@ the same actions and keeps its exit codes (1 for any problem); the subcommands s
 be done). No `report --pdf`.
 **Why.** Scripts keep working; CI needs to tell a board that fails from a run that did not happen. A PDF would need a browser
 engine or a heavy library for something any browser already does with the HTML.
+
+## D19 · MCP: short answers, proposed writes, the SDK guards stdout (2026-12-23)
+
+**Context.** An agent reads everything a tool returns, a run holds hundreds of findings, and whatever reaches stdout next to the
+protocol breaks the connection.
+**Decision.** The `mcp` SDK 2.x over stdio; tools only call `Session`; JSON text cut into pages, maps only as pictures. Every write
+is proposed: it does not override a value of the person, in `cuprum.toml` or in a `Cuprum_*` symbol field. `[[accept]]` has no
+`proposed` list, so an accepted finding says it in its reason.
+**Why.** One behaviour for every client, and what an agent assumed never looks like what the person said.

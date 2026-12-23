@@ -72,7 +72,8 @@ cuprum/
   model/settings_file.py  cuprum.toml on disk: edits that keep comments and order (tomlkit), schema versions, migrations
   config.py               which file a project uses, load/save, merged();
                           config_validate.py: validation of declared values before saving (the schema, then the board)
-  api/                    http.py (FastAPI on uvicorn: routes into Session calls), security.py (who may talk to it),
+  api/                    mcp.py (the MCP server, see "MCP server"), http.py (FastAPI on uvicorn: routes into Session calls),
+                          security.py (who may talk to it),
                           models.py (the shapes of the OpenAPI)
   runner.py               one run: plan, engine, results
   engine/                 what is kept between runs and how the rest is worked out (see "Engine"): registry.py (inputs, artifacts),
@@ -231,11 +232,12 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `settings()`, `inference()` | `SettingsView(values, path, revision)`: merged values with provenance |
 | `update_settings(body, base_rev)` | replaces the declared values (the web PUT): `Invalid`, `Conflict` |
 | `patch_settings(patch, base_rev, proposed)` | changes only what the patch names (below) |
-| `accept(finding_id, reason, base_rev, run)` | writes or updates an `[[accept]]` for an error or warning of a run |
+| `accept(finding_id, reason, base_rev, run, proposed)` | writes or updates an `[[accept]]` for an error or warning of a run; `proposed` starts the reason with "proposed by an agent, not confirmed:" and leaves a person's entry alone (`Refused`) |
 | `select(only, skip)`, `set_selection(ids)` | ids of `--only` / `--skip`; save `[run] checks` |
 | `plan(selection, mode)` | `Plan(checks, missing, estimated_s, untimed)`, times from the last runs; never waits for a run |
 | `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `since(i)` (without waiting), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
 | `results(run)`, `history()`, `latest_json()` | `Results`: `summary()`, `read()`, `findings(filter, offset, limit)`, `map_png(id)`, `export(fmt)`, `folder`, `report_path` |
+| `maps(run)`, `map_picture(id, run)` | the maps of a run with their scale; one as a PNG over the board (`report_static.map_picture`) |
 | `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
 | `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
 | `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
@@ -243,7 +245,9 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 **Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
 name, `[[currents]]` by `name` (`{name, remove: true}` removes a case), `copper_um` by layer; `None` removes a key or an entry.
 With `proposed=True` every written value that can be marked is listed in `proposed`, and a change or removal of a value a
-person declared raises `Refused`, naming each, with nothing written. A value written equal to the declared one stays as it
+person declared raises `Refused`, naming each, with nothing written. The person also declares in symbol fields (`Cuprum_P`,
+`Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink` of a part, `Cuprum_R` of a link): a proposed patch cannot write over those
+from the file either. A value written equal to the declared one stays as it
 is; with `proposed=False` that confirms it. In a case, `name`, `net` and `scenario` cannot be marked: they may be changed by a
 proposed patch only when all the case could mark is marked. Only the errors the patch introduces refuse it.
 
@@ -317,13 +321,14 @@ in `~/.config/cuprum-docker`, and runs with `--user $(id -u):$(id -g) --cap-drop
 publishing `127.0.0.1:<port>` only (only for the web interface). `run -o FILE` is written by the script from what the container
 prints, so FILE may be anywhere; `snapshot` and `report` write in the container, so their file must be inside the mounted folder. For the server it makes the token (or takes `CUPRUM_TOKEN`), passes it
 in the environment and opens the browser with it; the container prints the address. `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
-for the `test` service any value will do). MCP over stdio from the container is future work (#21).
+for the `test` service any value will do). `cuprum.sh --docker mcp` runs the MCP server with `docker run -i` (no terminal, no
+port).
 
 ## Command line (cli.py, legacy.py)
 
 `cli.py` is a Typer application with one subcommand per action: `open`, `run`, `snapshot`, `report`, `resistance`, `list`,
-`validate`, `import-kipi`. Each calls `Session` and turns the answer into text; a new one is a function with
-`@app.command` (`mcp` will be one, `plugin` a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
+`validate`, `import-kipi`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
+`@app.command` (`plugin` will be a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
 a command or `--help`, the arguments go to `legacy.py`, the argparse parser of the single-command forms (`cuprum [PROJECT]
 [--run|--snapshot FILE|--list|...]`), which calls the same actions. So a folder called like a command must be given as `./run` or
 `cuprum open run`.
@@ -337,6 +342,24 @@ browser engine or a heavy library.
 Exit codes: 0; 1 a check that ran fails (`--fail-on warn`: or warns), or `validate` / `import-kipi` find errors; 2 wrong usage or
 the command could not be carried out; 130 interrupted. The old forms keep their own: 1 for any of these (2 for what argparse
 refuses).
+
+## MCP server (api/mcp.py)
+
+`cuprum mcp [PROJECT]`: the official `mcp` SDK (2.x, `MCPServer`) over stdio. One `Session` per server, and every tool is a few calls
+to it: `open_project`, `get_settings` (by section, name and source), `propose_current`, `set_settings`
+(`patch_settings(proposed=True)`), `run_checks`, `get_findings`, `get_map`, `get_report`, `accept_finding`
+(`accept(proposed=True)`), `compare_runs`, `resistance`.
+
+- **Short answers.** JSON text, no structured duplicate. Lists come in pages (`total`, `offset`, `items`, `next_offset`) cut at
+  12000 characters, strings at 300 and lists inside an item at 40. Values are `[value, source]`, with the why only when a name
+  narrows the rows to five or fewer. Maps are sent only as a PNG over the board (`Session.map_picture`) with their scale.
+- **stdout.** While serving, the SDK moves the protocol to a private descriptor and points 1 at stderr and 0 at the null device;
+  the workers and `kicad-cli` inherit that. After serving, `serve()` leaves 1 on stderr, so text Python still had buffered
+  cannot follow the protocol. The CLI imports and opens the project under `only_document`.
+- **Runs.** `run_checks` reads the events of the `Job` five times a second and reports progress (checks done of those selected,
+  repeated at least every 10 s). A cancelled call, or the end of stdin, cancels the job.
+- **Writes.** Proposed only (see "Patches"); `set_settings` and `accept_finding` take the revision `get_settings` gave. In a
+  container `open_project` keeps to `CUPRUM_ROOTS`.
 
 ## Project picker (web/picker.js)
 

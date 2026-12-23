@@ -5,6 +5,7 @@ A session holds one loaded project, a State replaced as a whole, and at most one
 works) and `report_lock` (the report is built from JSON only: it never waits for a run). A run works on the State and
 the declared values it started with, so settings can be read and saved meanwhile.
 """
+import base64
 import gzip
 import json
 import threading
@@ -28,11 +29,12 @@ from .model.settings import TREE, declared_from_dict
 from .project import SNAPSHOT, Project, find_project
 from .results import PROBLEM, REPORT, NoResults, results_dir, run_folder  # noqa: F401  (NoResults: part of the API)
 from .runner import NOTHING_SELECTED, RunInput, check_plan, new_run_id, run_all, store_of
-from .schematic import _stamp, load_netlist
+from .schematic import _stamp, load_netlist, parse_value
 from .settings_patch import Refused  # noqa: F401  (part of the API)
 
 MODES = ("full", "quick")
 KEEPALIVE_S = 15
+PROPOSED_REASON = "proposed by an agent, not confirmed: "
 CONFLICT = "cuprum.toml changed outside this page. Reload it to see the changes; what you have not saved is lost."
 
 
@@ -91,6 +93,14 @@ class State:
     def ident(self):
         p = self.project
         return {"name": p.name, "dir": str(p.dir), "pro": str(p.pro or p.pcb)}
+
+    def field_values(self):
+        """{(table, name, key)} of the values of cuprum.toml that the person gave in a Cuprum_* symbol field."""
+        given = {("parts", ref, key) for ref, part in self.inferred.parts.items()
+                 for key in ("power_w", "heatsink", "theta_jb", "t_max_c") if getattr(part, key).source == "field"}
+        given |= {("links", ref, "ohms") for ref, c in self.netlist.components.items()
+                  if parse_value(c.fields.get("Cuprum_R")) is not None}
+        return given
 
     def point_in_net(self, x, y, layer, net):
         return self.board.copper(net, layer).buffer(1e-6).contains(Point(x, y))
@@ -388,13 +398,14 @@ class Session:
 
     def patch_settings(self, patch, base_rev=None, proposed=False):
         """Change only what `patch` names (see settings_patch.merge). With `proposed` the values are marked as proposed and
-        nothing a person declared is changed: Refused names it and nothing is written. Raises Invalid and Conflict too."""
+        nothing a person declared (in cuprum.toml or in a Cuprum_* symbol field) is changed or overridden: Refused names it
+        and nothing is written. Raises Invalid and Conflict too."""
         st = self._editable(base_rev)
         with self.toml_lock:
             self._check_revision(base_rev)
             old = load_declared(st.project)
             before = old.to_dict()
-            body, errors = settings_patch.merge(before, patch, proposed)
+            body, errors = settings_patch.merge(before, patch, proposed, st.field_values() if proposed else None)
             if not errors:
                 ctx = st.validation_context()
                 known = validate(before, ctx)[1]          # what was already wrong in the file is not the patch's fault
@@ -407,9 +418,10 @@ class Session:
             save_declared(st.project, declared)
         return self._view(st)
 
-    def accept(self, finding_id, reason, base_rev=None, run="latest"):
+    def accept(self, finding_id, reason, base_rev=None, run="latest", proposed=False):
         """Accept a finding of a run with a reason: an [[accept]] in cuprum.toml, the rest of the file as it was.
-        Returns the new revision. It counts from the next run on."""
+        Returns the new revision. It counts from the next run on. With `proposed` the reason says it was an agent's, and
+        a finding a person accepted is left alone (Refused)."""
         project = self._need_project()
         if not isinstance(reason, str) or not reason.strip():
             raise Invalid([{"path": "reason", "message": "A reason is needed"}])
@@ -421,9 +433,12 @@ class Session:
         with self.toml_lock:
             self._check_revision(base_rev)
             declared = load_declared(project)
-            entry = {"id": finding_id, "reason": reason.strip()}
+            entry = {"id": finding_id, "reason": (PROPOSED_REASON if proposed else "") + reason.strip()}
             same = [n for n, a in enumerate(declared.accepted) if str(a.get("id")) == finding_id]
             if same:
+                old = str(declared.accepted[same[0]].get("reason") or "")
+                if proposed and old and not old.startswith(PROPOSED_REASON):
+                    raise Refused([f"accept {finding_id}"])
                 declared.accepted[same[0]] = dict(declared.accepted[same[0]], **entry)
             else:
                 declared.accepted.append(entry)
@@ -550,6 +565,34 @@ class Session:
             if folder.is_dir():
                 write_atomic(path, text)
             return text
+
+    def maps(self, run="latest"):
+        """The maps of a run: [{id, check, title, layer, case, min, max, unit, label, colors: [[value, colour]]}]."""
+        out = []
+        for row in self.results(run).summary()["checks"]:
+            for o in row.get("overlays", []):
+                bar = o.get("colorbar") or {}
+                entry = {"id": o["id"], "check": row["id"], "title": o.get("title") or row["title"]}
+                entry.update({k: o[k] for k in ("layer", "case") if o.get(k)})
+                if bar:
+                    lo, hi = bar["min"], bar["max"]
+                    entry.update(min=lo, max=hi, unit=bar.get("unit", ""), label=bar.get("label", ""),
+                                 colors=[[round(lo + p * (hi - lo), 6), c] for p, c in bar.get("stops", [])])
+                out.append(entry)
+        return out
+
+    def map_picture(self, map_id, run="latest"):
+        """PNG bytes of a map drawn over the board; raises NoResults."""
+        from . import report_static
+        st = self._need_state()
+        found = next((o for row in self.results(run).summary()["checks"] for o in row.get("overlays", [])
+                      if o["id"] == map_id), None)
+        if found is None:
+            raise NoResults(f"no map {map_id} in that run")
+        if found.get("kind") != "svg":
+            png = self.results(run).map_png(map_id)
+            found = dict(found, png_base64=base64.b64encode(png).decode())
+        return report_static.map_picture(json.loads(st.json_bytes), found)
 
     # ---- other actions ----
     def resistance(self, a, b, maps=True):

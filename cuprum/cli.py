@@ -326,6 +326,19 @@ def import_kipi_command(project: Project,
     _with_project(import_kipi, project, setup)
 
 
+@app.command("mcp")
+def mcp_command(project: Annotated[Optional[str], typer.Argument(metavar="[PROJECT]", help="open it at start; "
+                                   "without it the client calls open_project")] = None):
+    """Serve the MCP protocol on stdin and stdout, for an agent such as Claude Code."""
+    def action():
+        with only_document():                       # an import or the first read of the project must not write there
+            from .api import mcp
+            session = open_session(project)
+        mcp.serve(session)
+        return OK
+    _do(action)
+
+
 @app.callback(invoke_without_command=True)
 def _root(version: Annotated[bool, typer.Option("--version", help="show the version and exit")] = False):
     if version:

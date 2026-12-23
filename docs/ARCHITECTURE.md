@@ -256,7 +256,7 @@ cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|
 cuprum snapshot PROJECT -o board.cuprum
 cuprum report PROJECT [-o FILE]
 cuprum resistance|list|validate|import-kipi PROJECT ...
-cuprum mcp               # to come (#21)
+cuprum mcp [PROJECT]
 cuprum plugin install    # to come (#72)
 ```
 

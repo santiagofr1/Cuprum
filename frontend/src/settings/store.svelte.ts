@@ -51,6 +51,8 @@ export class SettingsStore {
   private treeSeq = 0;
   dirty = $derived(!!this.config && isDirty(this.draft, this.config.declared));
   missing = $derived(this.config ? missingCount(this.config, this.draft) : 0);
+  /** What a table cell refused (by its path, as JSON): the text stays in the cell and the draft keeps its value. */
+  readonly cellErrors = new SvelteMap<string, { text: string; message: string }>();
   /** The "Confirm" of everything now on screen. */
   readonly confirmers = new Set<() => void>();
   drawing: BoardDrawing | null = null;
@@ -68,6 +70,7 @@ export class SettingsStore {
     this.loadError = "";
     this.cur = new CurrentsState();
     this.tab = 0;
+    this.cellErrors.clear();
     this.treeSel = null;
     this.clearTree();
   }
@@ -106,6 +109,7 @@ export class SettingsStore {
       const config = await api.getConfig();
       if (mine !== this.seq) return;
       this.adopt(config);
+      this.cellErrors.clear();
       this.status = null;
       this.loadError = "";
     } catch (e) {

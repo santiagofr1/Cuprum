@@ -116,7 +116,7 @@ def click_pad(page, pad_id, mm=14):
 
 def test_tabs_are_an_aria_tablist(app):
     page = app[0]
-    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Currents", "Stackup"]
+    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup"]
     page.get_by_role("tab", name="Environment").focus()
     page.keyboard.press("ArrowRight")
     assert page.get_by_role("tab", name="Nets").get_attribute("aria-selected") == "true"
@@ -361,7 +361,7 @@ def test_screens_and_narrow_window(app):
     SHOTS.mkdir(parents=True, exist_ok=True)
     for width, height in ((1500, 900), (800, 900)):
         page.set_viewport_size({"width": width, "height": height})
-        for name in ("Environment", "Nets", "Parts", "Currents"):
+        for name in ("Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents"):
             tab(page, name)
             if name == "Currents" and not page.locator(".case-item").count():
                 page.click("#case-new")

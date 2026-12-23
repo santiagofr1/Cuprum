@@ -11,11 +11,12 @@
     confirm: "Confirm",
   };
 
-  let { source, why = "", help = "", label = "", onconfirm }: {
+  let { source, why = "", help = "", label = "", tabindex, onconfirm }: {
     source: string;
     why?: string;
     help?: string;
     label?: string;
+    tabindex?: number;
     onconfirm?: () => void;
   } = $props();
 
@@ -39,7 +40,7 @@
 </script>
 
 <span class="prov">
-  <button type="button" class="chip src-{source}" data-source={source} aria-describedby={id} bind:this={chip}
+  <button type="button" class="chip src-{source}" data-source={source} aria-describedby={id} bind:this={chip} {tabindex}
     onpointerenter={() => (hovered = true)} onpointerleave={() => (hovered = false)}
     onfocus={() => (focused = true)} onblur={() => (focused = false)}
     onkeydown={(e) => { if (e.key === "Escape") focused = hovered = false; }}>{name}</button>
@@ -47,7 +48,7 @@
     <strong>{name}</strong>{why ? `: ${why}` : ""}{#if help}<br />{help}{/if}
   </span>
   {#if confirmable}
-    <button type="button" class="confirm" aria-label="{STRINGS.confirm} {label}" onclick={onconfirm}>{STRINGS.confirm}</button>
+    <button type="button" class="confirm" {tabindex} aria-label="{STRINGS.confirm} {label}" onclick={onconfirm}>{STRINGS.confirm}</button>
   {/if}
 </span>
 

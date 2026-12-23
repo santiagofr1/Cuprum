@@ -14,6 +14,10 @@
 
 ### Added
 
+- Spreadsheet tables in the new interface (Setup) for nets, parts, loads and heatsinks (the last two are new tabs):
+  arrows, Enter, F2, Escape and Tab, ranges with Shift or the mouse, copy and paste with Excel and LibreOffice, sort and
+  filter per column. A value the schema refuses (a decimal comma, out of range, an unknown pad) stays in its cell with
+  why and is not applied; the rest of the paste is.
 - Stackup tab in the new interface (Setup): the cross-section of the board to scale (copper drawn thicker) and, for every
   layer, thickness, material, εr and conductivity with where each comes from; "missing" where neither the board file nor
   cuprum.toml says.

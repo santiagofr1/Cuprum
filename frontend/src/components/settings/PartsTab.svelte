@@ -4,15 +4,18 @@
   import { SvelteMap } from "svelte/reactivity";
   import type { components } from "../../api/schema";
   import { getPath, P } from "../../settings/draft";
+  import type { Cell, TextCell } from "../../settings/grid";
   import { lastRun } from "../../settings/lastrun";
+  import { spec } from "../../settings/schema";
   import { settings } from "../../settings/store.svelte";
   import { boardTemp, junctionTemp, sinkRows, thermalScenarios, type Run } from "../../settings/thermal";
-  import Field from "./Field.svelte";
+  import DataGrid from "./DataGrid.svelte";
   import HeatsinkEditor from "./HeatsinkEditor.svelte";
   import HiddenMarks from "./HiddenMarks.svelte";
   import SoaEditor from "./SoaEditor.svelte";
 
   const STRINGS = {
+    title: "Parts",
     ref: "Part",
     power: "P (W)",
     heatsink: "Heatsink",
@@ -45,6 +48,14 @@
   ].some((v) => v === null || v === undefined);
 
   // the heatsink rows that are open: at first those with data missing, then as the person (or an error) left them
+  const COLUMNS = [
+    { key: "name", label: STRINGS.ref }, { key: "power_w", label: STRINGS.power }, { key: "heatsink", label: STRINGS.heatsink },
+    { key: "theta_jb", label: STRINGS.theta }, { key: "t_max_c", label: STRINGS.tmax },
+    { key: "temp", label: STRINGS.board, title: STRINGS.boardColumn },
+  ];
+  const byRef = $derived(new Map(parts.map((p) => [p.ref, p])));
+  const rows = $derived(parts.map((p) => p.ref));
+
   const hsOpen = new SvelteMap<string, boolean>(untrack(() => parts.map((p) => [p.ref, incomplete(p)])));
   const soaOpen = new SvelteMap<string, boolean>();
   let selected = $state("");
@@ -67,16 +78,30 @@
   });
   const temps = $derived.by(() => {
     const scenarios = thermalScenarios(run), sinks = sinkRows(run);
-    return new Map(parts.map((p) => {
+    return new Map<string, TextCell>(parts.map((p) => {
       const j = junctionTemp(sinks, p.ref);
       if (j) {
         const known = typeof j.t_junction === "number";
-        return [p.ref, { text: STRINGS.tj(known ? j.t_junction!.toFixed(1) : "?"), title: known ? STRINGS.tjTip(j) : STRINGS.tjMissing(j) }];
+        return [p.ref, { text: STRINGS.tj(known ? j.t_junction!.toFixed(1) : "?"), title: known ? STRINGS.tjTip(j) : STRINGS.tjMissing(j),
+          sort: j.t_junction }];
       }
       const b = boardTemp(scenarios, p.ref);
-      return [p.ref, b ? { text: b.t.toFixed(1), title: STRINGS.boardTip(b.t, b.scenario) } : { text: "", title: "" }];
+      return [p.ref, b ? { text: b.t.toFixed(1), title: STRINGS.boardTip(b.t, b.scenario), sort: b.t } : { text: "", title: "" }];
     }));
   });
+
+  function cell(ref: string, key: string): Cell {
+    const p = byRef.get(ref);
+    if (key === "temp") return temps.get(ref) ?? { text: "" };
+    if (key === "name" || !p) return { text: ref };
+    const info = spec("TomlPartSettings", key);
+    return {
+      type: info.type === "boolean" ? { kind: "boolean" } : { ...info, kind: "number" },
+      path: ["parts", ref, key], state: p[key as "power_w" | "heatsink" | "theta_jb" | "t_max_c"],
+      errorPath: P.part(ref, key), help: info.description,
+      onchange: key === "heatsink" ? () => hsOpen.set(ref, mounted(p) && incomplete(p)) : undefined,
+    };
+  }
 
   function select(ref: string) {
     selected = ref;
@@ -84,54 +109,35 @@
   }
 </script>
 
-<table class="grid parts">
-  <thead>
-    <tr>
-      <th>{STRINGS.ref}</th><th>{STRINGS.power}</th><th>{STRINGS.heatsink}</th><th>{STRINGS.theta}</th>
-      <th>{STRINGS.tmax}</th><th title={STRINGS.boardColumn}>{STRINGS.board}</th>
+<DataGrid name="parts" label={STRINGS.title} columns={COLUMNS} {rows} {cell} empty={STRINGS.none}
+  rowClass={(ref) => selected === ref && "sel"} rowAttrs={(ref) => ({ "data-ref": ref })} onrow={select}>
+  {#snippet first(ref)}
+    {const p = $derived(byRef.get(ref)!)}
+    <button type="button" tabindex="-1" class="rowname mono" title={p.why_candidate}>{ref}</button>
+    <div class="muted small val" title={p.value}>{p.value}</div>
+    {#if p.role === "transistor"}
+      <button type="button" tabindex="-1" class="soa-toggle" title={STRINGS.soaTitle} aria-expanded={!!soaOpen.get(ref)}
+        onclick={(e) => { e.stopPropagation(); soaOpen.set(ref, !soaOpen.get(ref)); }}>{STRINGS.soa}</button>
+    {/if}
+  {/snippet}
+  {#snippet extra(ref, key)}
+    {#if key === "heatsink" && mounted(byRef.get(ref)!)}
+      <button type="button" tabindex="-1" class="hs-toggle" title={STRINGS.toggleTitle} aria-label="{STRINGS.toggleTitle} {ref}"
+        aria-expanded={!!hsOpen.get(ref)}
+        onclick={(e) => { e.stopPropagation(); hsOpen.set(ref, !hsOpen.get(ref)); }}>{STRINGS.toggle}</button>
+    {/if}
+  {/snippet}
+  {#snippet detail(ref)}
+    {const p = $derived(byRef.get(ref)!)}
+    <!-- proposed values with no column of their own, under the part so they do not widen one -->
+    <tr class="marks-row"><td colspan={COLUMNS.length}><HiddenMarks table={["parts", ref]} keys={["sense_ref", "soa"]} /></td></tr>
+    <tr class="hs-detail" data-hs={ref} hidden={!(mounted(p) && hsOpen.get(ref))}>
+      <td colspan={COLUMNS.length}><HeatsinkEditor part={p} mounted={mounted(p)} /></td>
     </tr>
-  </thead>
-  <tbody>
-    {#each parts as p (p.ref)}
-      <tr class={["pick", { sel: selected === p.ref }]} data-ref={p.ref} onclick={() => select(p.ref)}>
-        <td class="name">
-          <button type="button" class="rowname mono" title={p.why_candidate}>{p.ref}</button>
-          <div class="muted small val" title={p.value}>{p.value}</div>
-          {#if p.role === "transistor"}
-            <button type="button" class="soa-toggle" title={STRINGS.soaTitle} aria-expanded={!!soaOpen.get(p.ref)}
-              onclick={(e) => { e.stopPropagation(); soaOpen.set(p.ref, !soaOpen.get(p.ref)); }}>{STRINGS.soa}</button>
-          {/if}
-        </td>
-        <td><Field table="TomlPartSettings" key="power_w" label="{STRINGS.power} {p.ref}" path={["parts", p.ref, "power_w"]}
-          state={p.power_w} errorPath={P.part(p.ref, "power_w")} /></td>
-        <td class="hs-cell">
-          <Field table="TomlPartSettings" key="heatsink" label="{STRINGS.heatsink} {p.ref}" path={["parts", p.ref, "heatsink"]}
-            state={p.heatsink} errorPath={P.part(p.ref, "heatsink")}
-            oninput={() => hsOpen.set(p.ref, mounted(p) && incomplete(p))} />
-          {#if mounted(p)}
-            <button type="button" class="hs-toggle" title={STRINGS.toggleTitle} aria-label="{STRINGS.toggleTitle} {p.ref}"
-              aria-expanded={!!hsOpen.get(p.ref)}
-              onclick={(e) => { e.stopPropagation(); hsOpen.set(p.ref, !hsOpen.get(p.ref)); }}>{STRINGS.toggle}</button>
-          {/if}
-        </td>
-        <td><Field table="TomlPartSettings" key="theta_jb" label="{STRINGS.theta} {p.ref}" path={["parts", p.ref, "theta_jb"]}
-          state={p.theta_jb} errorPath={P.part(p.ref, "theta_jb")} /></td>
-        <td><Field table="TomlPartSettings" key="t_max_c" label="{STRINGS.tmax} {p.ref}" path={["parts", p.ref, "t_max_c"]}
-          state={p.t_max_c} errorPath={P.part(p.ref, "t_max_c")} /></td>
-        <td class="temp mono muted" data-ref={p.ref} title={temps.get(p.ref)?.title}>{temps.get(p.ref)?.text}</td>
+    {#if p.role === "transistor"}
+      <tr class="soa-detail" hidden={!soaOpen.get(ref)}>
+        <td colspan={COLUMNS.length}>{#key settings.config}<SoaEditor {ref} soa={p.soa} />{/key}</td>
       </tr>
-      <!-- proposed values with no column of their own, under the part so they do not widen one -->
-      <tr class="marks-row"><td colspan="6"><HiddenMarks table={["parts", p.ref]} keys={["sense_ref", "soa"]} /></td></tr>
-      <tr class="hs-detail" data-hs={p.ref} hidden={!(mounted(p) && hsOpen.get(p.ref))}>
-        <td colspan="6"><HeatsinkEditor part={p} mounted={mounted(p)} /></td>
-      </tr>
-      {#if p.role === "transistor"}
-        <tr class="soa-detail" hidden={!soaOpen.get(p.ref)}>
-          <td colspan="6">{#key settings.config}<SoaEditor ref={p.ref} soa={p.soa} />{/key}</td>
-        </tr>
-      {/if}
-    {:else}
-      <tr><td colspan="6" class="muted">{STRINGS.none}</td></tr>
-    {/each}
-  </tbody>
-</table>
+    {/if}
+  {/snippet}
+</DataGrid>

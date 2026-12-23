@@ -368,6 +368,7 @@ def test_json_schema_covers_every_key():
 
 def test_web_shows_confirms_and_keeps_proposed_values(tmp_path, monkeypatch):
     sync_api = pytest.importorskip("playwright.sync_api")
+    from ui_new_common import ready, tab
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     project = find_project(write_mini(tmp_path / "Mini"))
     path = project.dir / "cuprum.toml"
@@ -384,22 +385,23 @@ def test_web_shows_confirms_and_keeps_proposed_values(tmp_path, monkeypatch):
                 browser = pw.chromium.launch(headless=True)
             page = browser.new_page(viewport={"width": 1500, "height": 900})
             page.goto(login(f"http://127.0.0.1:{srv.server_address[1]}"))
-            page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
-            page.locator("#tabs button", has_text="Environment").click()
-            ring = lambda key: page.locator(f".ring[data-path='environment.{key}']")
+            ready(page, 60000)
+            tab(page, "Environment")
+            ring = lambda key: page.locator(f"[data-path='environment.{key}']")
+            source = lambda key: ring(key).locator("[data-source]").first.get_attribute("data-source")
             for key in ("ambient_c", "copper_rise_c", "fab"):
-                assert ring(key).get_attribute("data-source") == "proposed"
+                assert source(key) == "proposed"
                 assert ring(key).locator("button.confirm").is_visible()
             assert page.locator("#dirty.clean").count() == 1
             ring("ambient_c").locator("button.confirm").click()           # confirmed as it is
             ring("copper_rise_c").locator("input").fill("20")             # edited
             for key in ("ambient_c", "copper_rise_c"):
-                assert ring(key).get_attribute("data-source") == "declared"
+                assert source(key) == "declared"
                 assert ring(key).locator("button.confirm").count() == 0
             assert page.locator("#dirty.dirty").count() == 1
             page.click("#save")
             page.wait_for_selector("#form-status.ok")
-            assert ring("fab").get_attribute("data-source") == "proposed"
+            assert source("fab") == "proposed"
             browser.close()
     finally:
         srv.shutdown()

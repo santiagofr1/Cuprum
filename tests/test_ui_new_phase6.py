@@ -1,10 +1,11 @@
-"""Phase 6 in the browser: new checks in the Run tab, the hot loop overlay, new/fixed tags and the HTML report."""
+"""Phase 6 in the browser: new checks in Review, the hot loop overlay, new/fixed tags and the HTML report."""
 import threading
 
 import pytest
 
 from phase5_common import SHOTS, copy_load, TOML5
 from server_common import login
+from ui_new_common import group, ready, run  # noqa: E402
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -45,26 +46,26 @@ def page(app, browser_ctx):
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
     pg.errors = errors
     pg.goto(login(app[0]))
-    pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
+    ready(pg)
     return pg
 
 
-def run(page):
-    page.locator("#tabs button", has_text="Run").click()
-    page.click("#view-nav button[data-view='overview']")
-    page.wait_for_selector("#run-btn:not([disabled])")
-    page.click("#run-btn")
-    page.wait_for_selector("#counts", timeout=300000)
+def note(page, check_id):
+    """The line under the title of a check, in the view of its group."""
+    return page.locator(f"#group-view .check[data-check='{check_id}'] .small").first.inner_text()
 
 
 def test_run_shows_new_checks_and_hot_loop(page, app):
+    group(page, "History")
     run(page)
+    page.click("#checks-btn")
     for cid in ("switching.hotloop", "switching.proximity", "emc.returnpath", "emc.decoupling", "emc.kicad_happy", "assembly.fiducials",
                 "assembly.testpoints", "assembly.courtyards", "assembly.polarity", "circuit.spice", "circuit.sims", "history.changes"):
-        assert page.locator(f".check-row[data-check='{cid}']").count() == 1, cid
+        assert page.locator(f"#check-picker .check[data-check='{cid}']").count() == 1, cid
+    page.keyboard.press("Escape")
     assert page.locator("#report-open").count() == 1 and page.locator("#report-save").count() == 1
-    assert "no earlier run" in page.locator(".check-row[data-check='history.changes'] .check-sum").inner_text()
-    page.click("#view-nav button[data-view='Switching']")
+    assert "no earlier run" in note(page, "history.changes")
+    group(page, "Switching")
     opt = next(o for o in page.locator("#map-select option").all_inner_texts() if o.startswith("Hot loop"))
     page.select_option("#map-select", label=opt)
     assert page.locator("#viewer [data-overlay='results'] polyline").count() == 1
@@ -82,14 +83,15 @@ def test_second_run_marks_new_and_fixed(page, app):
                any(p["net"] == n.name for p in st.facts["pads"]))
     (folder / "cuprum.toml").write_text(TOML5 + f'\n[nets."+5VA"]\nkind = "signal"\n\n[nets."{smd}"]\nkind = "power"\n')
     page.wait_for_timeout(1200)
+    group(page, "History")
     run(page)
-    summary = page.locator(".check-row[data-check='history.changes'] .check-sum").inner_text()
+    summary = note(page, "history.changes")
     assert " new problems, " in summary and not summary.startswith("0 new")      # the SMD-only net is a new power net
-    page.click("#view-nav button[data-view='Assembly']")
-    assert page.locator("#findings .newtag").count() >= 1
-    page.click("#view-nav button[data-view='History']")
-    page.locator("#findings details.fixed-list summary").click()
-    assert "+5VA has no test point" in page.locator("#findings details.fixed-list").inner_text()
+    group(page, "Assembly")
+    assert page.locator("#findings .tag.new").count() >= 1
+    group(page, "History")
+    page.locator("#group-view details.fixed-list summary").click()
+    assert "+5VA has no test point" in page.locator("#group-view details.fixed-list").inner_text()
     assert not page.errors, page.errors
 
 
@@ -106,7 +108,7 @@ def test_report_page(page, app, browser_ctx):
     rep.reload()
     rep.wait_for_selector("#report .check-block", timeout=60000)
     assert rep.url == f"{base}/api/report"
-    assert rep.locator(".check-block, .nr-row").count() >= 20 and rep.locator("#r-board svg").count() == 1
+    assert rep.locator(".check-block, .nr-row").count() >= 20 and rep.locator("#r-board svg:has(g.pads)").count() == 1
     assert rep.locator("table.inputs").count() >= 4 and rep.locator(".check-block[open]").count() == 0
     rep.wait_for_timeout(300)
     rep.screenshot(path=str(SHOTS / "cuprum_report_opened.png"))

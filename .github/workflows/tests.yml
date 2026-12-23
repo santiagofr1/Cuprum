@@ -30,7 +30,16 @@ jobs:
       - name: Build the image with KiCad 10
         run: docker build --target test -t cuprum:test --build-arg CUPRUM_COMMIT="${GITHUB_SHA::7}" .
       - name: Tests
-        run: docker run --rm --shm-size 1g cuprum:test -q -p no:cacheprovider -W ignore -n 4 --dist loadfile --durations 10 -m "$SELECT"
+        run: |
+          mkdir -p visual-diff && chmod 777 visual-diff
+          docker run --rm --shm-size 1g -v "$PWD/visual-diff:/opt/cuprum/visual-diff" cuprum:test -q -p no:cacheprovider -W ignore -n 4 --dist loadfile --durations 10 -m "$SELECT"
+      - name: Keep the pictures that differ
+        if: ${{ failure() && hashFiles('visual-diff/*.png') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff
+          path: visual-diff
+          retention-days: 14
       - name: Time and memory
         if: ${{ !(github.event_name == 'push' && github.ref != 'refs/heads/main') }}
         run: |

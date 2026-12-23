@@ -147,7 +147,7 @@ A check is declared, not just called:
 ```python
 Check(                                     # cuprum/checks/__init__.py
     id="current.density", group="Current", title="Current density",
-    needs=["currents"],                    # data the person must provide (shown in the Run tab)
+    needs=["currents"],                    # data the person must provide (shown in Review)
     inputs=("board", "settings.environment", "dc"),    # engine/registry.py; a name of an artifact means all of them
     cost="slow",                           # fast | slow
     run=run_density, run_without=capacity_without_data,
@@ -186,7 +186,7 @@ recomputes only what depends on it. This is what makes "run on save" (watch mode
 ### Corners
 
 The worst case is a first-class input: copper thickness tolerance, maximum ambient, current factor.
-Each corner is its own set of artifacts; reports show nominal and worst case.
+Each corner is its own set of artifacts; a result is the worse of nominal and worst case.
 
 ## 7. Results (`cuprum/results.py`)
 
@@ -313,8 +313,8 @@ Screens, layout, visual language and interaction: [UI.md](UI.md).
     (viridis, cividis); the legend and the report keep the scale used.
   - `StackupView`: cross-section drawn to scale with thickness, material, εr and conductivity of
     every layer and their provenance; the stackup what-if is edited here.
-  - `SplitView`: two maps side by side with synchronized zoom and pan (nominal against worst case,
-    before against after, two scenarios or layers).
+  - `SplitView`: two maps side by side with synchronized zoom and pan (before against after, two
+    scenarios or layers).
   - Later: a 3D view of layers, vias and current.
 - The HTML report is a single-file build of the same components with the data embedded
   (`vite-plugin-singlefile`): no second viewer to maintain.

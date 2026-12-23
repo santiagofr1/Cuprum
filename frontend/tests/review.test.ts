@@ -34,6 +34,13 @@ describe("groups", () => {
     expect(numbered(rows).map((x) => [x.n, x.finding.id])).toEqual([[1, "e1"], [2, "e2"], [3, "n"], [4, "w"]]);
   });
 
+  it("gives a finding of an old run, without id, one to key the lists by", () => {
+    const old = finding("", "error");
+    const ids = numbered([row("a", "fail", [old, { ...old }])]).map((x) => x.finding.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids.every(Boolean)).toBe(true);
+  });
+
   it("filters without renumbering", () => {
     const list = numbered(rows);
     const filters = allFilters();

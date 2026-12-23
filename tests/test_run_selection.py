@@ -26,6 +26,7 @@ from cuprum.results import latest
 from cuprum.runner import RunInput, check_plan, format_line, run_all
 from cuprum.api.http import make_server
 from cuprum.session import Session
+from ui_new_common import group, ready, run, step  # noqa: E402
 from server_common import login
 
 SELECTABLE = [c.id for c in all_checks() if c.selectable]
@@ -297,7 +298,7 @@ def test_thermal_users_same_without_the_heat_map_and_case_notes_move(tmp_path):
     assert note(vias) and [f for f in vias["findings"] if f not in note(vias)] == full["current.vias"]["findings"]
 
 
-# ---------------------------------------------------------------- the Run tab (headless browser, real clicks)
+# ---------------------------------------------------------------- the checks to run (headless browser, real clicks)
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ui12") / "Load"
@@ -327,15 +328,27 @@ def page(app):
         browser.close()
 
 
-def open_run_tab(page, base):
-    page.goto(login(base))
-    page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
-    page.locator("#tabs button", has_text="Run").click()
+def open_picker(page):
+    if not page.locator("#check-picker").count():
+        page.click("#checks-btn")
     page.wait_for_selector("#run-estimate")
 
 
+def open_review(page, base):
+    page.goto(login(base))
+    ready(page)
+    step(page, "Review")
+    open_picker(page)
+
+
 def box(page, key):
-    return page.locator(f'#check-rows input[data-box="{key}"]')
+    open_picker(page)
+    return page.locator(f'#check-picker input[data-box="{key}"]')
+
+
+def estimate_text(page):
+    open_picker(page)
+    return page.inner_text("#run-estimate")
 
 
 def stored(folder, expected):
@@ -349,22 +362,24 @@ def stored(folder, expected):
 
 
 def fits(page):
-    return page.evaluate("""() => { const b = document.querySelector('#tab-body'), edge = b.getBoundingClientRect().right;
-        return b.scrollWidth <= b.clientWidth && [...b.querySelectorAll('.check-row, .check-row *, #run-bar *')]
+    """Nothing of the picker is wider than it."""
+    return page.evaluate("""() => { const b = document.querySelector('#check-picker'), edge = b.getBoundingClientRect().right;
+        return b.scrollWidth <= b.clientWidth && [...b.querySelectorAll('.check, .check *, .head *')]
             .every((n) => n.getBoundingClientRect().right <= edge); }""")
 
 
-def test_run_tab_selection(page, app):
+def test_the_selection_of_checks(page, app):
     base, folder = app
-    open_run_tab(page, base)
+    open_review(page, base)
     total = len(SELECTABLE)
-    boxes = page.locator(".check-row input:not([disabled])")
-    assert boxes.count() == total and page.locator(".check-row input:checked").count() == total + 1
-    assert box(page, HISTORY).count() == 0 and page.locator(f".check-row[data-check='{HISTORY}'] input[disabled]").is_checked()
-    assert page.inner_text("#run-estimate") == f"{total} of {total} checks, time unknown"
+    boxes = page.locator("#check-picker .check input:not([disabled])")
+    assert boxes.count() == total and page.locator("#check-picker .check input:checked").count() == total + 1
+    history = page.locator(f"#check-picker input[data-box='{HISTORY}']")
+    assert history.is_disabled() and history.is_checked()
+    assert estimate_text(page) == f"{total} of {total} checks, time unknown"
     page.click("#run-no-boxes")
-    assert page.locator(".check-row input:not([disabled]):checked").count() == 0 and page.locator("#run-btn").is_disabled()
-    assert page.inner_text("#run-estimate") == f"0 of {total} checks"
+    assert page.locator("#check-picker .check input:not([disabled]):checked").count() == 0 and page.locator("#run-btn").is_disabled()
+    assert estimate_text(page) == f"0 of {total} checks"
     assert stored(folder, [])
     box(page, "group:Assembly").click()
     assert page.locator("#run-btn").is_enabled()
@@ -373,7 +388,7 @@ def test_run_tab_selection(page, app):
     chosen = ["assembly.fiducials", "assembly.testpoints", "assembly.courtyards"]
     assert stored(folder, chosen)
     assert config.load_toml(folder / "cuprum.toml").currents == config.declared_from_dict(tomllib.loads(TOML5)).currents
-    open_run_tab(page, base)                                                    # remembered after a reload
+    open_review(page, base)                                                    # remembered after a reload
     assert [b for b in SELECTABLE if box(page, b).is_checked()] == chosen
     assert box(page, "group:Assembly").evaluate("b => b.indeterminate") and not box(page, "group:Current").is_checked()
     assert page.locator("#dirty.dirty").count() == 0
@@ -383,19 +398,23 @@ def test_run_tab_selection(page, app):
     page.wait_for_function("document.querySelector('#run-msg').textContent.includes('disk full')")
     assert box(page, "assembly.fiducials").is_checked()
     page.unroute("**/api/run-selection")
+    page.keyboard.press("Escape")
     page.click("#run-btn")
-    page.wait_for_selector("#check-rows .spin", timeout=10000)
-    assert page.locator("#check-rows input:not([disabled])").count() == 0 and page.locator("#run-all-boxes").is_disabled()
-    page.wait_for_selector("#counts", timeout=180000)
-    assert page.locator(".check-row").count() == total + 1
-    left_out = page.locator(".check-row[data-check='current.density']")
-    assert left_out.get_attribute("data-status") == "notrun" and "Not selected" in left_out.inner_text()
+    page.wait_for_selector("#run-progress", timeout=10000)
+    open_picker(page)
+    assert page.locator("#check-picker input:not([disabled])").count() == 0 and page.locator("#run-all-boxes").is_disabled()
+    page.wait_for_selector("#run-progress", state="detached", timeout=180000)
+    open_picker(page)
+    assert page.locator("#check-picker .check").count() == total + 1
     assert box(page, "current.density").is_enabled() and not box(page, "current.density").is_checked()
     assert f"{total - 3} not run" in page.inner_text("#counts")
-    assert re.fullmatch(rf"3 of {total} checks, about \d+(\.\d)? s", page.inner_text("#run-estimate"))
-    assert re.search(r"~\d+\.\d s", page.inner_text(".check-row[data-check='assembly.courtyards']"))
+    assert re.fullmatch(rf"3 of {total} checks, about \d+(\.\d)? s", estimate_text(page))
+    assert re.search(r"~\d+\.\d s", page.inner_text("#check-picker .check[data-check='assembly.courtyards']"))
+    group(page, "Current")
+    left_out = page.locator("#group-view .check[data-check='current.density']")
+    assert left_out.get_attribute("data-status") == "notrun" and "Not selected" in left_out.inner_text()
     box(page, "current.density").click()                                        # checkable again, estimate unknown
-    assert page.inner_text("#run-estimate").endswith("s (some unknown)")
+    assert estimate_text(page).endswith("s (some unknown)")
     assert stored(folder, ["current.density"] + chosen)
     # most of the checks, then run: the screenshot
     page.click("#run-all-boxes")
@@ -404,18 +423,19 @@ def test_run_tab_selection(page, app):
         box(page, key).click()
     off = {"integrity.erc", "emc.kicad_happy", "thermal.map", "thermal.junction", "thermal.vias"}
     assert stored(folder, [i for i in SELECTABLE if i not in off])
-    page.click("#run-btn")
-    page.wait_for_selector("#counts", timeout=300000)
-    assert page.locator(".check-row[data-status='notrun']").count() == len(off)
-    assert f"{len(off)} checks not run" in page.inner_text(f".check-row[data-check='{HISTORY}']")
-    page.set_viewport_size({"width": 1500, "height": 1900})
+    page.keyboard.press("Escape")
+    run(page)
+    assert f"{len(off)} not run" in page.inner_text("#counts")
+    group(page, "History")
+    assert f"{len(off)} checks not run" in page.inner_text(f"#group-view .check[data-check='{HISTORY}']")
+    open_picker(page)
     assert fits(page)
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_run_selection.png"))
     page.goto(base + "/api/report")
     page.wait_for_selector("#report .check-block")
     page.locator("#r-notrun > summary").click()
-    assert page.locator("#r-notrun #check-thermal\\.map .badge.st-notrun").inner_text() == "not run"
+    assert page.locator("#r-notrun #check-thermal\\.map .badge.notrun").inner_text() == "not run"
     assert f"{len(off)} not run" in page.inner_text("#r-head")
     page.set_viewport_size({"width": 1500, "height": 950})
     page.locator("#r-notrun").evaluate("n => n.scrollIntoView({ block: 'end' })")

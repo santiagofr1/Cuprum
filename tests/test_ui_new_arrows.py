@@ -45,7 +45,7 @@ def app(tmp_path_factory):
         page.on("pageerror", lambda e: page.errors.append(str(e)))
         page.on("console", lambda m: page.errors.append(m.text) if m.type in ("error", "warning") else None)
         SHOTS.mkdir(parents=True, exist_ok=True)
-        page.goto(base + "/new")
+        page.goto(base + "/")
         page.wait_for_function("window.cuprum && window.cuprum.viewer.board", timeout=90000)
         page.locator(".work > nav button", has_text="Review").click()
         page.locator(".review-list #groups button[data-group='Current']").click()

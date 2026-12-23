@@ -7,6 +7,7 @@ import pytest
 
 from phase5_common import SHOTS, copy_load, TOML5
 from server_common import login
+from ui_new_common import group as nav_to, ready, run, step, tab  # noqa: E402
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -15,8 +16,9 @@ CHECKS = ["thermal.map", "thermal.junction", "current.density", "current.capacit
 TOML = TOML5.replace("[parts.Q1]\nheatsink = true\n",
                      '[parts.Q1]\nheatsink = true\npower_w = 65\ntheta_jc = 0.5\ntheta_cs = 0.5\nsink = "main"\n') \
     + f"\n[heatsinks.main]\ntheta_sa = 0.4\n\n[run]\nchecks = {json.dumps(CHECKS)}\n"
-VIEWS = ["overview", "Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "History"]
+VIEWS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "History"]
 ORDER = {"error": 0, "warning": 1, "info": 2}
+GROUPS = ".review-list #groups button"
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +28,10 @@ def app(tmp_path_factory):
     from cuprum.runner import run_all
     from cuprum.api.http import make_server
     from cuprum.session import Session
-    folder = tmp_path_factory.mktemp("groups") / "Load"
+    home = tmp_path_factory.mktemp("groups")
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HOME", str(home))
+    folder = home / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML)
     store = Session.open(find_project(folder))
@@ -37,6 +42,7 @@ def app(tmp_path_factory):
     yield f"http://127.0.0.1:{srv.server_address[1]}", folder, json.loads(json.dumps(results, default=float))
     srv.shutdown()
     srv.server_close()
+    mp.undo()
 
 
 @pytest.fixture(scope="module")
@@ -62,24 +68,20 @@ def page(browser):
     assert not errors, errors
 
 
-def run_tab(page, base):
+def review(page, base):
     page.goto(login(base))
-    page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
-    tab(page, "Run")
+    ready(page)
+    step(page, "Review")
     page.wait_for_selector("#counts")
 
 
-def tab(page, name):
-    page.locator("#tabs button", has_text=name).click()
-
-
 def nav(page, view):
-    page.locator(f"#view-nav button[data-view='{view}']").click()
+    nav_to(page, view)
     assert pressed(page) == [view]
 
 
 def pressed(page):
-    return page.locator("#view-nav button[aria-pressed='true']").evaluate_all("l => l.map(b => b.dataset.view)")
+    return page.locator(f"{GROUPS}[aria-pressed='true']").evaluate_all("l => l.map(b => b.dataset.group)")
 
 
 def maps(page):
@@ -106,9 +108,11 @@ def table(page, root="#thermal-parts"):
 
 
 def fits(page):
-    return page.evaluate("""() => { const b = document.querySelector('#tab-body'), edge = b.getBoundingClientRect().right;
-        return document.querySelector('#side').getBoundingClientRect().width === 440 && b.scrollWidth <= b.clientWidth &&
-            [...b.querySelectorAll('*')].filter((n) => !n.closest('pre, select')).every((n) => n.getBoundingClientRect().right <= edge); }""")
+    """Nothing wider than the column of the lists, and nothing of the page scrolls sideways."""
+    return page.evaluate("""() => { const b = document.querySelector('.review-list'), edge = b.getBoundingClientRect().right;
+        return b.scrollWidth <= b.clientWidth && document.documentElement.scrollWidth <= innerWidth &&
+            [...b.querySelectorAll('*')].filter((n) => !n.closest('pre, select, .sr, fieldset legend'))
+              .every((n) => n.getBoundingClientRect().right <= edge + 1); }""")
 
 
 def shot(page, name):
@@ -118,31 +122,32 @@ def shot(page, name):
 
 def test_navigation_and_overview(page, app):
     base, _folder, results = app
-    run_tab(page, base)
-    buttons = page.locator("#view-nav button")
-    assert buttons.evaluate_all("l => l.map(b => b.dataset.view)") == VIEWS and pressed(page) == ["overview"]
-    for group in VIEWS[1:]:
-        b = page.locator(f"#view-nav button[data-view='{group}']")
+    review(page, base)
+    buttons = page.locator(GROUPS)
+    assert buttons.evaluate_all("l => l.map(b => b.dataset.group)") == VIEWS and pressed(page) == ["Integrity"]
+    for group in VIEWS:
+        b = page.locator(f"{GROUPS}[data-group='{group}']")
         status = expected_status(rows_of(results, group))
-        assert b.get_attribute("data-status") == status and b.locator(f".dot.st-{status}").count() == 1, group
-    assert page.locator("#view-nav button[data-view='overview']").get_attribute("data-status") == expected_status(results["checks"])
-    ring = page.locator("#view-nav button[data-view='EMC'] .dot")                      # nothing of it ran: grey, dashed
-    assert ring.evaluate("n => getComputedStyle(n).outlineStyle") == "dashed"
-    # the overview: data, run bar, counts and check list; no group summaries, findings or map here
-    for sel in ("#missing", "#run-btn", "#counts", "#run-estimate", "#check-rows .check-row"):
+        assert b.get_attribute("data-status") == status and b.locator(f".st-ring.{status}").count() == 1, group
+    ring = page.locator(f"{GROUPS}[data-group='EMC'] .st-ring circle")             # nothing of it ran: dashed
+    assert ring.evaluate("n => getComputedStyle(n).strokeDasharray") != "none"
+    # the counts, the run controls and, asked for, the data and the estimate
+    for sel in ("#run-btn", "#counts", "#group-view"):
+        assert page.locator(sel).count() == 1, sel
+    page.click("#checks-btn")
+    for sel in ("#missing", "#run-estimate", "#check-picker .check"):
         assert page.locator(sel).count() >= 1, sel
-    assert page.locator("#findings, #map-select, #thermal-parts, #group-view, .group-sum").count() == 0 and maps(page) == (0, 0)
-    assert "Most urgent" not in page.inner_text("#tab-body") and fits(page)
+    page.keyboard.press("Escape")
+    assert fits(page)
     page.evaluate("window.cuprum.viewer.fit()")
     shot(page, "cuprum_groups_overview.png")
     nav(page, "Thermal")
-    assert page.locator("#group-view[data-group='Thermal']").count() == 1
-    assert page.locator("#run-btn").is_enabled() and page.locator("#check-rows, #counts, #missing, #run-estimate").count() == 0
+    assert page.locator("#group-view[data-group='Thermal']").count() == 1 and page.locator("#run-btn").is_enabled()
 
 
 def test_group_summary_and_findings(page, app):
     base, _folder, results = app
-    run_tab(page, base)
+    review(page, base)
     nav(page, "Thermal")
     rows = rows_of(results, "Thermal")
     count = lambda s: sum(r["status"] == s for r in rows)
@@ -155,63 +160,65 @@ def test_group_summary_and_findings(page, app):
     findings = [f for r in rows for f in r["findings"]]
     urgent = next((f for f in findings if f["severity"] == "error"), None) or next(f for f in findings if f["severity"] == "warning")
     assert f"Most urgent: {urgent['message'].rstrip('.')}." in text
-    checks = page.locator("#group-view .group-check")
+    checks = page.locator("#group-view .check")
     assert checks.evaluate_all("l => l.map(n => [n.dataset.check, n.dataset.status])") == [[r["id"], r["status"]] for r in rows]
-    assert "Not run: Not selected" in page.inner_text(".group-check[data-check='thermal.vias']")
-    assert page.locator(".group-check[data-check='thermal.map'] .dot").count() == 1
-    # findings of this group only, grouped by check, errors first
-    titles = page.locator("#findings .fgroup-title").all_inner_texts()
-    assert len(titles) == sum(bool(r["findings"]) for r in rows) and all(t.startswith("Thermal · ") for t in titles)
-    for i in range(len(titles)):
-        group = page.locator("#findings .fgroup").nth(i)
-        sev = group.locator(".finding").evaluate_all("l => l.map(n => n.className.split('sev-')[1])")
-        assert [ORDER[s] for s in sev] == sorted(ORDER[s] for s in sev)
+    assert "Not run: Not selected" in page.inner_text(".check[data-check='thermal.vias']")
+    assert page.locator(".check[data-check='thermal.map'] .st-ring").count() == 1
+    # findings of this group only, all of them, those of one check together and errors first
+    listed = page.locator("#findings .finding")
+    assert listed.count() == len(findings)
+    ids = listed.evaluate_all("l => l.map(n => n.dataset.id)")
+    owner = {f["id"]: r["id"] for r in rows for f in r["findings"]}
+    order = [owner[i] for i in ids]
+    assert sorted(ids) == sorted(owner) and order == sorted(order, key=list(dict.fromkeys(order)).index)
+    sev = listed.evaluate_all("l => l.map(n => n.className.split('sev-')[1].split(' ')[0])")
+    for cid in set(order):
+        mine = [ORDER[s] for s, o in zip(sev, order) if o == cid]
+        assert mine == sorted(mine), cid
     page.locator("#findings .finding", has_text="power unknown").first.click()
-    assert page.locator("#viewer circle.mark").count() == 1
-    junction = page.locator("#findings .fgroup", has_text="Thermal · Junction")
-    if junction.locator("button.link").count():                                       # past 12, the rest on request
-        junction.locator("button.link").click()
-    assert junction.locator(".finding").count() == len(next(r for r in rows if r["id"] == "thermal.junction")["findings"])
+    assert page.locator("#viewer .fp-hl-rect, #viewer circle.mark:not([data-marker] *)").count() >= 1
     assert pressed(page) == ["Thermal"] and maps(page) == (1, 0)
     # a group where nothing ran says why
     nav(page, "EMC")
     assert page.inner_text("#group-summary") == f"EMC: {len(rows_of(results, 'EMC'))} checks not run."
-    assert all("Not run: Not selected" in t for t in page.locator("#group-view .group-check").all_inner_texts())
-    assert page.inner_text("#findings").endswith("No findings.") and page.locator("#map-select, #thermal-parts").count() == 0
+    assert all("Not run: Not selected" in t for t in page.locator("#group-view .check").all_inner_texts())
+    assert page.inner_text("#no-findings").startswith("No findings.") and page.locator("#thermal-parts").count() == 0
+    assert page.locator("#map-select").is_disabled() and maps(page) == (0, 0)
 
 
 def test_each_group_brings_its_map(page, app):
     base = app[0]
-    run_tab(page, base)
+    review(page, base)
     nav(page, "Thermal")
     assert chosen(page) == "temperature:full load:F.Cu" and maps(page) == (1, 0) and "°C" in page.inner_text("#colorbar")
     options = page.locator("#map-select option").all_inner_texts()
     assert options[0] == "No map" and all(o.startswith("Coupled heat map") for o in options[1:])
     page.fill("#map-opacity", "50")
-    assert page.evaluate("window.cuprum.viewer.gOverlay.style.opacity") == "0.5"
+    assert page.locator("#viewer [data-overlay='results']").evaluate("g => g.style.opacity") == "0.5"
     page.evaluate("window.cuprum.viewer.fit()")
     shot(page, "cuprum_groups_thermal.png")
     nav(page, "Current")
     assert chosen(page).startswith("density:") and chosen(page).endswith(":F.Cu") and maps(page) == (1, 0)
     assert all(o.startswith("Current density") for o in page.locator("#map-select option").all_inner_texts()[1:])
-    assert page.locator("#thermal-parts").count() == 0 and page.locator("#colorbar .cb-grad").count() == 1
+    assert page.locator("#thermal-parts").count() == 0 and page.locator("#colorbar .grad").count() == 1
     page.evaluate("window.cuprum.viewer.fit()")
     shot(page, "cuprum_groups_current.png")
     nav(page, "Voltage")
     assert chosen(page).startswith("potential:") and maps(page) == (1, 0) and "mV" in page.inner_text("#colorbar")
     nav(page, "Switching")
     assert chosen(page).startswith("hotloop:") and maps(page) == (0, 1) and page.inner_text("#colorbar") == ""
-    assert page.evaluate("window.cuprum.viewer.gOverlay.style.opacity") == "1"
-    for view in ("Assembly", "overview"):                                              # nothing stale stays
-        nav(page, "Thermal")
-        assert maps(page) == (1, 0)
-        nav(page, view)
-        assert maps(page) == (0, 0), view
+    assert page.locator("#viewer [data-overlay='results']").evaluate("g => g.style.opacity") == "1"
+    nav(page, "Assembly")                                                              # nothing stale stays
+    assert maps(page) == (0, 0)
+    nav(page, "Thermal")
+    assert maps(page) == (1, 0)
+    step(page, "Setup")
+    assert maps(page) == (0, 0)
 
 
-def test_view_and_map_across_tabs(page, app, tmp_path, monkeypatch):
+def test_view_and_map_across_steps(page, app):
     base = app[0]
-    run_tab(page, base)
+    review(page, base)
     nav(page, "Thermal")
     other = page.locator("#map-select option").all_inner_texts()[2]
     page.select_option("#map-select", label=other)
@@ -219,45 +226,32 @@ def test_view_and_map_across_tabs(page, app, tmp_path, monkeypatch):
     for name in ("Environment", "Nets", "Currents", "Parts"):
         tab(page, name)
         assert maps(page) == (0, 0), name
-        tab(page, "Run")
+        step(page, "Review")
         page.wait_for_selector("#group-view")
         assert pressed(page) == ["Thermal"] and chosen(page) == value and maps(page) == (1, 0)
     page.select_option("#map-select", label="No map")
-    tab(page, "Parts")
-    tab(page, "Run")
+    step(page, "Compare")
+    step(page, "Review")
     page.wait_for_selector("#group-view")
     assert chosen(page) == "" and maps(page) == (0, 0)
     nav(page, "Current")
     nav(page, "Thermal")                                                               # entering again: the default map
     assert chosen(page) == "temperature:full load:F.Cu" and maps(page) == (1, 0)
-    # leaving the tab before the panel is built: the late answer draws nothing
-    held = []
-    tab(page, "Parts")
-    page.route("**/api/checks", lambda r: held.append(r))
-    tab(page, "Run")
-    page.wait_for_timeout(200)
-    tab(page, "Environment")
-    for r in held:
-        r.continue_()
-    page.unroute("**/api/checks")
-    page.wait_for_timeout(500)
-    assert held and maps(page) == (0, 0) and page.locator("#view-nav").count() == 0
-    tab(page, "Run")
-    page.wait_for_selector("#group-view")
-    # another project starts at its overview, without the map
-    monkeypatch.setenv("HOME", str(tmp_path))                                          # the list of recents of this test
-    page.evaluate("""async () => { const r = await fetch('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: document.querySelector('#project-name').title }) });
-        await window.cuprum.picker.onOpened(await r.json()); }""")
-    assert maps(page) == (0, 0)
-    tab(page, "Run")
+    # another project starts in Setup, without the map, and Review at its first group
+    page.click("#open-project")
+    page.fill("#pk-search", "Load")
+    page.wait_for_selector("#pk-results .row")
+    page.locator("#pk-results .row").first.click()
+    page.wait_for_selector("#picker", state="hidden", timeout=60000)
+    assert maps(page) == (0, 0) and page.locator("#add-source, #power-tree-graph, .setup").count() >= 1
+    step(page, "Review")
     page.wait_for_selector("#counts")
-    assert pressed(page) == ["overview"] and maps(page) == (0, 0)
+    assert pressed(page) == ["Integrity"]
 
 
 def test_thermal_parts_table(page, app):
     base, _folder, results = app
-    run_tab(page, base)
+    review(page, base)
     nav(page, "Thermal")
     data = next(r for r in results["checks"] if r["id"] == "thermal.junction")["data"]["rows"]
     got = table(page)
@@ -272,14 +266,14 @@ def test_thermal_parts_table(page, app):
     for _ref, status, temp, limit, margin, _kind in (r for r in got if r[4] != "-"):
         assert float(margin) == pytest.approx(float(limit) - float(temp), abs=0.11)
         assert status == ("fail" if float(margin) < 0 else "warn" if float(margin) < 10 else "pass")
-    page.locator("#thermal-parts tr[data-ref='Q1']").click()
+    page.locator("#thermal-parts tr[data-ref='Q1'] button").click()
     outline = lambda: page.locator("#viewer .fp-hl-rect").evaluate_all("l => l.map(n => n.dataset.ref)")
     assert outline() == ["Q1"] and page.locator("#thermal-parts tr.sel").get_attribute("data-ref") == "Q1"
     inside = """() => { const box = document.querySelector('#viewer svg').getBoundingClientRect(),
         r = document.querySelector('#viewer .fp-hl-rect').getBoundingClientRect();
         return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom && r.height > box.height / 4; }"""
     assert page.evaluate(inside)
-    page.locator("#thermal-parts tr[data-ref='D10']").click()
+    page.locator("#thermal-parts tr[data-ref='D10'] button").click()
     assert outline() == ["D10"] and page.locator("#thermal-parts tr.sel").count() == 1 and page.evaluate(inside)
     assert maps(page) == (1, 0)
     page.locator("#thermal-parts").scroll_into_view_if_needed()
@@ -287,29 +281,29 @@ def test_thermal_parts_table(page, app):
 
 
 def test_nothing_overflows_the_panel(page, app):
-    run_tab(page, app[0])
+    review(page, app[0])
     for view in VIEWS:
         nav(page, view)
         assert fits(page), view
 
 
 def test_run_from_a_group_view(page, app):
-    run_tab(page, app[0])
+    review(page, app[0])
     nav(page, "Thermal")
     shutil.rmtree(app[1] / "cuprum-results" / ".cache")                                # a run with something to do
     page.click("#run-btn")
-    page.wait_for_selector("#check-rows .spin", timeout=20000)
-    assert pressed(page) == ["overview"] and maps(page) == (0, 0) and page.locator("#run-btn").is_disabled()
-    assert page.locator("#view-nav button[data-view='Thermal']").is_disabled() and page.locator("#group-view").count() == 0
-    tab(page, "Parts")                                                                 # the run goes on while another tab is open
-    tab(page, "Run")
-    page.wait_for_selector("#group-view[data-group='Thermal']", timeout=300000)
+    page.wait_for_selector("#run-progress", timeout=20000)
+    assert page.locator("#run-btn").is_disabled() and pressed(page) == ["Thermal"]
+    page.wait_for_selector("#group-view .check[data-status='running'], #group-view .check[data-status='queued']", timeout=20000)
+    tab(page, "Parts")                                                                 # the run goes on in another step
+    step(page, "Review")
+    page.wait_for_selector("#run-progress", state="detached", timeout=300000)
     assert pressed(page) == ["Thermal"] and maps(page) == (1, 0) and page.locator("#run-btn").is_enabled()
 
 
 def test_report_groups(page, app):
     base, _folder, _results = app
-    run_tab(page, base)
+    review(page, base)
     texts = {}
     for group in ("Current", "Assembly", "Thermal"):
         nav(page, group)
@@ -323,7 +317,7 @@ def test_report_groups(page, app):
     assert page.locator("#thermal-parts").count() == 1 and block("Thermal").locator("#thermal-parts").count() == 1
     assert table(page) == in_app
     assert page.locator("#r-board [data-overlay='results']").count() == 0              # a group loads no map
-    page.locator("#thermal-parts tr[data-ref='Q1']").click()
+    page.locator("#thermal-parts tr[data-ref='Q1'] button").click()
     assert page.locator("#r-board .fp-hl-rect").evaluate_all("l => l.map(n => n.dataset.ref)") == ["Q1"]
     shot(page, "cuprum_groups_report_thermal.png")
     block("Thermal").locator(":scope > summary").click()

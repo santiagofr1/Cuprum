@@ -1,5 +1,5 @@
 // What the tables of a group show: part temperatures, the energy balance, the voltage budget and the power tree of the
-// last run. A port of web/groups.js.
+// last run.
 import type { Row } from "./logic";
 
 const WARN_MARGIN_K = 10; // the same margin the junction check warns under

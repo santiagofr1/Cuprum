@@ -6,6 +6,7 @@ import pytest
 
 from phase5_common import SHOTS, copy_load, TOML5
 from server_common import login
+from ui_new_common import group, ready, run, tab  # noqa: E402
 
 # ---------------------------------------------------------------- the form (headless browser)
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -41,13 +42,9 @@ def page(app):
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         pg.errors = errors
         pg.goto(login(app[0]))
-        pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
+        ready(pg)
         yield pg
         browser.close()
-
-
-def tab(page, name):
-    page.locator("#tabs button", has_text=name).click()
 
 
 def test_form_scenario_and_soa(page, app):
@@ -64,8 +61,8 @@ def test_form_scenario_and_soa(page, app):
     assert page.locator("#tab-body tr[data-ref='Q1'] button.soa-toggle").count() == 1
     assert page.locator("#tab-body tr[data-ref='R5'] button.soa-toggle").count() == 0
     page.locator("#tab-body tr[data-ref='Q1'] button.soa-toggle").click()
-    page.click(".soa-add")
-    row = page.locator(".soa-row").last
+    page.locator(".soa-add:visible").click()
+    row = page.locator("tr.soa-detail:visible .soa-row").last
     row.locator("input").nth(0).fill("10")
     row.locator("input").nth(1).fill("6")
     page.click("#save")
@@ -74,7 +71,7 @@ def test_form_scenario_and_soa(page, app):
     assert data["parts"]["Q1"]["soa"] == [[10, 6]]
     assert [c.get("scenario", "main") for c in data["currents"]] == ["full load"] * 3 + ["return only"]
     page.locator("#tab-body tr[data-ref='Q1'] button.soa-toggle").click()
-    page.locator("#tab-body tr[data-ref='Q1'] td.name").click()
+    page.locator("#tab-body tr[data-ref='Q1'] td.name button.rowname").click()
     # put the scenario back so the run below solves one scenario
     tab(page, "Currents")
     page.locator(".case-item", has_text="GND return").click()
@@ -86,15 +83,13 @@ def test_form_scenario_and_soa(page, app):
 
 
 def test_run_and_temperature_map(page, app):
-    tab(page, "Run")
-    page.wait_for_selector("#missing")
-    page.click("#run-btn")
-    page.wait_for_selector("#counts", timeout=300000)
-    rows = page.locator(".check-row")
-    assert rows.count() >= 18
-    assert page.locator(".check-row[data-check='thermal.map']").count() == 1
-    assert page.locator(".check-row[data-check='parts.resistors']").count() == 1
-    page.click("#view-nav button[data-view='Thermal']")
+    group(page, "Thermal")
+    run(page)
+    page.click("#checks-btn")
+    assert page.locator("#check-picker .check").count() >= 18
+    for cid in ("thermal.map", "parts.resistors"):
+        assert page.locator(f"#check-picker .check[data-check='{cid}']").count() == 1
+    page.keyboard.press("Escape")
     options = page.locator("#map-select option").all_inner_texts()
     temp = next(o for o in options if o.startswith("Coupled heat map") and "F.Cu" in o)
     page.select_option("#map-select", label=temp)
@@ -102,19 +97,19 @@ def test_run_and_temperature_map(page, app):
     assert "°C" in page.inner_text("#colorbar")
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f5_thermal.png"))
-    page.locator(".finding", has_text="power unknown").first.click()
-    assert page.locator("#viewer circle.mark").count() >= 1
+    page.locator("#findings .finding", has_text="power unknown").first.click()
+    assert page.locator("#viewer .fp-hl-rect, #viewer circle.mark:not([data-marker] *)").count() >= 1
     tab(page, "Parts")
     page.wait_for_function("document.querySelector('td.temp[data-ref=\"R5\"]').textContent.length > 0")
     t = float(page.inner_text("td.temp[data-ref='R5']"))
     assert 30 < t < 100
     page.locator("#tab-body tr[data-ref='Q1'] button.soa-toggle").click()
-    page.locator("#tab-body tr[data-ref='R5'] td").first.click()
+    page.locator("#tab-body tr[data-ref='R5'] td.name button.rowname").click()
     page.screenshot(path=str(SHOTS / "cuprum_f5_parts.png"))
     tab(page, "Environment")
     page.wait_for_function("document.querySelector('#convection-last').textContent.includes('W/m²K')")
     assert "natural" in page.inner_text("#convection-model")
-    page.select_option("#tab-body select >> nth=0", "forced")
-    page.fill("#tab-body input[type=number] >> nth=1", "2")
+    page.locator("[data-path='environment.airflow'] select").select_option("forced")
+    page.locator("[data-path='environment.air_speed_ms'] input").fill("2")
     assert "forced" in page.inner_text("#convection-model")
     assert not page.errors, page.errors

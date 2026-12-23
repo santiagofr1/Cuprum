@@ -60,7 +60,7 @@ def app(tmp_path_factory):
 
 
 def load(page, base):
-    page.goto(base + "/new")
+    page.goto(base + "/")
     page.wait_for_function("window.cuprum && window.cuprum.viewer.board", timeout=90000)
 
 

@@ -43,7 +43,7 @@ git switch -c feat/<number>-<short-name>      # or fix/<number>-<short-name>
 
 ## Frontend
 
-The new interface (served at `/new`) is in `frontend/` (Svelte 5, TypeScript, Vite; Node as in `frontend/.nvmrc`). Its build is
+The interface is in `frontend/` (Svelte 5, TypeScript, Vite; Node as in `frontend/.nvmrc`). Its build is
 committed in `cuprum/web/dist/`, so running Cuprum needs no Node. In `frontend/`:
 
 ```
@@ -55,7 +55,22 @@ npm run build      # then commit cuprum/web/dist with the change; CI fails when 
 ```
 
 After a change to the API: `CUPRUM_UPDATE_OPENAPI=1 .venv/bin/python -m pytest tests/test_frontend.py`, then `npm run gen:api`, and
-commit both. The browser tests of the interface are in Python (`tests/test_ui_new.py`).
+commit both. The browser tests of the interface are in Python (`tests/test_ui_new*.py`, shared helpers in
+`tests/ui_new_common.py`).
+
+## Pictures of the screens
+
+`tests/test_visual.py` compares the screens of the interface and the report with the pictures in `tests/visual/`. They hold
+only in the docker test image (its fonts and browser draw them), so elsewhere the module is skipped. After a change that is
+meant to be seen, write them again, look at each one and commit them:
+
+```
+docker compose run --rm --build -e CUPRUM_UPDATE_VISUAL=1 -v "$PWD/tests/visual:/opt/cuprum/tests/visual" test tests/test_visual.py
+```
+
+(`mkdir -p tests/visual` first; the image writes as user 1000.) On a failure, the picture of now and one with the differences
+in red are left in `visual-diff/`; CI uploads them as the `visual-diff` artifact. To see them from a local run, add
+`-v "$PWD/visual-diff:/opt/cuprum/visual-diff"`.
 
 ## License
 

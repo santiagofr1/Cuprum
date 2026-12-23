@@ -11,7 +11,9 @@
     logNote: "log scale", hidden: "out of range hidden",
   };
 
-  let { bars, note = "" }: { bars: { title: string; bar: Bar }[]; note?: string } = $props();
+  let { bars, note = "", readonly = false, id = "colorbar" }: {
+    bars: { title: string; bar: Bar }[]; note?: string; readonly?: boolean; id?: string;
+  } = $props();
 
   const gradient = (stops: unknown[]) =>
     (stops as [number, string][]).map(([p, c]) => `${c} ${Math.round(p * 100)}%`).join(", ");
@@ -24,7 +26,7 @@
   }
 </script>
 
-<div id="colorbar">
+<div {id} class="colorbar">
   {#if note}<div class="note">{note}</div>{/if}
   {#each bars as { title, bar }, i (i)}
     <div class="muted label">
@@ -36,6 +38,7 @@
       {#if bar.log}<span class="muted">{value(middle(bar.bar, true), bar.bar.unit)}</span>{/if}
       <span>{value(bar.bar.max, bar.bar.unit)}</span>
     </div>
+    {#if !readonly}
     <fieldset class="controls" data-scale={i} disabled={!bar.adjustable} title={bar.adjustable ? undefined : STRINGS.old}>
       <label>{STRINGS.min}
         <input type="number" step="any" data-scale-min placeholder={STRINGS.auto} value={bar.choice.min ?? ""}
@@ -64,12 +67,13 @@
     </fieldset>
     {#if !bar.adjustable}<div class="muted reason">{STRINGS.old}</div>
     {:else if bar.problem}<div class="problem">{bar.problem}</div>{/if}
+    {/if}
   {/each}
 </div>
 
 <style>
-  #colorbar { background: var(--panel-2); border-top: 1px solid var(--line); font-size: 12px; min-width: 0; max-height: 40vh; overflow: auto; }
-  #colorbar:empty { border: 0; }
+  .colorbar { background: var(--panel-2); border-top: 1px solid var(--line); font-size: 12px; min-width: 0; max-height: 40vh; overflow: auto; }
+  .colorbar:empty { border: 0; }
   .note, .label, .reason, .problem { padding: 4px 12px 2px; overflow-wrap: anywhere; }
   .problem { color: var(--warn); }
   .grad { height: 10px; margin: 0 12px; border-radius: 3px; }

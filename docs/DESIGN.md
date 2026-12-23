@@ -95,9 +95,7 @@ cuprum/
   results.py              the results folder: write, read, queries, finding ids, accepted findings, retention
   compare.py              two stored runs compared: new, fixed and still by finding id, and their key values
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
-  web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js), resistance.js,
-                          form.js with one form_*.js per tab (and form_heatsink.js), results.js, groups.js (one group of checks at a time:
-                          summary, part temperatures, default map), report.js + report.css (report.py inlines these with groups.js; no build step)
+  web/dist/               the built interface and report template (from frontend/, committed; see "Interface")
 tests/                    pytest on the generated boards of tests/boards (see its README.md); boards_common.py copies and loads one,
                           phase5_common.py holds the configuration of `Load`, the board most tests use
 tests/validation/         accuracy.py compares the solvers with formulas, kicad-irdrop and a 3D finite element model (fem3d.py)
@@ -192,8 +190,8 @@ A symlink stays a link, the mode of an existing file is kept.
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/` and `/static/*` | `web/` files |
-| GET | `/new` | the new interface (`web/dist/index.html`); needs the token |
+| GET | `/` and `/static/*` | the interface (`web/dist/index.html`) and `web/` files |
+| GET | `/new` | 303 to `/`; needs the token |
 | GET | `/api/state` | `{project: null \| {name, dir, pro}}` |
 | GET | `/api/recent` | `[{name, pro, dir, opened_at, exists}]` from `~/.config/cuprum/recent.json`, newest first, max 15 (a project goes to the top when opened) |
 | DELETE | `/api/recent?pro=<path>` | removes one entry, returns the list |
@@ -284,7 +282,7 @@ other files Cuprum writes are not watched, so it cannot trigger itself; neither 
 ordinary `Session.run` in quick mode unless said otherwise; the engine cache keeps what did not change. Opening another project
 turns it off.
 
-The Run tab has the box and the mode; while it is on, the page asks `/api/watch` every second, follows a run it did not start
+The top bar has the box and the mode; while it is on, the page asks `/api/watch` every second, follows a run it did not start
 through its events, and reads the board again when it changed. `run --watch` runs once and then after every save until Ctrl-C
 (exit 0); a machine format needs `-o`, written again by each run. The same file list decides when the schematic is inferred
 again (`_stamp`).
@@ -298,7 +296,7 @@ A snapshot or a container (`CUPRUM_BIND`) has none. Calls are serialised by `Ses
 A finding selects, in order: the footprints it names (`where.refs`, `data.components`); else the copper within 1 mm of its
 point, the nearest of each of its nets, on its layer for tracks (nets may be named among the refs, as in clearance); else
 all tracks, vias and pads of its nets. Then `zoomFitSelection`. With nothing to select, the selection is left alone and the
-message gives the coordinates. `GET /api/kicad` says whether the board is reachable, and only then the Run tab shows "Show
+message gives the coordinates. `GET /api/kicad` says whether the board is reachable, and only then Review shows "Show
 in KiCad" on the findings that name a place; `POST /api/kicad/show {id, run}` does it (409 with the reason when it cannot).
 
 **DRC markers** (`mark`): the errors and warnings of a run that have a place on the board (accepted ones and notes are not
@@ -306,7 +304,7 @@ put), errors first and at most 100 (each is an undo step), with `Cuprum <check>:
 finding (else of the first object it selects) and up to 4 of those objects. The markers put before are deleted, the new
 ids kept in the Session, and the DRC dialog is opened; one that was already open shows them when reopened. KiCad does not
 write markers in the board file, but the editor counts the board as changed. "Run DRC" replaces them, and after a restart of
-Cuprum they can only be removed in KiCad ("Delete All Markers"). The Run tab has "Mark in KiCad" and "Clear marks" when
+Cuprum they can only be removed in KiCad ("Delete All Markers"). Review has "Mark in KiCad" and "Clear marks" when
 the board is reachable; `POST /api/kicad/markers {run}` and `DELETE /api/kicad/markers` do it.
 
 `kicad_plugin/` (`plugin.json`, `check_with_cuprum.py`, icons, `requirements.txt`) is copied by `cuprum plugin install`
@@ -448,17 +446,14 @@ to it: `open_project`, `get_settings` (by section, name and source), `propose_cu
 - **Writes.** Proposed only (see "Patches"); no tool accepts a finding, that is the person's call; `set_settings` takes the revision `get_settings` gave. In a
   container `open_project` keeps to `CUPRUM_ROOTS`.
 
-## Project picker (web/picker.js)
+## Project picker (ProjectPicker.svelte)
 
-Shown when `/api/state` has no project and when the header button "Open project" is pressed. A
-760 px centered column over the board view: title "Open a KiCad project"; search box (debounce
-300 ms, Enter opens the first or the highlighted result, arrows move; label "in: <root>" with a
-"change" link that sets the root to the folder being browsed; root defaults to home); "Recent"
-(name, dimmed path, "2 h ago", missing files dimmed with a Remove button); "Browse" (breadcrumb
-with clickable segments, Up, folders with an amber ring and a "KiCad" tag when they hold a
-.kicad_pro, project files open on click). While loading it shows "Loading board and schematic…";
-errors appear inline. After opening, the page swaps to the board without reloading
-(`form.reset()`, `results.reset()`, `viewer.setBoard`), the tab title becomes
+Shown when `/api/state` has no project and when the header button "Open project" is pressed. A centred column over the board
+view: title "Open a KiCad project"; search box (debounce 300 ms, Enter opens the first or the highlighted result, arrows
+move; label "in: <root>" with a "change" button that sets the root to the folder being browsed; root defaults to home);
+"Recent" (name, dimmed path, "2 h ago", missing files dimmed with a Remove button); "Browse" (breadcrumb with clickable
+segments, Up, folders with a "KiCad" tag when they hold a .kicad_pro, project files open on click). While loading it says
+so; errors appear inline. After opening, the page swaps to the board without reloading, the tab title becomes
 "Cuprum · <project>" and the project path is the tooltip of the name in the header.
 
 ## Board JSON (viewer input)
@@ -483,44 +478,41 @@ Paths: each polygon ring becomes `M x y L x y … Z`, holes as extra rings, draw
 `fill-rule="evenodd"`. Coordinates rounded to 0.001 mm; zone outlines simplified with
 shapely `simplify(0.005)`.
 
-## Viewer (web/viewer.js)
+## Viewer (frontend/src/board/svg.ts)
 
-- One inline `<svg>` with `viewBox` in mm. Groups in draw order: outline, copper layers
-  (bottom first), vias, pads, footprint outlines, overlays (results), reference texts, marks; the
-  highlight sits between the copper and the vias.
-- Colours: F.Cu `#c83434`, B.Cu `#4d7fc4`, inner layers `#c2a000`, `#3fa34d`, `#a050c0`, …;
-  copper at 0.75 opacity, pads `#d4a017`, vias `#b0b0b0`, outline `#d0d0d0` on a `#111` background.
+- One inline `<svg>` in mm. Groups in draw order: outline, copper layers (bottom first), highlight, vias, pads, footprint
+  outlines, overlays (results), reference texts, marks, markers, pins.
+- Colours: F.Cu `#c83434`, B.Cu `#4d7fc4`, inner layers `#c2a000`, `#3fa34d`, `#a050c0`, …; copper at 0.75 opacity, pads
+  `#d4a017`, vias `#b0b0b0`, outline `#d0d0d0`.
 - Pan: drag. Zoom: wheel around the cursor (factor 1.15). "Fit" button fits the board.
-- Layer panel: one checkbox per copper layer, plus pads, vias, footprints, references, maps. A map of
-  one layer also hides with that layer. "View from below" mirrors the view (scale(-1,1)), draws B.Cu
-  on top and fades the pads and outlines that exist only on the side facing away.
-- Hover a pad: tooltip `J1.2 · /V_Load`. Click a pad: select its net (everything else dims to
-  0.25 opacity, the net's copper is drawn semi-transparent in its layer colour with a light edge and
-  its pads and vias get a white ring) and emit a
-  `pad-click` event with the pad id (form.js uses it in pick mode). A click anywhere else (not a drag)
-  or Esc clears; in pick mode clicks go to the picker.
-- Overlays API (used by results.js): `viewer.setOverlay(name, {image, bbox} | svgString, layer)`,
-  `viewer.clearOverlay(name)`, `viewer.zoomTo(x, y, mm)`, `viewer.mark(id, x, y, severity)`.
+- Layer panel: one checkbox per copper layer, plus pads, vias, footprints, references, maps. A map of one layer also hides
+  with that layer. References show when zoomed in enough. "View from below" mirrors the view, draws B.Cu on top and fades
+  the pads and outlines that exist only on the side facing away.
+- Hover a pad: tooltip `J1.2 · /V_Load`. Click a pad: select its net (everything else dims, the net's copper is drawn
+  semi-transparent in its layer colour with a light edge and its pads and vias get a white ring) and emit a `pad-click`
+  event. A click anywhere else (not a drag) or Esc clears; with a tool or in pick mode clicks go to it.
+- API of the steps: `setOverlay(name, {image, bbox} | svg, layer)`, `clearOverlay`, `zoomTo(x, y, mm)`, `mark`,
+  `setMarkers`, `selectNet(code)`, `selectFootprint(ref or [refs])`, `showFinding(where)`, `setPicker(fn)` (clicks go to
+  `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`), `setTool(fn)` (the same for a tool on the board, before
+  the picker).
 
-## New interface (frontend/, served at /new)
+## Interface (frontend/, served at /)
 
 Svelte 5 + TypeScript + Vite, built into `cuprum/web/dist/` (committed; fixed file names, fonts included, nothing loaded from
-the network). `GET /new` serves its page and needs the token, which opening `/?token=` leaves in a cookie; the interface at `/`
-is unchanged and links to it. So far: the project picker, the board view, the selected pad and net in the inspector, the bug report,
-the shell of UI.md, the Run controls of the top bar, and the Setup, Review and Compare steps (Setup says how many values are
-missing, Review has the worst status of the checks).
+the network). `GET /` serves its page; its data need the token, which opening `/?token=` leaves in a cookie. It has the
+project picker, the board view, the selected pad and net in the inspector, the bug report, the Run controls of the top bar and
+the Setup, Review and Compare steps (Setup says how many values are missing, Review has the worst status of the checks).
 
 - `src/api/schema.d.ts` is generated from `frontend/openapi.json`, the server's OpenAPI (`tests/test_frontend.py` keeps it
   current); `client.ts` has typed helpers that throw `ApiError(status, message)`.
-- `src/board/`: `BoardDrawing` (`drawing.ts`) is what the interface needs of a drawing; `SvgBoard` (`svg.ts`) is the port of
-  `web/viewer.js` with the same DOM classes and behaviour; the geometry is in `view.ts`, without DOM.
+- `src/board/`: `BoardDrawing` (`drawing.ts`) is what the interface needs of a drawing; `SvgBoard` (`svg.ts`) is the
+  viewer (above); the geometry is in `view.ts`, without DOM.
 - `src/components/`: `BoardView` wraps the drawing, `LayerPanel`, `ProjectPicker`, `TopBar`, `Steps`, `Inspector`,
   `BugReportDialog`. Below 900 px the steps become a row, the inspector drops below the board and the layer panel starts closed.
 - `window.cuprum.viewer` is the drawing, for the browser tests.
-- Setup (`src/settings/`, `src/components/settings/`): the power tree (below) and the forms of `web/form*.js` in tabs
-  (Environment, Nets, Parts, Loads, Heatsinks, Currents) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of those forms without DOM
-  (unit tested): the body of `PUT /api/config` is the same, key by key, and `tests/test_ui_new_setup.py` compares the files
-  both interfaces write. `store.svelte.ts` holds what the server said, the draft, the errors by path and the unsaved state;
+- Setup (`src/settings/`, `src/components/settings/`): the power tree (below) and the forms in tabs
+  (Environment, Nets, Parts, Loads, Heatsinks, Currents, Stackup) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of the forms without DOM
+  (unit tested). `store.svelte.ts` holds what the server said, the draft, the errors by path and the unsaved state;
   an unsaved draft survives a board reload, and opening another project or closing the tab asks first. `Field.svelte` takes
   the control, limits, choices and help of a value from `schema.json`, which `npm run gen:api` extracts from the `Toml*`
   schemas of `openapi.json` (`scripts/gen-schema.mjs`); labels are in the components. `ProvenanceChip.svelte` says the
@@ -543,7 +535,7 @@ missing, Review has the worst status of the checks).
   are in the inspector (`TreeInspector.svelte`, every key of its `Toml*` schema); its pads are ringed on the board and picked
   there. Removing a link found in the schematic writes `enabled = false`.
 - Run and Review (`src/review/`, `src/components/review/`): `logic.ts` (groups, their label, numbering, filters, the estimate,
-  the default map, the board state) and `tables.ts` (the tables of `web/groups.js`) have no DOM and are unit tested;
+  the default map, the board state) and `tables.ts` (the tables of a group) have no DOM and are unit tested;
   `store.svelte.ts` holds the plan, the latest results, the run in progress (its events through `EventSource`; a run already
   going is taken up when the page opens), run on save (polled every second) and the selection shared by the list, the board
   and the inspector. `RunBar` and `CheckPicker` are in the top bar, on every step; the estimate adds the `last_elapsed_s` of
@@ -589,6 +581,10 @@ missing, Review has the worst status of the checks).
   (`maps/{map}?min=&max=`). A run holds only the maps of the worse of nominal and worst case (`corners.combine`), so there
   is no nominal / worst case pair to offer: in Review any two maps can be put side by side. Stacked below 1200 px.
 
+`tests/test_visual.py` compares screens of the interface and of the report with `tests/visual/*.png` (a channel further than 24
+in more than 0.02 % of the pixels fails). It runs only in the docker test image (`CUPRUM_TEST_IMAGE`); CONTRIBUTING says how
+the pictures are written again.
+
 ## Stackup and what-if (#94, #44)
 
 `ingest/kicad_files/stackup.py` also keeps every layer of the stackup as written (`layers`). `config.cross_section` turns it
@@ -604,7 +600,7 @@ replace those of the board, and the copper values have the source `what-if`. Onl
 tried: nothing computes from εr or the materials.
 
 The run's results hold `what_if` (the values and the changes in words). Such a run is read by id only: `latest` (report,
-CLI, MCP, classic interface), `history.changes`, the default of Compare and the pruning of real runs all leave it out, and
+CLI, MCP), `history.changes`, the default of Compare and the pruning of real runs all leave it out, and
 its findings cannot be accepted or put in KiCad's markers. Pruning keeps `keep` real runs and, apart, `keep` what-if ones.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
@@ -735,7 +731,7 @@ a message and never rewritten. The `toml_revision` a client gets is that of the 
 until the value is changed or confirmed.
 
 **Check selection.** `[run] checks` is not part of the form: it is written by `PUT /api/run-selection` (the boxes of the
-Run tab), Save keeps it as it is, and the command line only reads it. The section is not written when everything is
+Review), Save keeps it as it is, and the command line only reads it. The section is not written when everything is
 selected. History is never listed (it always runs); ids that no check has are ignored. A stored list does not include
 checks added to Cuprum later.
 
@@ -795,7 +791,7 @@ load or regulator table (`[links]` alone make no tree).
   do not add up to 0 (two grounds joined by a part that is not a link). A loop, two supplies on one group of nets or a
   wrong table are errors; after a wrong table nothing is computed. Only positive rails are meant.
 - The check `current.tree` reports all this and carries the blocks source → links → regulators → loads, and apart the
-  links of the ground return, that the Run tab and the report draw (`powerTree` in `groups.js`), read only.
+  links of the ground return, that Review and the report draw (`treeSections` in `review/tables.ts`), read only.
 
 ### Voltage budget (checks/budget.py)
 
@@ -821,7 +817,7 @@ effective = nominal x (1 - accuracy) - copper on the supply - copper on the retu
   copper, a link without resistance that carries current, a link named `D*` (its forward voltage is not modelled), a return
   that does not reach the feeder's ground, an unknown voltage or ground, or an error in the tree. A scenario where the load
   draws nothing and no current flows on its way has no row; a load with no other scenario is not evaluated.
-- The rows (`data.rows`) make the "Voltage budget" table of the Voltage view and of the report (`budgetTable` in `groups.js`).
+- The rows (`data.rows`) make the "Voltage budget" table of the Voltage view and of the report (`budgetLines` in `review/tables.ts`).
   With `[corners]` the check also runs with the thinnest copper, the highest currents and resistivity; link resistances and
   accuracies stay as declared.
 
@@ -910,70 +906,44 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V
   2512 1 W) or a wattage in a THT footprint name (`…_2W_…`); otherwise unknown. `PartInfo.lib` holds the
   symbol library and name (`Device C`) for the capacitor type rules.
 
-## Form (web/form.js and form_*.js)
+## Forms of Setup
 
-Right-hand panel. At the top a legend of the provenance rings; every editable field is wrapped in a
-2 px ring: declared `#3fb950`, field `#58a6ff`, proposed `#bc8cff` (with a "confirm" button; values without a control of
-their own, such as `v_min`, `moves_with`, `sense_ref` and `soa`, are listed under the net or part), inferred `#d29922`, default `#6e7681`, missing
-`#f85149` dashed. Hovering shows the `why` in a small tooltip. Editing a field makes it `declared`
-(and removes its `proposed` mark) and the form dirty. A sticky footer has "Save" (`PUT /api/config`), "Confirm all visible"
-(copies the visible inferred/field values into declared) and a dirty indicator; server errors are
-listed in the footer and shown next to the field; after Save the footer says "Saved to <path of the toml>". No emojis; state is colour and rings. All strings
-live in a `STRINGS` object per file.
+Every value has a chip with its source (declared, schematic field, proposed, inferred, default, missing) and the why in a
+tooltip; proposed and inferred ones have a "Confirm" button (values without a control of their own, such as `v_min`,
+`moves_with`, `sense_ref` and `soa`, are listed under the net or part). Editing a value declares it. The footer has "Save"
+(`PUT /api/config`, also Ctrl+S), "Confirm all visible" (declares the visible inferred and field values) and the unsaved
+state; server errors are listed there and shown next to the field. No emojis; state is colour, rings and words.
 
-1. **Environment**: ambient, airflow (natural/forced), air speed (enabled only when forced), copper
-   rise, fab (generic/jlcpcb/pcbway), the convection model in use and the h values of the last run,
-   and a read-only stackup table (copper µm per layer with its
-   provenance).
-2. **Nets**: table name / kind (select) / V max, a filter box and the checkbox "power and
-   analog only" (on by default; also keeps switching nets). Clicking a row selects the net on the board.
-3. **Currents**: list of cases, each with a ring that is green when its sum is 0, red when not and amber
-   while every current is 0.
-   "New case" asks a name and a net (searchable list: click or Enter chooses,
-   double click also creates the case). "Pick pads" toggles pick mode: clicking
-   a pad of that net adds an injection row (pad id, amps, in/out toggle for the sign; the first is in,
-   the rest out); a pad of
-   another net shows a message and is ignored. "Free point" stores the clicked board point
-   (x, y, topmost visible layer) when it lies on copper of the case net. While a case is selected the
-   injections are drawn on the board (green in, orange out) and the running sum is shown (red when
-   ≠ 0, amber while every current is 0). Fault current field (default from the fuse). Esc leaves pick mode. Under the case header is the scenario
-   (text field plus a chip per existing scenario) and a one-line hint; the list shows the scenario as a chip.
-4. **Parts**: table ref / value / P (W) / heatsink / θjb / Tmax / T °C of the heat candidates (plus any
-   part with declared values or on a heatsink); clicking a row zooms to the footprint and outlines it. T °C is, from the
-   latest results (dimmed; scenario in the tooltip), the board temperature under the part, or "Tj" and the junction
-   temperature of a heatsinked part ("Tj ?" with what was missing). Ticking the heatsink box adds a detail row at once
-   (`form_heatsink.js`; button "θ" by the box; open while data is missing, and when Save reports an error in it): θjc, θcs,
-   the heatsink name (placeholder = ref, a chip per existing heatsink) and the θsa of that heatsink, "shared by Q1, Q2"
-   when shared. θsa is one value per heatsink; changing the name moves the part to another one. Transistors have
-   an SOA button that opens a points editor (V, A rows, add/remove) stored as `soa` in the toml.
-5. **Run** (`results.js`): a wrapping row of view buttons (`#view-nav`, `data-view`): "Overview" and one per group that has
-   checks, each with a ring of the group's worst status (fail > warn > pass > info; grey dashed when nothing in it ran).
-   The chosen view survives tab switches and goes back to Overview with another project; a run is followed in Overview
-   (the group buttons are disabled) and the chosen view returns when it ends.
-   **Overview**: missing data at the top with links to the tab that fills it, the Run button, the
-   buttons All / None with "N of M checks, about X s" (the sum of the last times of the selected checks, "(some
-   unknown)" when some never ran), one row per check of the plan with its box (all ticked by default; one box per
-   group, indeterminate when partial; History's is fixed) and its last time "~3.2 s" (CSS spinner while running,
-   boxes disabled). Every change is saved at once; when that fails the box goes back and the error is shown. Run is
-   disabled with nothing selected. Counts by status; the latest stored result is loaded on startup.
-   **Group view**: the Run button and the report buttons; the summary in plain language (`groupSummary`: how many checks
-   failed, warned, passed or did not run, and the most urgent finding: the first error, else the first warning) and a line
-   per check with its ring and summary, or why it did not run; the maps of the group (selector check · case · layer,
-   colour bar, opacity slider), loaded on entering: Thermal the temperature map, Current the current density, Voltage the
-   potential, Switching the hot loop, any other group its first map, each on F.Cu when that scenario or case has it.
-   The map goes away with the view (another group, Overview or another tab) and a choice in the selector lasts until
-   another view is entered. Thermal then lists the energy balance (`#energy-balance`, see "Results") after the parts of the junction check (`#thermal-parts`): temperature, limit,
-   margin and kind ("junction", "board only" without θjb, "heatsink junction"), one row per part with its worst scenario,
-   by margin, with a ring (error below 0 K, warning below 10 K or with a scenario not computed) and the parts not computed
-   at the end (the tooltip says what is missing); a click outlines and frames the footprint. Last, the findings of the
-   group by check (failed checks first), sorted error, warning, info (click: `viewer.showFinding`, see "Checks"; each
-   shows its provenance tags).
-   The copper table of the Environment tab is editable (`copper_um`).
+1. **Environment**: ambient, airflow, air speed (enabled only when forced), copper rise, fab, the convection model in use and
+   the h values of the last run, the worst case, and the copper of each layer (`copper_um`).
+2. **Nets**: name / kind / V max, a filter box and "power and analog only" (on by default; also keeps switching nets).
+   Choosing a row selects the net on the board.
+3. **Currents**: list of cases, each with a ring that is green when its sum is 0, red when not and amber while every current
+   is 0. "New case" asks a name and a net (searchable list: click or Enter chooses, double click also creates the case).
+   "Pick pads": clicking a pad of that net adds an injection row (pad id, amps, in/out; the first is in, the rest out), a pad
+   of another net shows a message. "Free point" stores the clicked point (x, y, topmost visible layer) when it lies on copper
+   of the case net. The injections of the selected case are drawn on the board (green in, orange out) with the running sum.
+   Fault current (default from the fuse). Esc leaves pick mode. The scenario is a text field plus a chip per existing one.
+4. **Parts**: ref / value / P (W) / heatsink / θjb / Tmax / T °C of the heat candidates (plus any part with declared values
+   or on a heatsink); choosing a row zooms to the footprint and outlines it. T °C is, from the latest results, the board
+   temperature under the part, or "Tj" and the junction temperature of a heatsinked part ("Tj ?" with what was missing).
+   Ticking the heatsink box adds a detail row at once (button "θ" by the box; open at first while data is missing, and when
+   Save reports an error in it): θjc, θcs, the heatsink name (placeholder = ref, a chip per existing heatsink) and the θsa of
+   that heatsink, "shared by Q1, Q2" when shared. θsa is one value per heatsink; changing the name moves the part to another
+   one. Transistors have an SOA button that opens a points editor, stored as `soa` in the toml.
 
-Viewer API used by the form: `viewer.selectNet(code)`, `viewer.selectFootprint(ref or [refs])`,
-`viewer.setPicker(fn)` (clicks go to `fn({kind: pad|copper|none, pad, net, netName, x, y, layer})`), `viewer.setTool(fn)` (the same for a
-tool on the board, before the picker),
-`viewer.mark(id, x, y, severity|"in"|"out", r)`, `viewer.clearMarks()`.
+## Review
+
+The check picker (top bar) lists the data still missing with a button to the tab that takes it, All / None with "N of M
+checks, about X s" (the sum of the last times of the selected checks, "(some unknown)" when some never ran) and one box per
+check and per group (History's is fixed); every change is saved at once, and when that fails the box goes back and the error
+is shown. A group shows its summary in plain words (`groupSummary`: how many checks failed, warned, passed or did not run,
+and the most urgent finding), a line per check with its ring and summary or why it did not run, the findings (failed checks
+first; error, warning, note) and, under the board, the map selector (check · case · layer) with opacity and colour scale:
+Thermal opens with the temperature map, Current the current density, Voltage the potential, Switching the hot loop, any
+other group its first map, each on F.Cu when that scenario or case has it. Thermal also lists the part temperatures
+(temperature, limit, margin and kind: "junction", "board only" without θjb, "heatsink junction"; by margin, a click outlines
+the footprint) and the energy balance.
 
 ## Checks
 
@@ -1105,7 +1075,7 @@ mean voltage there; swapping them changes it a little when the two pads differ. 
 copper, ends on different nets or whose copper overlaps, and ends the copper does not join. Its maps (current density, ending at the 99th
 percentile so that the corners of a pad do not hide the rest, and voltage) go to the page and nowhere else: nothing is written.
 
-`cuprum resistance PROJECT END END` prints the value; in the web it is the "Resistance" button over the board (`web/resistance.js`): the two ends are
+`cuprum resistance PROJECT END END` prints the value; in the web it is the "Resistance" button over the board (`ResistanceTool.svelte`): the two ends are
 clicked (a pad, or a point of the copper) or typed, the map is drawn over the board in place of the one of the results, and Clear,
 Close, or reading the board again remove it.
 
@@ -1129,25 +1099,25 @@ Which checks run: the stored selection; `--only a,b` replaces it and `--skip a,b
 each token is a group name (any case) or a check id. An unknown token (the error lists the valid ones) or nothing left to run is
 an error. `run` never writes the toml.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`) followed by the rules `cuprum/fab_rules.py` builds for the board, written over the project's own `.kicad_dru` in a temporary copy of the project.
-The Run tab lists the findings of each group by severity; clicking one calls `viewer.showFinding`. Maps (current density,
+Review lists the findings of each group by severity; clicking one calls `showFinding`. Maps (current density,
 potential, temperature) are overlay images with a colour bar, one selector per case and layer.
 
 ## Report
 
 A finding with `x` and `y` has a thumbnail: an inline SVG of 12 x 9 mm of board around it, in the finding's layer (else the
-first one), with its coordinates. `report.js` draws each layer once from the board JSON and the thumbnails `<use>` it, each
-when it first comes on screen (all of them before printing).
+first one), with its coordinates. `report/thumbs.ts` draws each layer once from the board JSON and the thumbnails `<use>` it,
+each when it first comes on screen (all of them before printing).
 
-`cuprum/report.py` builds the `report.html` of every run (also `cuprum run`) and serves it on `GET /api/report`: one file with
-inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
-its own function scope, and `groups.js`, shared with the Run tab, the same way; then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
-requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.
+`cuprum/report.py` builds the `report.html` of every run (also `cuprum run`) and serves it on `GET /api/report`. It fills the
+template `web/dist/report.html` (a second Vite build, `vite-plugin-singlefile`, from `frontend/src/report.html`: the board,
+finding and legend components of Review, read only) with the title, four JSON blocks (`board`, `results`, `config` = the
+merged inputs, `meta`; `<` escaped) and the third-party licences. One file, no external requests (its CSP allows none).
 Everything below the header is collapsible (`<details>`):
 
 - Header: project, run time, Cuprum git short hash, counts by status and inputs by provenance. The fail, warn, pass and info
   counts are filter toggles (all on at first; a group with nothing left is hidden). A toolbar has "Expand all" and "Collapse all".
 - "Checks that ran": one block per group (open; its line counts the checks by status; under it the summary of the whole
-  group, as in the Run tab, and under Thermal the table of part temperatures, where a click shows the part on the board, and `#energy-balance` (`balanceTable` in `groups.js`): per scenario the rows In (parts,
+  group, as in Review, and under Thermal the table of part temperatures, where a click shows the part on the board, and `#energy-balance` (`balanceBlocks` in `review/tables.ts`): per scenario the rows In (parts,
   copper, total), Out (top and bottom, convection and radiation, total), Error and what is not included;
   opening or closing a group loads no map), one block per check (closed; status
   ring, title, status, number of findings and summary). Opened: the map selector with its colour bar, simulation output, the
@@ -1159,9 +1129,10 @@ Everything below the header is collapsible (`<details>`):
 - "Inputs" (closed): one block per input group, listing every value with its source and why.
 
 A `#check-<id>` address (on load or when it changes) opens that check, turns its filter back on and scrolls to it. The board
-is the same `Viewer` class as in the app, so it zooms and pans. Printing opens every block (`beforeprint`/`afterprint`, plus
+is the same `SvgBoard` class as in the app, so it zooms and pans. Printing opens every block (`beforeprint`/`afterprint`, plus
 CSS for the closed ones), shows every finding whatever the filters, uses a white background, hides the board and shows each
 map as a static picture drawn by `report_static.py` (PIL: outline, the layer's copper, pads, overlay) embedded as a PNG.
-`GET /api/report` also rebuilds the cached file when it is older than `report.py`, `report_static.py` or any of the web
-files inlined in it, so an old run gets the current layout.
-The Run tab has "Open report" (new tab on `/api/report`) and "Save report" (`/api/report?download=1`).
+`GET /api/report` also rebuilds the cached file when it is older than `report.py`, `report_static.py`, the template
+or the licences, so an old run gets the current layout.
+The top bar has "Report" (new tab on `/api/report`) and "Download report" (`/api/report?download=1`); `cuprum report --pdf`
+prints the file with Playwright.

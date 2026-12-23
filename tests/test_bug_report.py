@@ -168,9 +168,9 @@ def test_the_button(tmp_path):
                 browser = pw.chromium.launch(headless=True)
             page = browser.new_page()
             page.goto(login(f"http://127.0.0.1:{srv.server_address[1]}"))
-            page.wait_for_function("window.cuprum.viewer.board")
+            page.wait_for_function("window.cuprum && window.cuprum.viewer.board")
             page.click("#bug-report")
-            assert page.is_visible("#bug-warning") and not page.is_checked("#bug-board")
+            assert page.is_visible("#bug-dialog .warning") and not page.is_checked("#bug-board")
             page.check("#bug-board")
             with page.expect_download() as got:
                 page.click("#bug-download")

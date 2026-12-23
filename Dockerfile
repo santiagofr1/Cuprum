@@ -43,6 +43,8 @@ COPY kicad_plugin /opt/cuprum/kicad_plugin
 COPY frontend/openapi.json /opt/cuprum/frontend/openapi.json
 COPY frontend/src/scales/logic.ts /opt/cuprum/frontend/src/scales/logic.ts
 COPY AGENTS.md CHANGELOG.md cuprum.sh requirements.txt /opt/cuprum/
+# the pictures of tests/visual hold in this image only
+ENV CUPRUM_TEST_IMAGE=1
 RUN chown 1000:1000 /opt/cuprum
 USER 1000
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "pytest"]

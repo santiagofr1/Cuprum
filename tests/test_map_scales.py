@@ -167,7 +167,8 @@ def test_the_report_keeps_the_scale(app):
     text = body.decode()
     drawn = json.loads(re.search(r'id="results-data">(.*?)</script>', text)[1])["checks"][0]["overlays"][0]["colorbar"]
     assert status == 200 and drawn["label"] == "potential · log scale · cividis · out of range hidden"
-    assert (drawn["min"], drawn["max"], drawn["stops"][0][1]) == (1, 40, "#00224e") and "log scale" not in plain
+    assert (drawn["min"], drawn["max"], drawn["stops"][0][1]) == (1, 40, "#00224e")
+    assert "log scale" not in re.search(r'id="results-data">(.*?)</script>', plain)[1]      # the page's own strings aside
     assert ask(port, "/api/report")[1].decode() == plain            # the stored report is not replaced
     for bad in ("x", "[1]", '{"a": {"palette": "jet"}}', '{"potential:0:F.Cu": {"min": 0, "scale": "log"}}'):
         assert ask(port, "/api/report", scales=bad)[0] == 400, bad

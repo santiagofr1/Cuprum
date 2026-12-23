@@ -1,6 +1,6 @@
 <script lang="ts">
   // The tables some groups have: temperatures and energy balance, voltage budget, power tree.
-  import { review } from "../../review/store.svelte";
+  import type { Row } from "../../review/logic";
   import { balanceBlocks, budgetLines, thermalParts, treeSections, VIAS_SHOWN, viaTable, type ViaLine } from "../../review/tables";
 
   const STRINGS = {
@@ -19,18 +19,25 @@
     viasCut: (n: number, all: number) => `The ${n} with the most current of ${all}; the CSV export has all of them.`,
   };
 
-  const parts = $derived(review.current === "Thermal" ? thermalParts(review.storedRows) : []);
-  const balance = $derived(review.current === "Thermal" ? balanceBlocks(review.storedRows) : []);
-  const budget = $derived(review.current === "Voltage" ? budgetLines(review.storedRows) : []);
-  const tree = $derived(review.current === "Current" ? treeSections(review.storedRows) : []);
-  const vias = $derived(review.current === "Current" ? viaTable(review.storedRows) : { lines: [], old: false });
+  let { group, rows, onpart, onvia }: {
+    group: string;
+    rows: Row[];
+    onpart: (ref: string) => void;
+    onvia: (at: { x: number; y: number; net: string; layer: string }, mark: "fail" | "warn" | "info") => void;
+  } = $props();
+
+  const parts = $derived(group === "Thermal" ? thermalParts(rows) : []);
+  const balance = $derived(group === "Thermal" ? balanceBlocks(rows) : []);
+  const budget = $derived(group === "Voltage" ? budgetLines(rows) : []);
+  const tree = $derived(group === "Current" ? treeSections(rows) : []);
+  const vias = $derived(group === "Current" ? viaTable(rows) : { lines: [], old: false });
   let picked = $state("");
   let pickedVia = $state<ViaLine | null>(null);
   const MARK = { pass: "info", warn: "warn", fail: "fail" } as const;
 
   function locate(v: ViaLine) {
     pickedVia = v;
-    review.locate({ x: v.x, y: v.y, net: v.net, layer: v.layers[0] }, MARK[v.status]);
+    onvia({ x: v.x, y: v.y, net: v.net, layer: v.layers[0] }, MARK[v.status]);
   }
 </script>
 
@@ -42,7 +49,7 @@
       <tbody>
         {#each parts as p (p.ref)}
           <tr data-ref={p.ref} data-status={p.status} title={p.note || undefined} class={{ sel: picked === p.ref }}>
-            <td><button type="button" onclick={() => { picked = p.ref; review.focusPart(p.ref); }}>
+            <td><button type="button" onclick={() => { picked = p.ref; onpart(p.ref); }}>
               <span class="dot {p.status}" aria-label={p.status}></span>{p.ref}</button></td>
             {#if p.temp === null}<td class="muted">{STRINGS.notComputed}</td>{:else}<td class="n">{p.temp.toFixed(1)}</td>{/if}
             <td class="n">{p.limit.toFixed(1)}</td>
@@ -78,11 +85,11 @@
       <thead><tr>{#each STRINGS.budgetCols as c (c)}<th>{c}</th>{/each}</tr></thead>
       <tbody>
         {#each budget as r, i (i)}
-          <tr data-load={r.load} data-status={r.status}>
+          <tr class="main" data-load={r.load} data-status={r.status}>
             <td><span class="dot {r.dot}" aria-label={r.status}></span>{r.name}</td>
             <td class="n">{r.voltage}</td><td class="n">{r.drop}</td><td class="n">{r.margin}</td>
           </tr>
-          <tr><td colspan="4" class="muted">{r.note}</td></tr>
+          <tr class="note"><td colspan="4" class="muted">{r.note}</td></tr>
         {/each}
       </tbody>
     </table>

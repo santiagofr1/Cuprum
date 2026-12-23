@@ -6,6 +6,7 @@
   import { review } from "../../review/store.svelte";
   import { tableUrl } from "../../api/client";
   import type { BoardDrawing } from "../../board/drawing";
+  import FindingItem from "./FindingItem.svelte";
   import GroupTables from "./GroupTables.svelte";
   import StatusRing from "./StatusRing.svelte";
 
@@ -23,12 +24,8 @@
     findings: "Findings",
     filters: "Filters",
     severities: { error: "Errors", warning: "Warnings", info: "Notes" } as const,
-    severity: { error: "error", warning: "warning", info: "note" } as const,
     newOnly: "New only",
     accepted: "Show accepted",
-    newTag: "new",
-    acceptedTag: "accepted",
-    schematicOnly: "schematic only",
     none: "No results yet. Press Run.",
     stale: "These findings are from the run before; the new ones come when this one ends.",
     hidden: "The filters hide every finding of this group.",
@@ -56,7 +53,6 @@
   const fixed = (r: Row) => (r.data?.fixed ?? []) as Fixed[];
   const planned = (id: string) => review.plan.find((c) => c.id === id);
   const needs = (r: Row) => (r.status === "skipped" || r.status === "notrun" || !r.status ? (planned(r.id)?.missing ?? []) : []);
-  const place = (w: { layer?: string | null; net?: string | null }) => [w.layer, w.net].filter(Boolean).join(" · ");
   const passed = $derived(review.storedRows.every((r) => r.status === "pass" || r.status === "info"));
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked;
   // a finding of the schematic with nothing to show on the board
@@ -159,18 +155,8 @@
         {#each review.visible as x (x.finding.id)}
           {const f = $derived(x.finding)}
           <li>
-            <button type="button" class="finding sev-{f.severity}" data-id={f.id} title="id {f.id}"
-              aria-current={review.selected === f.id ? "true" : undefined} onclick={() => review.select(f.id, true)}>
-              <span class="num mono">{x.n}</span>
-              <span>
-                <span class="sev">{STRINGS.severity[f.severity]}</span>
-                {#if f.new}<span class="tag new">{STRINGS.newTag}</span>{/if}
-                {#if review.reason(f) !== null}<span class="tag">{STRINGS.acceptedTag}</span>{/if}
-                {#if offBoard(f.where)}<span class="tag sch-only">{STRINGS.schematicOnly}</span>{/if}
-                <span class="msg">{f.message}</span>
-                <span class="muted small block">{x.check.title}{place(f.where) ? ` · ${place(f.where)}` : ""}</span>
-              </span>
-            </button>
+            <FindingItem n={x.n} finding={f} check={x.check.title} accepted={review.reason(f) !== null}
+              offBoard={offBoard(f.where)} current={review.selected === f.id} onclick={() => review.select(f.id, true)} />
           </li>
         {/each}
       </ol>
@@ -180,7 +166,8 @@
         </p>
       {/if}
     {/if}
-    <GroupTables />
+    <GroupTables group={review.current} rows={review.storedRows} onpart={(ref) => review.focusPart(ref)}
+      onvia={(at, mark) => review.locate(at, mark)} />
   {/if}
 </section>
 
@@ -190,7 +177,6 @@
   .review-list > * + * { margin-top: 8px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding-top: 8px; }
   .small { font-size: 12px; }
-  .block { display: block; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .exports { align-items: center; }
   .exports a { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 8px; border: 1px solid var(--line);
@@ -217,16 +203,4 @@
   fieldset label { display: flex; align-items: center; gap: 6px; min-height: var(--target); cursor: pointer; font-size: 13px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  .finding { width: 100%; justify-content: flex-start; align-items: flex-start; text-align: left; gap: 8px; }
-  .finding[aria-current] { border-color: var(--accent); background: #24201a; }
-  .finding > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-  .num { flex: none; min-width: 24px; border: 1.5px solid; border-radius: 4px; text-align: center; font-size: 11px; }
-  .sev-error .num, .sev-error .sev { color: var(--fail); }
-  .sev-warning .num, .sev-warning .sev { color: var(--warn); }
-  .sev-info .num, .sev-info .sev { color: var(--info); }
-  .sev-info .num { border-radius: 12px; }
-  .sev { font-size: 11px; text-transform: uppercase; margin-right: 4px; }
-  .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-right: 4px; color: var(--muted); }
-  .tag.new { color: var(--cmp-new); }
-  .msg { display: block; }
 </style>

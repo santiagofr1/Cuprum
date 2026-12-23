@@ -18,7 +18,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse, RedirectResponse
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
@@ -138,11 +138,11 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
 
     @app.get("/", include_in_schema=False)
     def index():
-        return static("index.html")
+        return static("dist/index.html")            # frontend/, built
 
     @app.get("/new", include_in_schema=False)
-    def new_interface():
-        return static("dist/index.html")            # frontend/, built; needs the token, as "/" leaves it in a cookie
+    def old_address():
+        return RedirectResponse("/", 303)           # where the interface was while the classic one was at "/"
 
     @app.get("/static/{rel:path}", include_in_schema=False)
     def static_file(rel: str):

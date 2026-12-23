@@ -210,11 +210,10 @@ def test_history_new_and_fixed_and_report(tmp_path, subset):
     path = project.dir / "cuprum-results" / second["id"] / "report.html"
     html = path.read_text()
     print(f"report.html: {len(html) / 1e6:.2f} MB")
-    assert not re.search(r"https?://", html)
-    assert not re.search(r'(src|href)="(?!#|data:)', html) and "@import" not in html and "url(http" not in html
+    assert not re.search(r'<(script|link|img)[^>]+(src|href)="(?!data:)', html) and "@import" not in html and "url(http" not in html
+    assert "default-src 'none'" in html                                    # the page may load nothing
     assert html.count('type="application/json"') == 4 and "<canvas" not in html
-    assert 'id="board-data"' in html and "class Viewer" in html and "buildPanel" in html and "import " not in html.split("<script>")[-1]
-    blocks = {m.group(1): json.loads(m.group(2).replace("<\\/", "</")) for m in
+    blocks = {m.group(1): json.loads(m.group(2)) for m in
               re.finditer(r'<script type="application/json" id="(\w+)-data">(.*?)</script>', html, re.S)}
     assert blocks["results"]["id"] == second["id"] and len(blocks["meta"]["static"]) == 1
     assert blocks["meta"]["static"]["hotloop:U16"].startswith("data:image/png;base64,")

@@ -119,8 +119,9 @@ def served(tmp_path, monkeypatch):
     srv.server_close()
 
 
-def test_balance_in_the_run_tab_and_the_report(served):
+def test_balance_in_review_and_in_the_report(served):
     sync_api = pytest.importorskip("playwright.sync_api")
+    from ui_new_common import group, ready, run, step
     store, base, folder = served
     with sync_api.sync_playwright() as pw:
         try:
@@ -131,17 +132,16 @@ def test_balance_in_the_run_tab_and_the_report(served):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(login(base))
-        page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
-        page.locator("#tabs button", has_text="Run").click()
-        page.click("#run-btn")
-        page.wait_for_selector("#report-open", timeout=120000)
+        ready(page, 60000)
+        step(page, "Review")
+        run(page, 120000)
         data = saved(folder)
         thermal = next(r for r in data["checks"] if r["id"] == "thermal.map")
         b = thermal["data"]["scenarios"]["main"]["balance"]
         assert b["in"]["parts"] == pytest.approx(1.5) and b["error"] < 0.01 and abs(b["unplaced"]) < 1e-6
         messages = [f["message"] for f in thermal["findings"]]
         assert any(m.startswith("Energy balance: 1.5 W in (parts 1.5, copper 0)") for m in messages), messages
-        page.locator("#view-nav button", has_text="Thermal").click()
+        group(page, "Thermal")
         page.wait_for_selector("#energy-balance")
         text = page.inner_text("#energy-balance")
         for word in ("In", "Out", "Parts", "Copper", "Top, convection", "Bottom, radiation", "Error", "Not included", "Via barrels"):

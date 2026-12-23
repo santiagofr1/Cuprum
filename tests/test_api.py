@@ -91,7 +91,7 @@ def test_the_address_logs_the_browser_in(served):
     assert get(port, "/api/state", {"Cookie": cookie.split(";")[0]})[0] == 200
     status, headers, _ = get(port, "/?token=wrong-token")
     assert status == 401 and "set-cookie" not in headers
-    assert get(port, "/")[0] == 200 and get(port, "/static/app.js")[0] == 200       # the files of the page are public
+    assert get(port, "/")[0] == 200 and get(port, "/static/dist/app.js")[0] == 200       # the files of the page are public
 
 
 def test_two_instances_have_their_own_token_and_cookie(served, monkeypatch):
@@ -168,7 +168,7 @@ def test_the_token_is_printed_once_at_start_and_never_logged(tmp_path):
 # ---------------------------------------------------------------- the other rules (test_server_safety.py has more)
 def test_host_and_origin_rules_hold_for_every_address(served):
     _srv, port = served
-    for path in ("/", f"/?token={TOKEN}", "/static/app.js", "/openapi.json"):
+    for path in ("/", f"/?token={TOKEN}", "/static/dist/app.js", "/openapi.json"):
         assert get(port, path, {"Host": "evil.example", **AUTH})[0] == 403, path
         assert get(port, path, {"Origin": "http://evil.example", **AUTH})[0] == 403, path
 

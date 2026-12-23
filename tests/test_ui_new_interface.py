@@ -8,6 +8,7 @@ import pytest
 from boards_common import put_run
 from phase5_common import SHOTS, copy_load, TOML5
 from server_common import login
+from ui_new_common import group, layer_box, ready, step, tab  # noqa: E402
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -66,14 +67,6 @@ def page(app, browser):
     assert not errors, errors
 
 
-def ready(page):
-    page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
-
-
-def tab(page, name):
-    page.locator("#tabs button", has_text=name).click()
-
-
 def js(page, expr, arg=None):
     return page.evaluate(expr, arg)
 
@@ -89,10 +82,6 @@ def click_pad(page, pad_id, mm=14):
     mouse_click(page, page.locator(f'#viewer .pads path[data-id="{pad_id}"]'))
 
 
-def layer_box(page, label, root=""):
-    return page.locator(f"{root} .layer-panel label", has_text=label).locator("input")
-
-
 def shown(page, expr):
     return js(page, f"getComputedStyle({expr}).display !== 'none'")
 
@@ -100,6 +89,7 @@ def shown(page, expr):
 # ---------------------------------------------------------------- layer panel (#9)
 def test_layer_panel(page, app):
     v = "window.cuprum.viewer"
+    js(page, f"{v}.zoomTo(120, 100, 20)")                  # references show when zoomed in enough
     for label, node in (("F.Cu", "gCopper['F.Cu']"), ("B.Cu", "gCopper['B.Cu']"), ("Pads", "gPads"), ("Vias", "gVias"), ("Parts", "gFoot"),
                         ("References", "refEls[0]"), ("Maps", "gOverlay")):
         mouse_click(page, layer_box(page, label))
@@ -113,8 +103,7 @@ def test_layer_panel(page, app):
     mouse_click(page, layer_box(page, "Parts"))
     # the map of one layer hides with the layer, also when it is mounted while the layer is off
     mouse_click(page, layer_box(page, "B.Cu"))
-    tab(page, "Run")
-    page.click("#view-nav button[data-view='Current']")
+    group(page, "Current")
     page.select_option("#map-select", index=1)
     stored = page.locator("#viewer [data-overlay='results']")
     assert stored.count() == 1 and stored.evaluate("n => n.style.display") == "none"
@@ -169,7 +158,7 @@ def test_view_from_below(page):
     assert js(page, f"{v}.netName.get({v}.selectedNet)") == "/V_Load"
     pad = js(page, f"{v}.gPads.querySelector('path.far').dataset.id")
     js(page, f"{v}.setPicker((i) => {{ window.picked = i }})")
-    js(page, f"{v}.visible.vias = false, {v}._applyVisibility()")
+    js(page, f"{v}.visible.vias = false, {v}.applyVisibility()")
     click_pad(page, pad, 3)
     assert js(page, "window.picked.pad") == pad
     # a reload that resets the view also resets the order and the checkbox
@@ -183,7 +172,7 @@ def test_highlight_stays_under_parts(page):
     click_pad(page, "J1.3")
     assert js(page, f"{v}.netName.get({v}.selectedNet)") == "GND"
     order = js(page, f"[...{v}.root.children].map(n => n.dataset.layer ? 'cu' : n.getAttribute('class'))")
-    assert order == ["outline-g", "cu", "cu", "hl", "vias", "pads", "footprints", "overlays", "refs", "marks"]
+    assert order == ["outline-g", "cu", "cu", "hl", "vias", "pads", "footprints", "overlays", "refs", "marks", "markers", "pins"]
     mouse_click(page, layer_box(page, "View from below"))
     assert js(page, f"[...{v}.root.children].map(n => n.dataset.layer ? 'cu' : n.getAttribute('class'))") == order
     path = page.locator("#viewer .hl path").last
@@ -194,7 +183,7 @@ def test_highlight_stays_under_parts(page):
     assert ringed == ["rgb(255, 255, 255)", "2px"]
     assert page.locator("#viewer .vias circle.via-hi").first.evaluate("n => getComputedStyle(n).stroke") == "rgb(255, 255, 255)"
     ref = page.locator("#viewer .refs .ref-text").first
-    assert ref.evaluate("n => { const s = getComputedStyle(n); return [s.paintOrder, s.stroke, s.pointerEvents] }") == ["stroke", "rgb(17, 17, 17)", "none"]
+    assert ref.evaluate("n => { const s = getComputedStyle(n); return [s.paintOrder, s.stroke, s.pointerEvents] }") == ["stroke", "rgb(18, 20, 24)", "none"]
     assert "scale(-1 1)" in ref.get_attribute("transform")
 
 
@@ -240,7 +229,7 @@ def test_click_away_and_escape_deselect(page):
     # Escape with the focus in a field of the side panel
     click_pad(page, "J1.2")
     tab(page, "Nets")
-    mouse_click(page, page.locator("#tab-body input.filter"))
+    mouse_click(page, page.locator("input.filter"))
     page.keyboard.type("gnd")
     page.keyboard.press("Escape")
     assert js(page, sel) is None
@@ -258,8 +247,8 @@ def test_click_away_and_escape_deselect(page):
 def test_new_case_net_chooser(page):
     tab(page, "Currents")
     page.click("#case-new")
-    search, options = page.locator("#tab-body input[type=search]"), page.locator("#tab-body select.wide option")
-    selected = lambda: page.locator("#tab-body select.wide").evaluate("s => s.selectedIndex")
+    search, options = page.locator("#case-search"), page.locator(".panel-box select.wide option")
+    selected = lambda: page.locator(".panel-box select.wide").evaluate("s => s.selectedIndex")
     chosen = lambda: page.inner_text("#case-net-chosen")
     assert selected() == -1 and chosen() == "No net chosen"
     mouse_click(page, search)
@@ -269,7 +258,7 @@ def test_new_case_net_chooser(page):
     mouse_click(page, page.locator("#case-name"))
     page.keyboard.type("Chosen")
     page.click("#case-create")                                      # several matches and none chosen
-    assert "choose a net" in page.inner_text("#tab-body .msg.err")
+    assert "choose a net" in page.inner_text(".panel-box .msg.err")
     second = options.nth(1).inner_text()
     mouse_click(page, options.nth(1))
     assert search.input_value() == second and chosen() == f"Net: {second}" and options.count() == total and selected() == 1
@@ -362,7 +351,7 @@ def test_zero_sum_and_default_directions(page, app):
     page.click("#case-new")
     mouse_click(page, page.locator("#case-name"))
     page.keyboard.type("Zero")
-    mouse_click(page, page.locator("#tab-body input[type=search]"))
+    mouse_click(page, page.locator("#case-search"))
     page.keyboard.type("v_load")
     page.keyboard.press("Enter")
     page.click("#case-create")
@@ -381,7 +370,7 @@ def test_zero_sum_and_default_directions(page, app):
     assert directions() == ["in", "out", "out"]
     assert total.inner_text() == "Sum: 0 A · enter the amps of each point" and total.get_attribute("class") == "sum warn"
     assert "warn" in case.get_attribute("class")
-    assert case.locator(".dot").evaluate("n => getComputedStyle(n).backgroundColor") == "rgb(210, 153, 34)"
+    assert case.locator(".dot").evaluate("n => getComputedStyle(n).borderTopColor") == "rgb(232, 176, 79)"
     js(page, "window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "d_all_zero.png"))
     page.click("#pick-pads")
@@ -412,11 +401,11 @@ def test_zero_sum_and_default_directions(page, app):
 
 
 # ---------------------------------------------------------------- reload in the Run tab (#18)
-def test_reload_in_the_run_tab_keeps_its_panel(page):
-    tab(page, "Run")
-    page.wait_for_selector("#run-bar")
-    with page.expect_response("**/api/config") as got:              # the form loads again, drawing the panel
+def test_reload_in_review_keeps_its_panel(page):
+    group(page, "Current")
+    page.wait_for_selector("#group-view")
+    with page.expect_response("**/api/config") as got:              # the settings are read again
         page.click("#reload")
     got.value.finished()
     page.wait_for_timeout(1000)
-    assert page.locator("#view-nav").count() == 1 and page.locator("#check-rows .check-row").count() > 0
+    assert page.locator("#group-view[data-group='Current'] .check").count() > 0 and page.locator("#map-select option").count() == 2

@@ -32,6 +32,11 @@
 
   let tablist = $state.raw<HTMLDivElement>();
 
+  // the row scrolls: a tab opened from elsewhere is brought into it
+  $effect(() => {
+    tablist?.querySelector(`#tab-${settings.tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+
   async function key(e: KeyboardEvent) {
     const n = STRINGS.tabs.length;
     const to = { ArrowRight: (settings.tab + 1) % n, ArrowLeft: (settings.tab + n - 1) % n, Home: 0, End: n - 1 }[e.key];

@@ -154,6 +154,7 @@ def test_without_heat_sources(tmp_path):
 
 # ---------------------------------------------------------------- the Parts tab (headless browser)
 sync_api = pytest.importorskip("playwright.sync_api")
+from ui_new_common import group, ready, run, tab  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -185,13 +186,9 @@ def page(app):
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         pg.errors = errors
         pg.goto(login(app[0]))
-        pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
+        ready(pg)
         yield pg
         browser.close()
-
-
-def tab(page, name):
-    page.locator("#tabs button", has_text=name).click()
 
 
 def main_row(page, ref):
@@ -208,11 +205,8 @@ def number(page, ref, label):
 
 
 def enter(page, locator, text):
-    locator.click()
-    page.keyboard.press("Control+a")
-    page.keyboard.press("Delete")
-    if text:
-        page.keyboard.type(text)
+    """Replace what a field holds. (In the grid a click selects the cell, so keys would act on the selection.)"""
+    locator.fill(text)
 
 
 def power(page, ref):
@@ -225,7 +219,7 @@ def fits(page):
 
 
 def source(locator):
-    return locator.evaluate("n => n.closest('.ring').dataset.source")
+    return locator.evaluate("n => n.closest('.field').querySelector('[data-source]').dataset.source")
 
 
 def save(page):
@@ -279,8 +273,7 @@ def test_heatsink_detail_row(page, app):
     assert data["heatsinks"] == {"main": {"theta_sa": 0.4}} and data["run"] == {"checks": ["thermal.map", "thermal.junction"]}
     assert data["parts"]["Q2"] == {"heatsink": True, "power_w": 50, "theta_jc": 0.5, "theta_cs": 0.5, "sink": "main"}
     assert page.locator("#dirty.clean").count() == 1
-    assert not detail(page, "Q1").is_visible()                                      # complete now: closed until asked for
-    main_row(page, "Q1").locator("button.hs-toggle").click()
+    assert detail(page, "Q1").is_visible()                                          # as it was left, complete or not
     assert number(page, "Q1", "sa").input_value() == "0.4" and source(number(page, "Q1", "sa")) == "declared"
     page.screenshot(path=str(SHOTS / "cuprum_heatsink_parts.png"))
 
@@ -292,7 +285,7 @@ def test_heatsink_detail_row(page, app):
     save(page)
     assert detail(page, "Q1").is_visible()
     for path in ("heatsinks.main.theta_sa", "parts.Q1.theta_cs"):
-        assert detail(page, "Q1").locator(f".ring.has-err[data-path='{path}'] + .field-err").inner_text() == "Must be a finite number ≥ 0"
+        assert detail(page, "Q1").locator(f".field.has-err[data-path='{path}'] .field-err").inner_text() == "Must be a finite number ≥ 0"
     page.screenshot(path=str(SHOTS / "cuprum_heatsink_error.png"))
     assert detail(page, "Q1").is_visible()
     for sa in ("0.45", "0.4"):                                                      # typing does not close the row
@@ -301,17 +294,13 @@ def test_heatsink_detail_row(page, app):
         assert detail(page, "Q1").is_visible()
         save(page)
         page.wait_for_selector("#form-status.ok")
-        if not detail(page, "Q1").is_visible():
-            main_row(page, "Q1").locator("button.hs-toggle").click()
     assert tomllib.loads((app[1] / "cuprum.toml").read_text())["heatsinks"] == {"main": {"theta_sa": 0.4}}
 
 
 def test_junction_temperature_in_the_parts_tab(page, app):
-    tab(page, "Run")
-    page.click("#run-btn")
-    page.wait_for_selector("#counts", timeout=180000)
-    page.wait_for_selector(".check-row[data-check='thermal.junction'][data-status='warn']")   # Tj 120 °C, 5 K under the limit
-    page.click("#view-nav button[data-view='Thermal']")
+    group(page, "Thermal")
+    run(page, 180000)
+    page.wait_for_selector("#group-view .check[data-check='thermal.junction'][data-status='warn']")   # Tj 120 °C, 5 K under the limit
     finding = page.locator("#findings .finding", has_text="Q1 (").filter(has_text="junction 120 °C").first
     finding.click()
     assert page.locator("#viewer [data-mark='finding']").count() == 1

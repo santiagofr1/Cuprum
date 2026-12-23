@@ -11,10 +11,13 @@
   browser it opens already has. Scripts send `Authorization: token <token>`; `CUPRUM_TOKEN` keeps the same one across starts.
 - The server is FastAPI on uvicorn (new requirements) and publishes its OpenAPI at `/openapi.json`. Its addresses and answers
   are as before.
+- The new interface is the one at `/`; the old one is gone and `/new` redirects to `/`.
+- The HTML report is built from the same components as the interface, still one file that works from disk with no
+  network. `cuprum report --pdf` writes it as a PDF when Playwright is installed.
 
 ### Added
 
-- Spreadsheet tables in the new interface (Setup) for nets, parts, loads and heatsinks (the last two are new tabs):
+- Spreadsheet tables in Setup for nets, parts, loads and heatsinks (the last two are new tabs):
   arrows, Enter, F2, Escape and Tab, ranges with Shift or the mouse, copy and paste with Excel and LibreOffice, sort and
   filter per column. A value the schema refuses (a decimal comma, out of range, an unknown pad) stays in its cell with
   why and is not applied; the rest of the paste is.
@@ -55,11 +58,11 @@
   every current computed while you edit, before saving. Add and remove blocks, pick their pads on the board or search them,
   give a current per scenario, confirm proposed and inferred values, and see what is missing to compute the tree. New address:
   `POST /api/tree`, which computes the tree of unsaved settings.
-- A preview of the new interface at `/new` (link in the page): project picker, board view with layers and net selection, the
-  Setup forms and bug report. Running from git needs no Node.
-- Setup in the new interface: the Environment, Nets, Parts and Currents forms and the resistance tool, with the same
-  `cuprum.toml` as the current ones. Limits, choices and help come from the schema of the file; every value has a chip with
-  its source and why, the step says how many are missing, and leaving with unsaved changes asks first.
+- A new interface (Svelte) with the steps Setup, Review and Compare: project picker, board view with layers and net
+  selection, the settings forms and the bug report. Running from git needs no Node.
+- Setup: the Environment, Nets, Parts and Currents forms and the resistance tool. Limits, choices and help come from the
+  schema of `cuprum.toml`; every value has a chip with its source and why, the step says how many are missing, and leaving
+  with unsaved changes asks first.
 - KiCad plugin: a "Check with Cuprum" button in the PCB editor saves the board and opens Cuprum on the project, using the
   one already running for it. Install it with `cuprum plugin install` and enable the KiCad API. New requirement: kicad-python.
 - "Show in KiCad" on a finding selects its parts or copper in the PCB editor and zooms to them.

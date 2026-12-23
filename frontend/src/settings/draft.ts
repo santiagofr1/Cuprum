@@ -30,13 +30,27 @@ export interface Draft {
   currents: Case[];
   parts: Record<string, Table>;
   heatsinks: Record<string, Table>;
+  sources: Record<string, Table>;
+  regulators: Record<string, Table>;
+  loads: Record<string, Table>;
+  links: Record<string, Table>;
 }
+
+/** The tables of the power tree. */
+export const TREE = ["sources", "regulators", "loads", "links"] as const;
+export type Group = (typeof TREE)[number];
+export const TREE_REQUIRED: Partial<Record<Group, string[]>> = {
+  sources: ["supply", "ground", "volts"],
+  loads: ["supply", "ground", "amps"],
+};
 
 /** A value as the server resolved it: what the form shows while the draft says nothing. */
 export interface State {
   value: unknown;
   source: string;
   why: string;
+  /** Say `source` though there is no value: an optional field, or one taken from somewhere the form does not see. */
+  keep?: boolean;
 }
 
 export function clone<T>(value: T): T {
@@ -64,7 +78,10 @@ function keepMarks<T extends object>(out: T, src: { proposed?: string[] } | unde
 
 /** Draft -> what the server stores: no empty tables, no zero fault current. */
 export function normalize(d: Partial<Draft>): Draft {
-  const out: Draft = { environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {} };
+  const out: Draft = {
+    environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
+    sources: {}, regulators: {}, loads: {}, links: {},
+  };
   for (const [k, v] of Object.entries(d.environment || {})) {
     if (!given(v) || k === "proposed") continue;
     if (k === "copper_um") {
@@ -81,6 +98,13 @@ export function normalize(d: Partial<Draft>): Draft {
       if (Object.keys(f).length) out[key][name] = keepMarks(f, s);
     }
   }
+  for (const key of TREE) {
+    for (const [name, s] of Object.entries(d[key] || {})) {
+      const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
+      // a source or a load without values is still there (saving says what it needs); the others say nothing
+      if (Object.keys(f).length || key === "sources" || key === "loads") out[key][name] = keepMarks(f, s);
+    }
+  }
   for (const c of d.currents || []) {
     const o: Case = { name: c.name, net: c.net, injections: c.injections.map((i) => ({ ...i })) };
     if (c.fault_amps || c.proposed?.includes("fault_amps")) o.fault_amps = c.fault_amps || 0;
@@ -92,6 +116,24 @@ export function normalize(d: Partial<Draft>): Draft {
 
 export function isDirty(draft: Draft, declared: unknown): boolean {
   return canon(normalize(draft)) !== canon(normalize(declared as Partial<Draft>));
+}
+
+/** The body of PUT /api/config: a table of the tree goes only when it differs from the loaded one ({} when its last
+ *  entry was removed), and the server keeps the saved one otherwise. */
+export function saveBody(draft: Draft, declared: unknown): Partial<Draft> {
+  const out: Partial<Draft> = normalize(draft);
+  const loaded = normalize(declared as Partial<Draft>);
+  for (const key of TREE) if (canon(out[key]) === canon(loaded[key])) delete out[key];
+  return out;
+}
+
+/** The body of POST /api/tree: the four tables, without the entries the server would refuse as incomplete. */
+export function previewBody(draft: Draft): Pick<Draft, Group> {
+  const all = normalize(draft);
+  const complete = (key: Group, t: Table) =>
+    (TREE_REQUIRED[key] ?? []).every((k) => k in t) && (key !== "links" || "a" in t === "b" in t);
+  return Object.fromEntries(TREE.map((key) =>
+    [key, Object.fromEntries(Object.entries(all[key]).filter(([, t]) => complete(key, t)))])) as Pick<Draft, Group>;
 }
 
 // ---- access by path: arrays of keys and indices ----
@@ -159,7 +201,7 @@ export function fieldView(draft: Draft, loaded: object, path: Path, state: State
   if (own !== undefined) return { value, source: "declared", why: canon(own) === canon(before) ? state.why : "edited" };
   // the cases move when one is deleted: their index says nothing about what was there
   if (before !== undefined && path[0] !== "currents") return { value: null, source: "missing", why: "removed: the file will not say it" };
-  return given(value) ? { value, source: state.source, why: state.why } : { value: null, source: "missing", why: state.why };
+  return given(value) || state.keep ? { value: value ?? null, source: state.source, why: state.why } : { value: null, source: "missing", why: state.why };
 }
 
 /** The values of the forms that nothing gives (source "missing") and the draft does not give either. */
@@ -176,6 +218,12 @@ export function missingCount(config: Settings, draft: Draft): number {
     const mounted = (getPath(draft, ["parts", p.ref, "heatsink"]) ?? p.heatsink.value) === true;
     for (const k of ["power_w", "heatsink", "t_max_c"] as const) count(["parts", p.ref, k], p[k]);
     for (const k of mounted ? (["theta_jc", "theta_cs"] as const) : (["theta_jb"] as const)) count(["parts", p.ref, k], p[k]);
+  }
+  for (const key of TREE) {
+    for (const table of Object.values(draft[key])) {
+      n += (TREE_REQUIRED[key] ?? []).filter((k) => !given(table[k])).length;
+      if (key === "links" && given(table.a) !== given(table.b)) n++;
+    }
   }
   return n;
 }

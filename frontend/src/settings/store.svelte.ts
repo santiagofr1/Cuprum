@@ -4,7 +4,7 @@ import * as api from "../api/client";
 import type { BoardDrawing } from "../board/drawing";
 import type { CaseMemory } from "./currents";
 import {
-  clone, isDirty, missingCount, normalize, type Draft, type Settings,
+  clone, isDirty, missingCount, normalize, previewBody, saveBody, type Draft, type Settings,
 } from "./draft";
 
 export interface FieldError {
@@ -19,6 +19,8 @@ export interface CurrentsUi extends CaseMemory {
   creating: boolean;
   others: boolean;
 }
+
+export type Tree = Settings["tree"];
 
 export type Status = { kind: "saving" } | { kind: "saved"; path: string } | { kind: "conflict"; message: string } | null;
 
@@ -41,6 +43,12 @@ export class SettingsStore {
   loadError = $state("");
   cur = $state.raw(new CurrentsState());
   tab = $state(0);
+  /** The id of the selected node of the power tree. */
+  treeSel = $state<string | null>(null);
+  /** The power tree of the draft (POST /api/tree) and what was wrong with its values. */
+  tree = $state.raw<Tree | null>(null);
+  treeErrors = $state.raw<FieldError[]>([]);
+  private treeSeq = 0;
   dirty = $derived(!!this.config && isDirty(this.draft, this.config.declared));
   missing = $derived(this.config ? missingCount(this.config, this.draft) : 0);
   /** The "Confirm" of everything now on screen. */
@@ -60,12 +68,36 @@ export class SettingsStore {
     this.loadError = "";
     this.cur = new CurrentsState();
     this.tab = 0;
+    this.treeSel = null;
+    this.clearTree();
+  }
+
+  private clearTree(): void {
+    this.treeSeq++;
+    this.tree = null;
+    this.treeErrors = [];
+  }
+
+  async preview(): Promise<void> {
+    if (!this.config) return;
+    const mine = ++this.treeSeq;
+    try {
+      const tree = await api.previewTree(previewBody(clone(this.draft)));
+      if (mine !== this.treeSeq) return;
+      this.tree = tree;
+      this.treeErrors = [];
+    } catch (e) {
+      if (mine !== this.treeSeq) return;
+      const body = e instanceof api.ApiError ? (e.body as { errors?: FieldError[] } | null) : null;
+      this.treeErrors = body?.errors ?? [{ path: "", message: `Could not compute the tree: ${(e as Error).message}` }];
+    }
   }
 
   private adopt(config: Settings): void {
     this.config = config;
     this.draft = normalize(clone(config.declared) as Partial<Draft>);
     this.errors = [];
+    this.clearTree();
   }
 
   async load(): Promise<void> {
@@ -90,7 +122,7 @@ export class SettingsStore {
     const mine = this.seq;
     this.status = { kind: "saving" };
     try {
-      const config = await api.putConfig({ ...normalize(clone(this.draft)), base_revision: this.config.toml_revision });
+      const config = await api.putConfig({ ...saveBody(clone(this.draft), this.config.declared), base_revision: this.config.toml_revision });
       if (mine !== this.seq) return;
       this.adopt(config);
       this.cur.proposed.clear(); // what was saved is confirmed
@@ -111,7 +143,8 @@ export class SettingsStore {
   }
 
   errorsAt(path: string): FieldError[] {
-    return this.errors.filter((e) => e.path === path);
+    const found = [...this.errors, ...this.treeErrors].filter((e) => e.path === path);
+    return found.filter((e, i) => found.findIndex((o) => o.message === e.message) === i);
   }
 
   selectNet(name: string): void {

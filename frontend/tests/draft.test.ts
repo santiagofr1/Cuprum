@@ -9,7 +9,10 @@ const missing = { value: null, source: "missing", why: "" };
 
 describe("normalize", () => {
   it("gives every table of an empty draft", () => {
-    expect(normalize({})).toEqual({ environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {} });
+    expect(normalize({})).toEqual({
+      environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
+      sources: {}, regulators: {}, loads: {}, links: {},
+    });
   });
 
   it("drops null and undefined values and empty tables", () => {

@@ -73,7 +73,7 @@ def _parsed(body):
 def _gives(model, *errors, **content):
     """`responses` of a route for the OpenAPI: what 200 holds and which errors it answers with."""
     out = {200: {"model": model, **content} if model else content}
-    out.update({status: {"model": m.Errors if status == 400 and model is m.Settings else m.Error} for status in (401, 403, *errors)})
+    out.update({status: {"model": m.Errors if status == 400 and model in (m.Settings, m.PowerTree) else m.Error} for status in (401, 403, *errors)})
     return out
 
 
@@ -251,6 +251,20 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         except Conflict as e:
             return reply({"error": str(e), "conflict": True}, 409)
         return reply(view.to_dict())
+
+    @app.post("/api/tree", dependencies=project, responses=_gives(m.PowerTree, 400, 409),
+              openapi_extra=_takes("DeclaredSettings"))
+    def preview_tree(body: bytes = Depends(raw_body)):
+        """The power tree of settings that are not saved: the body of PUT /api/config without base_revision. Writes
+        nothing and holds no lock while it solves."""
+        try:
+            raw = json.loads(body or b"{}")
+        except ValueError:
+            return reply({"errors": [{"path": "", "message": "Invalid JSON"}]}, 400)
+        try:
+            return reply(session.preview_tree(raw))
+        except Invalid as e:
+            return reply({"errors": e.errors}, 400)
 
     @app.get("/api/infer", dependencies=project, responses=_gives(m.Inference, 409))
     def get_inference():

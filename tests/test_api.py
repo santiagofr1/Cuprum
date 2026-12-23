@@ -292,3 +292,31 @@ def test_stopping_ends_an_open_stream_of_events(tmp_path, monkeypatch, capfd):
     assert r.read() == b""
     c.close()
     assert "Traceback" not in capfd.readouterr().err
+
+
+def test_the_tree_is_previewed_without_saving(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = copy_board(tmp_path, "tree")
+    toml = folder / "cuprum.toml"
+    before = toml.read_bytes()
+    srv, port = serve(Session.open(folder))
+    try:
+        def post(body):
+            status, data = raw(port, "POST", "/api/tree", body=json.dumps(body).encode(), headers=JSON)
+            return status, json.loads(data)
+
+        status, saved = post({})
+        TypeAdapter(models.PowerTree).validate_python(saved)
+        assert status == 200 and {n["name"] for n in saved["nodes"]} == {"input", "U1", "U2", "logic5", "logic3"}
+        loads = {"big": {"supply": ["J2.1"], "ground": ["J2.2"], "amps": 2}}
+        status, tree = post({"loads": loads})
+        nodes = {n["id"]: n for n in tree["nodes"]}
+        assert status == 200 and nodes["load:big"]["amps"] == {"main": 2} and "load:logic5" not in nodes
+        assert nodes["regulator:U1"]["amps_out"]["main"] == pytest.approx(2.005)    # U2 only takes its quiescent current
+        assert post({"sources": {}, "loads": {}, "regulators": {}})[1]["nodes"] == []
+        status, out = post({"loads": {"big": dict(loads["big"], amps=-1)}})
+        assert status == 400 and [e["path"] for e in out["errors"]] == ["loads.big.amps"]
+        TypeAdapter(models.Errors).validate_python(out)
+        assert toml.read_bytes() == before
+    finally:
+        stop(srv)

@@ -14,6 +14,10 @@
 
 ### Added
 
+- Power tree editor in the new interface (Setup, first tab): sources, regulators, series links and loads as a graph, with
+  every current computed while you edit, before saving. Add and remove blocks, pick their pads on the board or search them,
+  give a current per scenario, confirm proposed and inferred values, and see what is missing to compute the tree. New address:
+  `POST /api/tree`, which computes the tree of unsaved settings.
 - A preview of the new interface at `/new` (link in the page): project picker, board view with layers and net selection, the
   Setup forms and bug report. Review and Compare are still in the current interface. Running from git needs no Node.
 - Setup in the new interface: the Environment, Nets, Parts and Currents forms and the resistance tool, with the same

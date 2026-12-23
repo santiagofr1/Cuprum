@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Board, Pad } from "../api/client";
+  import TreeInspector from "./settings/TreeInspector.svelte";
 
   const STRINGS = {
     title: "Inspector",
@@ -12,7 +13,12 @@
     noNet: "no net",
   };
 
-  let { board, net, pad }: { board: Board | null; net: number | null; pad: Pad | null } = $props();
+  let { board, net, pad, tree = false }: {
+    board: Board | null;
+    net: number | null;
+    pad: Pad | null;
+    tree?: boolean; // a block of the power tree is selected: its fields instead of the net
+  } = $props();
 
   const netName = $derived(board?.nets.find((n) => n.code === net)?.name || STRINGS.noNet);
   const hasNet = $derived(netName !== STRINGS.noNet);
@@ -21,7 +27,9 @@
 
 <aside aria-label={STRINGS.title}>
   <h2>{STRINGS.title}</h2>
-  {#if board && net !== null}
+  {#if board && tree}
+    <TreeInspector {board} />
+  {:else if board && net !== null}
     <dl>
       {#if pad}<dt>{STRINGS.pad}</dt><dd class="mono" data-field="pad">{pad.id}</dd>{/if}
       <dt>{STRINGS.net}</dt><dd class="mono" data-field="net">{netName}</dd>

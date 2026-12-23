@@ -37,6 +37,7 @@ cuprum.sh                 launcher: creates .venv (on its own, python3 3.11 or n
                           runs python -m cuprum "$@"
                           `--docker` (anywhere in the arguments) runs the same in the image instead, see "Docker"
 requirements.txt          what the program needs
+kicad_plugin/             the KiCad plugin, "Check with Cuprum" (see "KiCad")
 Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
   __main__.py             python -m cuprum
@@ -50,6 +51,8 @@ cuprum/
                           inferred, cached board JSON, last results), settings, runs (Job), results, the other actions
   settings_patch.py       a partial change of cuprum.toml merged by name; what a person declared is kept from proposed ones
   export.py               a run as JSON, CSV, SARIF 2.1.0 or JUnit
+  kicad.py                a running KiCad over its IPC API: show a finding, DRC markers (see "KiCad"); instances.py: the
+                          servers that are running; kicad_install.py: `plugin install`
   picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
   model/board.py          BoardModel and its parts (layers, tracks, vias, zones, pads, footprints): plain data in mm, the only
                           board the rest of the program sees; copper(net, layer) and mask_openings(layer), worked out once
@@ -148,7 +151,7 @@ it serves the files of `web/` and the API. It holds one `Session` and no logic o
 
 1. `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else: 403; an HTTP/1.1 request without it: 400).
 2. An `Origin` header must be `http://` plus one of those (`null` too: 403).
-3. Everything but `GET`/`HEAD` of `/` and `/static/*` needs the **session token**: the cookie, or `Authorization: token <token>`; else
+3. Everything but `GET`/`HEAD` of `/`, `/static/*` and `/api/hello` (see "KiCad") needs the **session token**: the cookie, or `Authorization: token <token>`; else
    401. That covers every `/api` address, `/openapi.json` and any unknown one. A token is compared in constant time.
 4. A POST, PUT or DELETE with a body (a `Content-Length` above 0 or a `Transfer-Encoding`) must be `application/json` (415; an invalid
    `Content-Length`: 400). A POST without a body needs no content type.
@@ -223,7 +226,7 @@ endpoint answers 409 `{error: "No project loaded"}`. The server holds one `Sessi
 
 ## Session (session.py)
 
-The entry point of the command line, the web server and the clients to come; no HTTP in it. `Session()` is empty;
+The entry point of the command line, the web server and the MCP server; no HTTP in it. `Session()` is empty;
 `Session.open(path, load=True)` takes a folder, `.kicad_pro`, `.kicad_pcb` or snapshot (`load=False` reads the board only when
 something needs it, so `list`, `validate` and `snapshot` do not). The loaded project is one `State` object swapped under
 `lock`; `toml_lock` covers writes of `cuprum.toml` and the start of a run, and no lock is held while a run works.
@@ -246,7 +249,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
 | `bug_report(path, board)` | the zip of "Logs and bug reports" |
 | `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
-| `kicad_status()`, `show_in_kicad(id, run)` | "KiCad (kicad.py, kicad_plugin/)" |
+| `kicad_status()`, `show_in_kicad(id, run)`, `mark_in_kicad(run)`, `clear_kicad_markers()` | "KiCad (kicad.py, kicad_plugin/)" |
 
 **Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
 name, `[[currents]]` by `name` (`{name, remove: true}` removes a case), `copper_um` by layer; `None` removes a key or an entry.
@@ -291,6 +294,14 @@ point, the nearest of each of its nets, on its layer for tracks (nets may be nam
 all tracks, vias and pads of its nets. Then `zoomFitSelection`. With nothing to select, the selection is left alone and the
 message gives the coordinates. `GET /api/kicad` says whether the board is reachable, and only then the Run tab shows "Show
 in KiCad" on the findings that name a place; `POST /api/kicad/show {id, run}` does it (409 with the reason when it cannot).
+
+**DRC markers** (`mark`): the errors and warnings of a run that have a place on the board (accepted ones and notes are not
+put), errors first and at most 100 (each is an undo step), with `Cuprum <check>: <message>` as text, the position of the
+finding (else of the first object it selects) and up to 4 of those objects. The markers put before are deleted, the new
+ids kept in the Session, and the DRC dialog is opened; one that was already open shows them when reopened. KiCad does not
+write markers in the board file, but the editor counts the board as changed. "Run DRC" replaces them, and after a restart of
+Cuprum they can only be removed in KiCad ("Delete All Markers"). The Run tab has "Mark in KiCad" and "Clear marks" when
+the board is reachable; `POST /api/kicad/markers {run}` and `DELETE /api/kicad/markers` do it.
 
 `kicad_plugin/` (`plugin.json`, `check_with_cuprum.py`, icons, `requirements.txt`) is copied by `cuprum plugin install`
 (`kicad_install.py`) to `<documents>/kicad/10.0/plugins/com.github.santiagofr1.cuprum` (`~/.local/share/kicad/10.0/plugins`

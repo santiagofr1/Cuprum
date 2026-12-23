@@ -65,7 +65,8 @@ def test_the_pour_keeps_its_clearance(board):
 
 def test_nothing_uses_the_library_kicad_11_removes():
     for path in (REPO / "cuprum").rglob("*.py"):
-        assert "pcbnew" not in path.read_text(), path
+        text = path.read_text().replace('"pcbnew.DRCTool.runDRC"', "")     # the name of an action of the editor (kicad.py)
+        assert "pcbnew" not in text, path
 
 
 def test_copper_drawn_as_a_graphic(tmp_path):

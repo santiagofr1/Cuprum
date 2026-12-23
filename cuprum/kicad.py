@@ -1,4 +1,5 @@
-"""A running KiCad over its IPC API (kicad-python): select and zoom to the objects of a finding (cross-probing).
+"""A running KiCad over its IPC API (kicad-python): select and zoom to the objects of a finding (cross-probing), and put
+the errors and warnings of a run in its DRC markers.
 
 The connection is made from the Cuprum server, so it needs KiCad on the same computer, its API enabled (Preferences >
 Plugins) and the board of the project open in the PCB editor. No other board is ever touched. kicad-python is imported when
@@ -13,6 +14,9 @@ from pathlib import Path
 TIMEOUT_MS = 5000
 NEAR_MM = 1.0               # copper this close to the point of a finding is what it is about
 ZOOM = "common.Control.zoomFitSelection"
+DRC_DIALOG = "pcbnew.DRCTool.runDRC"      # opens the dialog; nothing runs until its button is pressed
+MARKERS = 100                             # each one is an undo step of the editor
+MARKER_ITEMS = 4                          # as many as a violation of KiCad names
 
 
 class KiCadError(Exception):
@@ -155,3 +159,61 @@ def show(kicad, board, finding, layers=None):
     except Exception as e:              # busy (a tool or dialog is active), closed meanwhile
         raise KiCadError(f"KiCad did not answer: {e}") from None
     return len(items)
+
+
+# ---------------------------------------------------------------- DRC markers
+def _inject(kicad, board, severity, message, point, items):
+    from kipy.proto.board import board_commands_pb2 as commands
+    command = commands.InjectDrcError()
+    command.board.CopyFrom(board.document)
+    command.severity = commands.DRS_ERROR if severity == "error" else commands.DRS_WARNING
+    command.message = message
+    command.position.x_nm, command.position.y_nm = (round(v * 1e6) for v in point)
+    for item in items:
+        command.items.add().value = item.id.value
+    # kicad-python 0.9 has the message and no method of its own for it
+    return kicad._client.send(command, commands.InjectDrcErrorResponse).marker.value
+
+
+def unmark(board, markers):
+    """Delete the markers with these ids; those that are gone already are left out by KiCad. Returns how many were asked."""
+    from kipy.proto.common.types import KIID
+    try:
+        if markers:
+            board.remove_items_by_id([KIID(value=m) for m in markers])
+    except Exception as e:
+        raise KiCadError(f"KiCad did not answer: {e}") from None
+    return len(markers)
+
+
+def mark(kicad, board, findings, layers=None, previous=(), added=None):
+    """Put the errors and warnings of `findings` in KiCad's DRC markers, the errors first, in place of the markers
+    `previous`, and open the DRC dialog: {added, without_place, left_out}. The new ids are appended to `added` as they are
+    made, so that they are known even when KiCad stops answering halfway."""
+    added = [] if added is None else added
+    problems = sorted((f for f in findings if f["severity"] in ("error", "warning")), key=lambda f: f["severity"] != "error")
+    unmark(board, list(previous))
+    without = 0
+    try:
+        where = Board(board)
+        for n, f in enumerate(problems):
+            if len(added) >= MARKERS:
+                return _done(kicad, added, without, len(problems) - n)
+            items, point = where.find(f, layers) if has_place(f) else ([], None)
+            if point is None:
+                without += 1
+                continue
+            added.append(_inject(kicad, board, f["severity"], f"Cuprum {f.get('check', '')}: {f['message']}", point,
+                                 items[:MARKER_ITEMS]))
+    except Exception as e:
+        raise KiCadError(f"KiCad did not answer: {e}") from None
+    return _done(kicad, added, without, 0)
+
+
+def _done(kicad, added, without, left_out):
+    if added:
+        try:
+            kicad.run_action(DRC_DIALOG)
+        except Exception:                   # the markers are there
+            pass
+    return {"added": len(added), "without_place": without, "left_out": left_out}

@@ -81,7 +81,9 @@ Then, in KiCad 10: Preferences > Plugins, tick "Enable KiCad API" (with a Python
 first start prepares the plugin's environment, which needs the network. In the PCB editor, "Check with Cuprum" (top toolbar)
 saves the board and opens Cuprum on the project; save the schematic yourself. While the board is open in KiCad, each finding
 of the Run tab with a place has "Show in KiCad", which selects its parts or copper and zooms to them (KiCad's window does not
-come to the front by itself). Cuprum keeps running in the background and the button uses it again; it ends with your session,
+come to the front by itself). "Mark in KiCad" (Run tab) puts the errors and warnings of the run in the DRC dialog of KiCad
+(Inspect > Design Rules Checker; reopen it if it was open), where clicking one goes to it. They are not saved with the board,
+"Run DRC" replaces them, and KiCad counts the board as changed. KiCad 10 cannot load a report file, so this is the way in. Cuprum keeps running in the background and the button uses it again; it ends with your session,
 or kill the `cuprum open` process. KiCad and Cuprum must run on the same computer, natively: with `--docker` neither the button
 nor "Show in KiCad" work.
 

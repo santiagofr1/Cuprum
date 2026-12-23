@@ -162,3 +162,14 @@ prove it holds the key (`/api/hello`, an HMAC of a nonce) before the token is se
 whoever took its port.
 **Left as it is.** A server started by the button stays until the session ends or it is killed. The browser gets the token in
 its arguments, as with `cuprum open` (D17).
+
+## D21 · Findings inside KiCad are DRC markers put through the API (2026-12-23)
+
+**Context.** Looked at in KiCad 10.0.9: the DRC dialog saves reports and cannot load one; there is no "go to coordinate";
+a script that writes markers into the board would change the file (markers are not stored in it). `InjectDrcError` of the
+IPC API puts markers that the dialog lists and jumps to.
+**Decision.** "Mark in KiCad" puts the errors and warnings of the last run as markers. No report file, no copy of
+coordinates (there is nowhere in KiCad to type them; the CSV export has them for those who want them).
+**Why.** It is the only one of the options of the issue that KiCad 10 can open.
+**What KiCad does not do.** Markers have two severities (no notes), cannot be listed back, do not refresh an open dialog, are
+gone on the next "Run DRC" or restart, and need the API and a native Cuprum.

@@ -13,7 +13,9 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+from kipy.proto.board import board_commands_pb2
 from kipy.proto.board.board_types_pb2 import BoardLayer
+from kipy.proto.common.types import DocumentSpecifier
 
 from boards_common import copy_board
 from cuprum import cli, instances, kicad, kicad_install
@@ -63,6 +65,11 @@ class FakeBoard:
         self.vias = [via("GND", 30, 20)]
         self.pads = [pad("/A", 10, 10), pad("GND", 10, 12.54)]
         self.selected, self.cleared = [], 0
+        self.markers, self.document = {}, DocumentSpecifier()
+
+    def remove_items_by_id(self, ids):
+        for i in ids:
+            self.markers.pop(i.value, None)
 
     get_footprints = lambda self: self.footprints
     get_tracks = lambda self: self.tracks
@@ -80,6 +87,15 @@ class FakeBoard:
 class FakeKiCad:
     def __init__(self, pcb, board=None, error=None):
         self.pcb, self.board, self.error, self.actions = Path(pcb), board or FakeBoard(), error, []
+        self._client, self.injected, self.fail_after = NS(send=self.send), 0, None
+
+    def send(self, command, _response):
+        if self.fail_after is not None and self.injected >= self.fail_after:
+            raise ConnectionError("closed")
+        self.injected += 1
+        marker = f"marker-{self.injected}"
+        self.board.markers[marker] = command
+        return NS(marker=NS(value=marker))
 
     def get_open_documents(self, _type):
         if self.error:
@@ -166,6 +182,50 @@ def test_show_selects_and_zooms():
         kicad.show(editor, board, {"where": {"refs": ["J1"]}})
 
 
+# ---------------------------------------------------------------- DRC markers
+def finding(severity, message="m", check="x.y", **where):
+    return {"severity": severity, "message": message, "check": check, "where": where}
+
+
+def test_mark_puts_errors_and_warnings_with_a_place():
+    board, editor = FakeBoard(), FakeKiCad("b.kicad_pcb")
+    editor.board = board
+    findings = [finding("warning", "w", refs=["J1"]), finding("info", refs=["J2"]), finding("warning", "nowhere", layer="F.Cu"),
+                finding("error", "e", x=14.07, y=11.27, layer="F.Cu", refs=["/A", "GND"])]
+    added = []
+    assert kicad.mark(editor, board, findings, added=added) == {"added": 2, "without_place": 1, "left_out": 0}
+    first, second = (board.markers[m] for m in added)
+    assert first.message == "Cuprum x.y: e" and first.severity == board_commands_pb2.DRS_ERROR        # the errors first
+    assert (first.position.x_nm, first.position.y_nm) == (14_070_000, 11_270_000) and len(first.items) == 2
+    assert second.severity == board_commands_pb2.DRS_WARNING and [i.value for i in second.items] == ["fp-J1"]
+    assert (second.position.x_nm, second.position.y_nm) == (10_000_000, 10_000_000)
+    assert editor.actions == [kicad.DRC_DIALOG]
+
+
+def test_marking_again_replaces_and_stops_at_the_limit(monkeypatch):
+    monkeypatch.setattr(kicad, "MARKERS", 2)
+    board = FakeBoard()
+    editor = FakeKiCad("b.kicad_pcb", board)
+    findings = [finding("error", str(n), refs=["J1"]) for n in range(5)]
+    first, second = [], []
+    assert kicad.mark(editor, board, findings, added=first) == {"added": 2, "without_place": 0, "left_out": 3}
+    kicad.mark(editor, board, findings, previous=first, added=second)
+    assert list(board.markers) == second
+    assert kicad.unmark(board, second) == 2 and not board.markers
+
+
+def test_markers_made_before_kicad_stops_are_remembered(checked):
+    fake = FakeKiCad(checked.project.pcb)
+    fake.fail_after = 1
+    checked.kicad_client = lambda socket: fake
+    fake_findings = [finding("error", refs=["J1"]), finding("error", refs=["J2"])]
+    added = []
+    with pytest.raises(kicad.KiCadError, match="did not answer: closed"):
+        kicad.mark(fake, fake.board, fake_findings, added=added)
+    assert added == ["marker-1"]
+    checked.kicad_client = None
+
+
 # ---------------------------------------------------------------- session and routes
 @pytest.fixture(scope="module")
 def checked(tmp_path_factory):
@@ -222,7 +282,14 @@ def test_routes(served):
     assert status == 200 and models.KiCadShown.model_validate(body).selected == 2
     assert request(port, "/api/kicad/show", {})[0] == 400
     assert request(port, "/api/kicad/show", {"id": "nope"})[0] == 400
+    status, body = request(port, "/api/kicad/markers", {"run": "latest"})
+    assert status == 200 and models.KiCadMarked.model_validate(body).added == len(fake.board.markers) >= 1
+    assert session.kicad_markers == list(fake.board.markers)
+    status, body = request(port, "/api/kicad/markers", method="DELETE")
+    assert status == 200 and models.KiCadCleared.model_validate(body).removed >= 1 and not fake.board.markers
+    assert request(port, "/api/kicad/markers", {"run": "19990101-000000"})[0] == 404
     fake.error = ConnectionError("closed")
+    assert request(port, "/api/kicad/markers", method="DELETE")[0] == 409
     status, body = request(port, "/api/kicad/show", {"id": finding})
     assert status == 409 and "No KiCad" in body["error"]
 
@@ -253,6 +320,13 @@ def test_the_page_offers_it_only_with_a_kicad(served):
         page.locator(".kicad-show").first.click()
         page.wait_for_selector("#run-msg:has-text('Selected 2 objects in KiCad')")
         assert len(fake.board.selected) == 2
+        page.click("#view-nav button[data-view='overview'], #view-nav button:has-text('Overview')")
+        page.click("#kicad-mark")
+        page.wait_for_selector("#run-msg:has-text('markers in KiCad')")
+        assert fake.board.markers
+        page.click("#kicad-unmark")
+        page.wait_for_selector("#run-msg:has-text('Markers removed')")
+        assert not fake.board.markers
         browser.close()
 
 

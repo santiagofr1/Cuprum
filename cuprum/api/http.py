@@ -378,6 +378,18 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         except Invalid as e:
             return error(400, str(e))
 
+    @app.post("/api/kicad/markers", dependencies=project, responses=_gives(m.KiCadMarked, 400, 404, 409),
+              openapi_extra=_takes("KiCadMarkRequest", required=False))
+    def mark_in_kicad(body: bytes = Depends(raw_body)):
+        raw = _parsed(body)
+        if raw is None or not isinstance(raw.get("run", "latest"), str):
+            return error(400, 'The body must be {"run": run id}')
+        return reply(session.mark_in_kicad(raw.get("run", "latest")))
+
+    @app.delete("/api/kicad/markers", dependencies=project, responses=_gives(m.KiCadCleared, 409))
+    def clear_kicad_markers():
+        return reply(session.clear_kicad_markers())
+
     app.openapi = lambda: _openapi(app, port)
     return app
 

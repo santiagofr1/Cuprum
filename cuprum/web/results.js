@@ -49,6 +49,12 @@ const STRINGS = {
   show: "Show in KiCad",
   shown: (n) => `Selected ${n} ${n === 1 ? "object" : "objects"} in KiCad`,
   kicadError: "KiCad",
+  mark: "Mark in KiCad",
+  markHint: "Put the errors and warnings in KiCad's DRC markers",
+  unmark: "Clear marks",
+  marked: (d) => [`${d.added} markers in KiCad's DRC dialog (reopen it if it was open)`, d.without_place ? `${d.without_place} without a place` : "",
+    d.left_out ? `${d.left_out} more left out` : ""].filter(Boolean).join(", "),
+  unmarked: "Markers removed (reopen KiCad's DRC dialog if it was open)",
   loc: (f) => [f.layer, f.net].filter(Boolean).join(" · "),
 };
 const STATUS = ["fail", "warn", "pass", "info", "skipped", "notrun"];
@@ -219,6 +225,15 @@ export class Results {
       body: JSON.stringify({ id: f.id, run: S.results.id }) }, (d) => STRINGS.shown(d.selected));
   }
 
+  _kicadBar() {
+    return h("span", { class: "btns" },
+      h("button", { type: "button", id: "kicad-mark", title: STRINGS.markHint, onclick: () => this._kicad("/api/kicad/markers",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: S.results.id }) }, STRINGS.marked) },
+      STRINGS.mark),
+      h("button", { type: "button", id: "kicad-unmark", onclick: () => this._kicad("/api/kicad/markers", { method: "DELETE" },
+        () => STRINGS.unmarked) }, STRINGS.unmark));
+  }
+
   _paint() {
     this.viewer.clearOverlay("results");              // the view brings its own map, if it has one
     const view = this._view();
@@ -318,7 +333,8 @@ export class Results {
     const report = S.results && !S.running ? h("span", { class: "btns" },
       h("button", { type: "button", id: "report-open", onclick: () => window.open("/api/report", "_blank") }, STRINGS.openReport),
       h("button", { type: "button", id: "report-save", onclick: () => this.saveReport() }, STRINGS.saveReport)) : null;
-    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, cancel, this.msg, report, overview ? this._watchBar() : null,
+    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, cancel, this.msg, report,
+      overview && S.kicad && S.results && !S.running ? this._kicadBar() : null, overview ? this._watchBar() : null,
       overview ? this._selectBar() : null,
       h("div", { class: "muted small" }, S.running ? "" : stamp), overview && S.results && !S.running ? this._counts() : null);
   }

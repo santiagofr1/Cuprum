@@ -226,6 +226,7 @@ r.summary(); r.findings(filter, offset, limit); r.map_png(map_id); r.export("sar
 s.accept(finding_id, reason)
 s.compare(run_a, run_b)                # new, fixed, still
 s.snapshot(path)
+s.kicad_status(); s.show_in_kicad(finding_id); s.mark_in_kicad(run); s.clear_kicad_markers()
 ```
 
 The corners of §6 are read from the settings, so `run` takes none. [DESIGN.md](DESIGN.md), "Session", lists every call.
@@ -269,7 +270,8 @@ cuprum plugin install [--dir FOLDER]
 - KiCad IPC API plugin (`kicad-python`): a "Check with Cuprum" button in the PCB editor that saves the
   board, opens or reuses a session for the project and opens the browser. It only launches.
 - Cross-probing is done by the server (`cuprum/kicad.py`), so it works however Cuprum was started:
-  "Show in KiCad" on a finding selects and zooms to its objects in the editor that has that board open.
+  "Show in KiCad" on a finding selects and zooms to its objects in the editor that has that board open,
+  and "Mark in KiCad" puts the errors and warnings of the run in its DRC markers (D21).
 - A running server is found through a file only its user can read ([DECISIONS.md](DECISIONS.md), D20).
 
 ### Running in Docker

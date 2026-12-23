@@ -276,6 +276,7 @@ class Session:
         self.toml_lock = threading.Lock()
         self.kicad_lock = threading.Lock()      # one conversation with KiCad at a time
         self.kicad_client = None                # tests replace it (see kicad.connect)
+        self.kicad_markers = []                 # ids of the DRC markers put in KiCad, to replace or remove them
 
     @classmethod
     def open(cls, path, load=True):
@@ -672,6 +673,28 @@ class Session:
         with self.kicad_lock:
             editor, board = kicad.connect(self.project.pcb, self.kicad_client)
             return {"selected": kicad.show(editor, board, found, layers)}
+
+    def mark_in_kicad(self, run="latest"):
+        """Put the errors and warnings of a run in KiCad's DRC markers, replacing those put before: {added, without_place,
+        left_out}. Raises NoResults and kicad.KiCadError."""
+        findings = self.results(run).findings()["findings"]
+        layers = {layer.name: layer.std for layer in self._need_state().board.layers}
+        with self.kicad_lock:
+            editor, board = kicad.connect(self.project.pcb, self.kicad_client)
+            added = []
+            try:
+                return kicad.mark(editor, board, findings, layers, self.kicad_markers, added)
+            finally:
+                self.kicad_markers = added
+
+    def clear_kicad_markers(self):
+        """Remove the markers put by mark_in_kicad: {removed}. Raises kicad.KiCadError."""
+        self._need_project()
+        with self.kicad_lock:
+            _editor, board = kicad.connect(self.project.pcb, self.kicad_client)
+            removed = kicad.unmark(board, self.kicad_markers)
+            self.kicad_markers = []
+        return {"removed": removed}
 
     # ---- other actions ----
     def resistance(self, a, b, maps=True):

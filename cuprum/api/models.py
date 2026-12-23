@@ -584,5 +584,19 @@ class KiCadShown(Model):
     selected: int
 
 
+class KiCadMarkRequest(Model):
+    run: str = "latest"
+
+
+class KiCadMarked(Model):
+    added: int
+    without_place: int                              # nothing of them is on the board
+    left_out: int                                   # past the most that are put
+
+
+class KiCadCleared(Model):
+    removed: int
+
+
 # what no route names by itself: request bodies (read by hand, for the messages) and events
-EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, ProgressEvent, CheckEvent, DoneEvent)
+EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, KiCadMarkRequest, ProgressEvent, CheckEvent, DoneEvent)

@@ -238,7 +238,8 @@ The corners of §6 are read from the settings, so `run` takes none. [DESIGN.md](
   generates its TypeScript client.
 - Run events over Server-Sent Events.
 - Security: bind to 127.0.0.1, allowed `Host` only, `Origin` checked, JSON content type required on
-  writes, and a random **session token** in the URL the browser opens (as Jupyter does).
+  writes, and a random **session token** in the URL the browser opens (as Jupyter does), kept after that in a
+  cookie per port; other clients send it in `Authorization`. `CUPRUM_TOKEN` fixes it (containers).
 
 ### MCP (`cuprum/api/mcp.py`)
 

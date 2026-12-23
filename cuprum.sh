@@ -74,12 +74,16 @@ if [ "$use_docker" = 1 ]; then
     publish=(-p "127.0.0.1:$port:$port")
     set -- "$@" --no-browser --port "$port"
     url="http://127.0.0.1:$port"
+    # the token is made here so the browser can be opened with it; docker takes it from the environment, not the command line
+    CUPRUM_TOKEN="${CUPRUM_TOKEN:-$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')}"
+    export CUPRUM_TOKEN
+    publish+=(-e CUPRUM_TOKEN)
     if [ "$browser" = 1 ]; then
       (
         for _ in $(seq 100); do
-          if curl -fs -o /dev/null "$url/api/state" 2>/dev/null; then
-            if command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1
-            elif command -v open >/dev/null 2>&1; then open "$url" >/dev/null 2>&1; fi
+          if curl -fs -o /dev/null "$url/" 2>/dev/null; then
+            if command -v xdg-open >/dev/null 2>&1; then xdg-open "$url/?token=$CUPRUM_TOKEN" >/dev/null 2>&1
+            elif command -v open >/dev/null 2>&1; then open "$url/?token=$CUPRUM_TOKEN" >/dev/null 2>&1; fi
             break
           fi
           sleep 0.3

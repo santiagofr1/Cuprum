@@ -89,7 +89,7 @@ def test_queries(ran):
 
 
 def test_api(ran):
-    from cuprum.server import make_server
+    from cuprum.api.http import make_server
     from cuprum.session import Session
     project, res, _ctx = ran
     store = Session.open(project)

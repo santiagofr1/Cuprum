@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from mini_board import write_mini
+from server_common import AUTH, TOKEN
 
 pytestmark = pytest.mark.skipif(os.environ.get("CUPRUM_DOCKER_TESTS") != "1", reason="set CUPRUM_DOCKER_TESTS=1 (needs docker)")
 SCRIPT = Path(__file__).resolve().parent.parent / "cuprum.sh"
@@ -49,7 +50,7 @@ def test_server_listens_on_loopback_only_and_refuses_foreign_hosts(project):
         for _ in range(200):
             try:
                 c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                c.request("GET", "/api/state")
+                c.request("GET", "/api/state", headers=AUTH)
                 r = c.getresponse()
                 assert r.status == 200 and json.loads(r.read())["project"]["name"] == "Mini"
                 break
@@ -65,10 +66,15 @@ def test_server_listens_on_loopback_only_and_refuses_foreign_hosts(project):
         r.read()
         assert r.status == 403
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        c.request("GET", "/api/browse?dir=/etc")
+        c.request("GET", "/api/browse?dir=/etc", headers=AUTH)
         r = c.getresponse()
         r.read()
         assert r.status == 403
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", "/api/state")
+        r = c.getresponse()
+        r.read()
+        assert r.status == 401
         host = socket.gethostbyname(socket.gethostname())
         if not host.startswith("127."):
             with pytest.raises(OSError):

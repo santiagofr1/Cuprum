@@ -168,6 +168,11 @@ class Job:
                 self._emit("done", {"id": self.id})
             self._ended.set()
 
+    def since(self, i):
+        """(events from the i-th on, whether "done" was emitted), without waiting."""
+        with self._cond:
+            return self._events[i:], self.finished
+
     def events(self, keepalive=KEEPALIVE_S) -> Iterator:
         """(kind, data) of every event from the first one until "done"; ("ping", {}) after `keepalive` seconds of silence."""
         i = 0

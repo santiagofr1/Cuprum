@@ -7,8 +7,9 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from phase5_common import SHOTS, copy_into  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
-from cuprum.server import make_server  # noqa: E402
+from cuprum.api.http import make_server  # noqa: E402
 from cuprum.session import Session  # noqa: E402
+from server_common import login
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +29,7 @@ def page(tmp_path_factory):
         pg = browser.new_page(viewport={"width": 1500, "height": 900})
         pg.errors = []
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
-        pg.goto(f"http://127.0.0.1:{srv.server_address[1]}")
+        pg.goto(login(f"http://127.0.0.1:{srv.server_address[1]}"))
         pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
         yield pg
         browser.close()

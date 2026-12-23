@@ -11,6 +11,7 @@ from cuprum.checks.thermal import _balance_findings
 from cuprum.solvers import thermal as th
 from cuprum.solvers.thermal_board import ThermalResult
 from mini_board import write_mini
+from server_common import login
 
 
 def result(layers=2, n=30, qc=0.002, radiation=False, h_fixed=10.0, **kw):
@@ -104,7 +105,7 @@ def test_finding_text_and_severities():
 @pytest.fixture
 def served(tmp_path, monkeypatch):
     from cuprum.project import find_project
-    from cuprum.server import make_server
+    from cuprum.api.http import make_server
     from cuprum.session import Session
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     folder = tmp_path / "Mini"
@@ -129,7 +130,7 @@ def test_balance_in_the_run_tab_and_the_report(served):
         page = browser.new_page(viewport={"width": 1500, "height": 900})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(base)
+        page.goto(login(base))
         page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
         page.locator("#tabs button", has_text="Run").click()
         page.click("#run-btn")
@@ -149,6 +150,7 @@ def test_balance_in_the_run_tab_and_the_report(served):
         assert page.locator("#energy-balance").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
         report = browser.new_page(viewport={"width": 1200, "height": 900})
         report.on("pageerror", lambda e: errors.append(str(e)))
+        report.goto(login(base))                        # a new page shares no cookie
         report.goto(base + "/api/report")
         report.wait_for_selector("#energy-balance")
         assert "Top, convection" in report.inner_text("#energy-balance")

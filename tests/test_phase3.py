@@ -21,7 +21,7 @@ from cuprum.infer import infer  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
 from cuprum.runner import RunInput, make_context, run_all  # noqa: E402
 from cuprum.schematic import load_netlist  # noqa: E402
-from cuprum.server import make_server  # noqa: E402
+from cuprum.api.http import make_server  # noqa: E402
 from cuprum.session import Session  # noqa: E402
 from cuprum.solvers import width as W  # noqa: E402
 

@@ -8,9 +8,10 @@ import pytest
 
 from boards_common import put_run, saved
 from cuprum.project import find_project
-from cuprum.server import make_server
+from cuprum.api.http import make_server
 from cuprum.session import Session
 from mini_board import write_mini
+from server_common import AUTH, login
 
 
 @pytest.fixture
@@ -25,15 +26,15 @@ def served(tmp_path, monkeypatch):
     srv.server_close()
 
 
-def raw(port, method, path, body=None, headers=None, host=True):
-    """(status, body bytes) with full control of the headers; Host defaults to the server's own."""
+def raw(port, method, path, body=None, headers=None, host=True, auth=True):
+    """(status, body bytes) with full control of the headers; Host defaults to the server's own, with the token."""
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
     if host is True:
         c.putheader("Host", f"127.0.0.1:{port}")
     elif host:
         c.putheader("Host", host)
-    for k, v in (headers or {}).items():
+    for k, v in {**(AUTH if auth else {}), **(headers or {})}.items():
         c.putheader(k, v)
     if body is not None:
         c.putheader("Content-Length", str(len(body)))
@@ -52,7 +53,7 @@ def test_foreign_host_is_refused(served):
     _store, port, folder = served
     assert raw(port, "GET", "/api/state", host="evil.example:8890")[0] == 403
     assert raw(port, "GET", "/api/state", host=f"127.0.0.1:{port + 1}")[0] == 403
-    assert raw(port, "GET", "/api/state", host=False)[0] == 403
+    assert raw(port, "GET", "/api/state", host=False)[0] in (400, 403)     # HTTP/1.1 without Host is not even read
     body = json.dumps({"path": str(folder)}).encode()
     assert raw(port, "POST", "/api/open", body, JSON, host="evil.example")[0] == 403
     assert raw(port, "GET", "/api/state")[0] == 200
@@ -99,6 +100,7 @@ def test_bad_content_length_is_400(served):
         c.putrequest("POST", "/api/open", skip_accept_encoding=True)
         c.putheader("Content-Length", value)
         c.putheader("Content-Type", "application/json")
+        c.putheader("Authorization", AUTH["Authorization"])
         c.endheaders()
         r = c.getresponse()
         assert r.status == 400 and r.getheader("Connection") == "close"
@@ -108,7 +110,7 @@ def test_bad_content_length_is_400(served):
 def test_refused_request_closes_the_connection(served):
     _store, port, _folder = served
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    c.request("POST", "/api/open", b'{"path": "/x"}', {"Content-Type": "text/plain"})
+    c.request("POST", "/api/open", b'{"path": "/x"}', {"Content-Type": "text/plain", **AUTH})
     r = c.getresponse()
     assert r.status == 415 and r.getheader("Connection") == "close"
     c.close()
@@ -269,7 +271,7 @@ def browser_page(loaded):
         except Exception:
             browser = pw.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1500, "height": 900})
-        page.goto(f"http://127.0.0.1:{port}")
+        page.goto(login(f"http://127.0.0.1:{port}"))
         page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
         yield page
         browser.close()

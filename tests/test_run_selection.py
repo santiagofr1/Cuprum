@@ -24,8 +24,9 @@ from cuprum.infer import infer
 from cuprum.project import find_project
 from cuprum.results import latest
 from cuprum.runner import RunInput, check_plan, format_line, run_all
-from cuprum.server import make_server
+from cuprum.api.http import make_server
 from cuprum.session import Session
+from server_common import login
 
 SELECTABLE = [c.id for c in all_checks() if c.selectable]
 HISTORY = "history.changes"
@@ -327,7 +328,7 @@ def page(app):
 
 
 def open_run_tab(page, base):
-    page.goto(base)
+    page.goto(login(base))
     page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
     page.locator("#tabs button", has_text="Run").click()
     page.wait_for_selector("#run-estimate")

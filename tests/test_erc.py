@@ -12,6 +12,7 @@ from phase5_common import SHOTS, copy_load
 
 from cuprum.checks import all_checks, integrity
 from cuprum.project import Project, find_project
+from server_common import login
 
 need_cli = pytest.mark.skipif(not shutil.which("kicad-cli"), reason="kicad-cli not found")
 
@@ -149,7 +150,7 @@ def app(tmp_path_factory):
     from cuprum import report
     from cuprum.results import latest
     from cuprum.runner import run_all
-    from cuprum.server import make_server
+    from cuprum.api.http import make_server
     folder = load_folder(tmp_path_factory.mktemp("erc_ui"))
     store = load(folder)
     results = run_all(store.project, store.state.run_input(), selected=["integrity.erc"])
@@ -182,7 +183,7 @@ def open_page(browser, url):
     pg.errors = []
     pg.on("pageerror", lambda e: pg.errors.append(str(e)))
     pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
-    pg.goto(url)
+    pg.goto(login(url) if url.startswith("http") else url)
     return pg
 
 

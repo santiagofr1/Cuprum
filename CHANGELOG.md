@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- The server asks for a session token: open the address it prints at start (`http://127.0.0.1:8765/?token=...`), which the
+  browser it opens already has. Scripts send `Authorization: token <token>`; `CUPRUM_TOKEN` keeps the same one across starts.
+- The server is FastAPI on uvicorn (new requirements) and publishes its OpenAPI at `/openapi.json`. Its addresses and answers
+  are as before.
+
 ### Added
 
 - `--import-kipi FILE`: the sources, regulators, loads and series links of a KiPI setup (`<board>.kipi-setup.yml`) go

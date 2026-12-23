@@ -5,9 +5,10 @@ import pytest
 
 from cuprum import picker, report
 from cuprum.project import ProjectError, find_project
-from cuprum.server import make_server
+from cuprum.api.http import make_server
 from cuprum.session import Session
 from mini_board import write_mini
+from server_common import AUTH
 
 
 @pytest.fixture
@@ -68,11 +69,11 @@ def test_open_outside_is_403_over_http(shared):
     try:
         port = srv.server_address[1]
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-        c.request("POST", "/api/open", json.dumps({"path": str(tmp / "outside" / "B")}), {"Content-Type": "application/json"})
+        c.request("POST", "/api/open", json.dumps({"path": str(tmp / "outside" / "B")}), {"Content-Type": "application/json", **AUTH})
         r = c.getresponse()
         r.read()
         assert r.status == 403
-        c.request("GET", "/api/browse?dir=" + str(tmp / "outside"))
+        c.request("GET", "/api/browse?dir=" + str(tmp / "outside"), headers=AUTH)
         assert c.getresponse().status == 403
     finally:
         srv.shutdown()

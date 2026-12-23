@@ -11,8 +11,9 @@ from boards_common import save_settings
 from cuprum import config
 from cuprum.model import settings, settings_file
 from cuprum.project import find_project
-from cuprum.server import make_server
+from cuprum.api.http import make_server
 from cuprum.session import Session
+from server_common import login
 
 BOARD_FILES = sorted((Path(__file__).parent / "boards").glob("*/cuprum.toml"))
 
@@ -382,7 +383,7 @@ def test_web_shows_confirms_and_keeps_proposed_values(tmp_path, monkeypatch):
             except Exception:
                 browser = pw.chromium.launch(headless=True)
             page = browser.new_page(viewport={"width": 1500, "height": 900})
-            page.goto(f"http://127.0.0.1:{srv.server_address[1]}")
+            page.goto(login(f"http://127.0.0.1:{srv.server_address[1]}"))
             page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
             page.locator("#tabs button", has_text="Environment").click()
             ring = lambda key: page.locator(f".ring[data-path='environment.{key}']")

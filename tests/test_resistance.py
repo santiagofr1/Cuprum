@@ -10,7 +10,7 @@ from boards_common import copy_board
 from cuprum import resistance
 from cuprum.__main__ import main
 from cuprum.model.board import BoardModel, Footprint, Layer, Pad, Track, Via
-from cuprum.server import make_server
+from cuprum.api.http import make_server
 from cuprum.session import Session
 from cuprum.solvers import dc
 from test_server_safety import JSON, raw

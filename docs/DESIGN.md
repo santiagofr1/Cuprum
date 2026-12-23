@@ -73,7 +73,8 @@ cuprum/
   model/settings_file.py  cuprum.toml on disk: edits that keep comments and order (tomlkit), schema versions, migrations
   config.py               which file a project uses, load/save, merged();
                           config_validate.py: validation of declared values before saving (the schema, then the board)
-  server.py               stdlib ThreadingHTTPServer (no web framework): translates requests into Session calls
+  api/                    http.py (FastAPI on uvicorn: routes into Session calls), security.py (who may talk to it),
+                          models.py (the shapes of the OpenAPI)
   runner.py               one run: plan, engine, results
   engine/                 what is kept between runs and how the rest is worked out (see "Engine"): registry.py (inputs, artifacts),
                           keys.py, codec.py, store.py, graph.py (plan), executor.py, pool.py (worker processes), limits.py
@@ -138,11 +139,37 @@ pad shapes, rotations, sides and kinds of via: the copper of each net and layer 
 KiCad installed; the declared values are read from the `cuprum.toml` next to it, which is not inside. The checks that work on the KiCad files
 (DRC, ERC, fab rules, SPICE, kicad-happy) have the need `kicad_files` and are skipped with that reason. The same board always gives the same file.
 
-## API (server.py)
+## API (api/)
 
-Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else, or none: 403), an `Origin` header must be
-`http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
-`Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
+`http.py` is a FastAPI application on uvicorn (h11, one socket bound by `make_server` before it runs, port 8765 or the next free of 20);
+it serves the files of `web/` and the API. It holds one `Session` and no logic of its own.
+
+**Who may talk to it** (`security.py`, an ASGI middleware around the whole application, checked before the body is read):
+
+1. `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else: 403; an HTTP/1.1 request without it: 400).
+2. An `Origin` header must be `http://` plus one of those (`null` too: 403).
+3. Everything but `GET`/`HEAD` of `/` and `/static/*` needs the **session token**: the cookie, or `Authorization: token <token>`; else
+   401. That covers every `/api` address, `/openapi.json` and any unknown one. A token is compared in constant time.
+4. A POST, PUT or DELETE with a body (a `Content-Length` above 0 or a `Transfer-Encoding`) must be `application/json` (415; an invalid
+   `Content-Length`: 400). A POST without a body needs no content type.
+
+The token is random in each process (`secrets.token_urlsafe(32)`), or `CUPRUM_TOKEN` (at least 8 of letters, digits, `. _ ~ -`; empty counts as
+unset) to keep the same address. It is shown once, in the address printed at start (`Cuprum: http://127.0.0.1:8765/?token=...`), which is also
+what the browser is opened with; there is no access log. `GET /?token=<token>` answers 303 to `/` with the cookie `cuprum_token_<port>`
+(`HttpOnly; SameSite=Strict; Path=/`, gone when the browser closes), so the token leaves the address bar; a wrong one is 401. The port is in the
+name because browsers share the cookies of a host between ports: two instances do not log each other out. The page opened without the cookie says
+where the address is.
+
+Limits: the address with the token is an argument of the browser's process while it starts, which other users of the computer can list; and
+the browser sends the cookie to whatever else listens on 127.0.0.1 (another port is the same site), which the `Origin` rule keeps from acting
+through the browser.
+
+**OpenAPI** at `/openapi.json` (no documentation pages: theirs load scripts from a CDN). Routes return what `Session` gives, the board and
+the newest results as the bytes serialised already (the board also gzipped): the models of `models.py` only document them, so nothing is validated
+or copied on the way, and `tests/test_api.py` validates real answers against them, unknown keys forbidden. The body of `PUT /api/config` is the
+schema of `cuprum.toml` (`model/settings.py`) plus `base_revision`; the events of a run are `ProgressEvent`, `CheckEvent` and `DoneEvent`. The
+operation ids are the names of the functions. Errors are `{error}` (`{errors: [{path, message}]}` for invalid settings); every answer has
+`Cache-Control: no-store`.
 
 A run works on the `State` and the declared values it started with and holds no lock, so the forms read and save meanwhile. What is saved during a
 run counts for the next one.
@@ -186,8 +213,8 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`<id>/report.html`, built when missing or older than its `summary.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
-Bind to 127.0.0.1 only. Boards are loaded in the loader/runner thread, never in
-request handlers directly (handlers read cached data). Without a loaded project every project
+Bind to 127.0.0.1 only. Routes that call `Session` run in threads; the events of a run are
+streamed by the event loop, which looks for new ones every 50 ms (`Job.since`), so a waiting client holds no thread. Without a loaded project every project
 endpoint answers 409 `{error: "No project loaded"}`. The server holds one `Session` (below) and no logic of its own;
 `POST /api/open` is refused (409) while a run is active.
 
@@ -208,7 +235,7 @@ something needs it, so `--list`, `--validate` and `--snapshot` do not). The load
 | `accept(finding_id, reason, base_rev, run)` | writes or updates an `[[accept]]` for an error or warning of a run |
 | `select(only, skip)`, `set_selection(ids)` | ids of `--only` / `--skip`; save `[run] checks` |
 | `plan(selection, mode)` | `Plan(checks, missing, estimated_s, untimed)`, times from the last runs; never waits for a run |
-| `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
+| `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `since(i)` (without waiting), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
 | `results(run)`, `history()`, `latest_json()` | `Results`: `summary()`, `read()`, `findings(filter, offset, limit)`, `map_png(id)`, `export(fmt)`, `folder`, `report_path` |
 | `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
 | `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
@@ -280,13 +307,15 @@ python, requirements in their own layer, code in `/opt/cuprum`, user 1000, entry
 - `CUPRUM_ROOTS`: folders (os.pathsep separated) the container shares. `roots.py`: browse, search, `/api/open` and the project of the
   command line must resolve (symlinks, `..`) inside one of them, else 403 "Outside the folders shared with the container"; browse without
   a folder starts at the first root and offers no parent above a root. Unset: no limit.
+- `CUPRUM_TOKEN`: the session token (see "API"), random when unset or empty.
 - `CUPRUM_COMMIT`: the commit shown in the report (the image label `cuprum.commit` too).
 
 `cuprum.sh --docker [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
 tree), mounts at the same absolute path as on the host `$CUPRUM_PROJECTS` (when the project is inside it or none is given) or else the
 parent of the project folder (the folder itself when that parent is `$HOME` or `/`; `$HOME` and `/` are never mounted), keeps recent projects
 in `~/.config/cuprum-docker`, and runs with `--user $(id -u):$(id -g) --cap-drop ALL --no-new-privileges --memory ${CUPRUM_MEMORY:-6g}`,
-publishing `127.0.0.1:<port>` only (none with `--run`). `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
+publishing `127.0.0.1:<port>` only (none with `--run`). For the server it makes the token (or takes `CUPRUM_TOKEN`), passes it
+in the environment and opens the browser with it; the container prints the address. `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
 for the `test` service any value will do). MCP over stdio from the container is future work (#21).
 
 ## Project picker (web/picker.js)

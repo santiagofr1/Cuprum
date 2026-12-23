@@ -9,6 +9,7 @@ from phase5_common import SHOTS, copy_load, TOML5, check, make_env
 
 from cuprum import config
 from cuprum.checks import all_checks
+from server_common import login
 
 
 def heated(q1="power_w = 50\n", q2="power_w = 50\n", sa="0.3", extra=""):
@@ -158,7 +159,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum.project import find_project
-    from cuprum.server import make_server
+    from cuprum.api.http import make_server
     from cuprum.session import Session
     folder = tmp_path_factory.mktemp("ui14") / "Load"
     copy_load(folder)
@@ -183,7 +184,7 @@ def page(app):
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         pg.errors = errors
-        pg.goto(app[0])
+        pg.goto(login(app[0]))
         pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
         yield pg
         browser.close()

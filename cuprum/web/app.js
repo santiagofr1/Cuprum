@@ -72,7 +72,12 @@ async function adopt(data) {
 }
 
 async function load() {
-  const { project, version, commit } = await (await fetch("/api/state")).json();
+  const state = await fetch("/api/state");
+  if (state.status === 401) {                 // opened without the token: the answer says what to do
+    $("status").textContent = (await state.json()).error;
+    return;
+  }
+  const { project, version, commit } = await state.json();
   $("version").textContent = version ? `v${version}` : "";
   $("version").title = commit ? `Cuprum ${version} (${commit})` : "";
   setProject(project);

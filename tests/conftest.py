@@ -1,8 +1,11 @@
 """With `pytest -n N` (pytest-xdist) each worker keeps to its share of the cores: the numeric libraries would otherwise start
 one thread per core in every worker."""
 import os
+import urllib.request
 
 import pytest
+
+from server_common import AUTH, TOKEN
 
 if os.environ.get("PYTEST_XDIST_WORKER"):
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
@@ -11,6 +14,12 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
 
 # Runs stay in the process of the test, which may have replaced a check; test_engine.py asks for workers where it wants them.
 os.environ["CUPRUM_JOBS"] = "1"
+
+# The servers of the tests share one token, which urlopen sends; browsers get it from server_common.login().
+os.environ["CUPRUM_TOKEN"] = TOKEN
+_opener = urllib.request.build_opener()
+_opener.addheaders += list(AUTH.items())
+urllib.request.install_opener(_opener)
 
 # Whole runs on Load, browsers and the reference tools: `pytest -m "not slow"` leaves them out.
 SLOW = {"test_engine_runs", "test_erc", "test_group_views", "test_heatsinks", "test_interface", "test_phase3", "test_phase5", "test_phase5_ui", "test_phase6",

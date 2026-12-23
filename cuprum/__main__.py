@@ -164,7 +164,7 @@ def main(argv=None):
     if args.run:
         return run_headless(session, args.only, args.skip, args.quick, args.jobs)
 
-    from .server import make_server
+    from .api.http import make_server
     project = session.project
     if project:
         try:
@@ -172,11 +172,14 @@ def main(argv=None):
         except Exception as e:  # a board that cannot be read
             print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
             return 1
-    server = make_server(session, args.port)
-    url = f"http://127.0.0.1:{server.server_address[1]}"
-    print(f"Cuprum: {url}", flush=True)
+    try:
+        server = make_server(session, args.port)
+    except ValueError as e:  # CUPRUM_TOKEN
+        print(f"Cuprum: {e}", file=sys.stderr)
+        return 1
+    print(f"Cuprum: {server.url}", flush=True)      # the only place the token is shown
     if not args.no_browser:
-        webbrowser.open(url)
+        webbrowser.open(server.url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

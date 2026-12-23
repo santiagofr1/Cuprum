@@ -115,3 +115,15 @@ KiCad 11 comes out CI runs both while both are supported.
 and closed-form cases on the same generated test boards; each check has a tolerance and the accuracy
 table is published with every release.
 **Why.** Numbers a designer can trust need a measured error, not only tests that the code runs.
+
+## D17 · Session token as a cookie, response models that only document (2026-12-22)
+
+**Context.** D5 with a web interface that is plain JavaScript and uses `fetch`, `EventSource`, links and `window.open`, and answers
+as large as a whole board, serialised once.
+**Decision.** The token of the printed address becomes an `HttpOnly`, `SameSite=Strict` cookie named after the port; other clients
+send `Authorization: token`. One middleware checks everything before any route, and only `/` and `/static` are public. The
+pydantic models are declared for the OpenAPI and are not used to build the answers: a test validates real answers against them.
+**Why.** A cookie travels with every kind of request the page makes, without the page handling the token. Passing the board and
+the results through models would parse and serialise them again, and could change their shape without anyone asking.
+**Left as it is.** The token is in the arguments of the browser while it starts (Jupyter avoids this with a redirect file, which
+sandboxed browsers may not read).

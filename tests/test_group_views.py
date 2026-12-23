@@ -6,6 +6,7 @@ import threading
 import pytest
 
 from phase5_common import SHOTS, copy_load, TOML5
+from server_common import login
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -23,7 +24,7 @@ def app(tmp_path_factory):
     from cuprum.project import find_project
     from cuprum.results import latest
     from cuprum.runner import run_all
-    from cuprum.server import make_server
+    from cuprum.api.http import make_server
     from cuprum.session import Session
     folder = tmp_path_factory.mktemp("groups") / "Load"
     copy_load(folder)
@@ -62,7 +63,7 @@ def page(browser):
 
 
 def run_tab(page, base):
-    page.goto(base)
+    page.goto(login(base))
     page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
     tab(page, "Run")
     page.wait_for_selector("#counts")

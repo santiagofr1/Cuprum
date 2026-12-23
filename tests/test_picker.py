@@ -11,7 +11,7 @@ import pytest
 
 from boards_common import copy_into
 from cuprum import __version__, picker
-from cuprum.server import make_server
+from cuprum.api.http import make_server
 from cuprum.session import Session
 
 

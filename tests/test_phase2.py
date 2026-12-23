@@ -18,7 +18,7 @@ from cuprum.infer import KIND_ORDER, infer, name_voltage  # noqa: E402
 from cuprum.infer_parts import part_power  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
 from cuprum.schematic import load_netlist, parse_rating, parse_value  # noqa: E402
-from cuprum.server import make_server  # noqa: E402
+from cuprum.api.http import make_server  # noqa: E402
 from cuprum.session import Session  # noqa: E402
 
 

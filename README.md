@@ -51,7 +51,8 @@ A `.cuprum` file opens like a project, without KiCad: use it to share a board or
 values you declared are not inside.
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
-`http://127.0.0.1:8765` (`--port`, `--no-browser`). The picker searches for projects, lists
+`http://127.0.0.1:8765` (`--port`, `--no-browser`). Cuprum prints that address with a session token
+(`/?token=...`): open it, once per browser, if the page was not opened for you; without it nothing is served. The picker searches for projects, lists
 the recent ones and browses folders. `--run` prints one line per check
 (`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`) and exits with 1 when any check that ran fails, so it works in CI. It runs the checks
 selected in `cuprum.toml` (all by default); `--only` replaces that selection and `--skip` removes from it, without
@@ -68,8 +69,10 @@ without privileges, listens on `127.0.0.1` only and is limited to 6 GB of memory
 next to the project as usual. Without bash (Windows, macOS):
 
 ```
-CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open http://127.0.0.1:8765
+CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open the address it prints, token included
 ```
+
+Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address across starts.
 
 ## Workflow
 

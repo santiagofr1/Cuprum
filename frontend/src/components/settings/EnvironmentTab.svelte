@@ -1,0 +1,86 @@
+<script lang="ts">
+  // Ambient temperature, airflow, copper rise, fab, the worst case and the copper of each layer.
+  import { onMount } from "svelte";
+  import { getPath, P } from "../../settings/draft";
+  import { settings } from "../../settings/store.svelte";
+  import { thermalScenarios, type Scenario } from "../../settings/thermal";
+  import { lastRun } from "../../settings/lastrun";
+  import Field from "./Field.svelte";
+
+  const STRINGS = {
+    ambient: "Ambient temperature (°C)",
+    airflow: "Airflow",
+    airflows: { natural: "Natural", forced: "Forced" },
+    speed: "Air speed (m/s)",
+    rise: "Allowed copper temperature rise (°C)",
+    fab: "Fab rules",
+    fabs: { generic: "Generic", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
+    corners: "Worst case",
+    cornersNote: "The checks that depend on these values run twice, with the normal values and with these. The result is the worse one.",
+    thinner: "Copper thinner by (%)",
+    hottest: "Highest ambient (°C)",
+    factor: "Currents multiplied by",
+    rho: "Copper resistivity multiplied by",
+    stackup: "Copper per layer",
+    layer: "Layer",
+    copper: "Copper (µm)",
+    model: "Convection model",
+    modelNatural: "natural: top h = 1.32 (ΔT/L)^0.25, bottom half of it, plus radiation (ε 0.9)",
+    modelForced: "forced: h = 3.9 √(v / L) on both faces (L = board length along x), plus radiation",
+    hLast: (m: string, top: string, bottom: string) =>
+      `Last run (${m}): top ${top} W/m²K, bottom ${bottom} W/m²K, radiation included`,
+  };
+
+  const env = $derived(settings.config!.environment);
+  const corners = $derived(settings.config!.corners);
+  const airflow = $derived(getPath(settings.draft, ["environment", "airflow"]) ?? env.airflow.value);
+  const speed = $derived(getPath(settings.draft, ["environment", "air_speed_ms"]) ?? env.air_speed_ms.value);
+  const forced = $derived(airflow === "forced");
+
+  const ROWS = [
+    ["ambient_c", STRINGS.ambient], ["airflow", STRINGS.airflow], ["air_speed_ms", STRINGS.speed],
+    ["copper_rise_c", STRINGS.rise], ["fab", STRINGS.fab],
+  ] as const;
+  const CORNERS = [
+    ["copper_tolerance_pct", STRINGS.thinner], ["ambient_max_c", STRINGS.hottest],
+    ["current_factor", STRINGS.factor], ["resistivity_factor", STRINGS.rho],
+  ] as const;
+
+  let h = $state.raw<Scenario["h"]>();
+  onMount(() => {
+    void lastRun().then((run) => (h = Object.values(thermalScenarios(run) ?? {})[0]?.h));
+  });
+</script>
+
+{#each ROWS as [key, label] (key)}
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)}
+      disabled={key === "air_speed_ms" && !forced} choices={key === "airflow" ? STRINGS.airflows : STRINGS.fabs} />
+  </div>
+{/each}
+<p class="muted small" id="convection-model">
+  {STRINGS.model}: {forced && Number(speed) > 0 ? STRINGS.modelForced : STRINGS.modelNatural}
+</p>
+<p class="muted small" id="convection-last">{h ? STRINGS.hLast(h.model, h.top.toFixed(1), h.bottom.toFixed(1)) : ""}</p>
+<h3>{STRINGS.corners}</h3>
+<p class="muted small">{STRINGS.cornersNote}</p>
+{#each CORNERS as [key, label] (key)}
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Field table="TomlCorners" {key} {label} path={["corners", key]} state={corners[key]} errorPath={P.corner(key)} />
+  </div>
+{/each}
+<h3>{STRINGS.stackup}</h3>
+<table class="grid">
+  <thead><tr><th>{STRINGS.layer}</th><th>{STRINGS.copper}</th></tr></thead>
+  <tbody>
+    {#each settings.config!.stackup as s (s.layer)}
+      <tr>
+        <td class="mono">{s.layer}</td>
+        <td><Field table="TomlEnvironment" key="copper_um" label="{STRINGS.copper} {s.layer}"
+          path={["environment", "copper_um", s.layer]} state={s.copper_um} errorPath={P.env(`copper_um.${s.layer}`)} /></td>
+      </tr>
+    {/each}
+  </tbody>
+</table>

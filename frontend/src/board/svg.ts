@@ -521,6 +521,10 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     el("circle", { class: "mark", "data-mark": id, cx: x, cy: y, r, stroke: MARK_COLORS[severity] ?? MARK_COLORS.warn }, this.gMarks);
   }
 
+  clearMark(id: string): void {
+    this.gMarks?.querySelector(`[data-mark="${id}"]`)?.remove();
+  }
+
   clearMarks(): void {
     if (!this.gMarks) return;
     for (const m of this.gMarks.querySelectorAll("[data-mark]")) m.remove();

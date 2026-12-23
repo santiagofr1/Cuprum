@@ -9,8 +9,11 @@
   import Inspector from "./components/Inspector.svelte";
   import LayerPanel from "./components/LayerPanel.svelte";
   import ProjectPicker from "./components/ProjectPicker.svelte";
+  import SetupPanel from "./components/settings/SetupPanel.svelte";
   import Steps, { type Step } from "./components/Steps.svelte";
   import TopBar from "./components/TopBar.svelte";
+  import { settings } from "./settings/store.svelte";
+  import "./settings/setup.css";
 
   const STRINGS = {
     loading: "Loading…",
@@ -20,6 +23,7 @@
     stats: (b: api.Board) => `${b.layers.length} layers · ${b.pads.length} pads · ${b.vias.length} vias`,
     classicStep: (step: Step) => `${step} is not in this interface yet: it is still in the classic interface.`,
     classic: "Open the classic interface",
+    leave: "The settings have unsaved changes. Discard them?",
   };
 
   let version = $state("");
@@ -44,6 +48,7 @@
     if (!drawing) return;
     window.cuprum = { viewer: drawing };
     const d: BoardDrawing = drawing;
+    settings.drawing = d;
     const onNet = (e: CustomEvent<NetSelect>) => {
       net = e.detail.net;
       pad = null;
@@ -68,6 +73,8 @@
     keepView = keep;
     board = next;
     status = STRINGS.stats(next);
+    // unsaved changes stay; saving them later finds a file that changed
+    if (!settings.dirty) void settings.load();
   }
 
   async function load() {
@@ -104,31 +111,39 @@
   function opened(data: api.Opened) {
     project = data.project;
     step = "Setup";
+    settings.reset();
     show(data.board, false);
   }
 
   onMount(() => void load());
 </script>
 
+<svelte:window onbeforeunload={(e) => { if (settings.dirty) e.preventDefault(); }} />
+
 <div class="app">
   <TopBar {version} {commit} {project} {status} canReload={!!board && !reloading}
     onopen={() => (pickerOpen = true)} onreload={reload} onbug={() => bugDialog.show(!!board)} />
   <div class="body">
     <div class="work" inert={pickerOpen}>
-      <Steps bind:step />
-      <main>
+      <Steps bind:step missing={settings.config ? settings.missing : null} />
+      <main class={{ "setup-step": step === "Setup" }}>
         <div class="board">
           <BoardView {board} {keepView} bind:instance={drawing} />
           <LayerPanel {drawing} />
         </div>
-        <section class="step" aria-labelledby="step-title">
-          <h1 id="step-title">{step}</h1>
-          <p>{STRINGS.classicStep(step)} <a href="/">{STRINGS.classic}</a></p>
-        </section>
+        {#if step === "Setup"}
+          <SetupPanel {board} />
+        {:else}
+          <section class="step" aria-labelledby="step-title">
+            <h1 id="step-title">{step}</h1>
+            <p>{STRINGS.classicStep(step)} <a href="/">{STRINGS.classic}</a></p>
+          </section>
+        {/if}
       </main>
       <Inspector {board} {net} {pad} />
     </div>
-    <ProjectPicker visible={pickerOpen} hasProject={!!board} onopened={opened} onclose={() => (pickerOpen = false)} />
+    <ProjectPicker visible={pickerOpen} hasProject={!!board} onopened={opened}
+      beforeopen={() => !settings.dirty || window.confirm(STRINGS.leave)} onclose={() => (pickerOpen = false)} />
   </div>
 </div>
 <BugReportDialog bind:this={bugDialog} />
@@ -145,6 +160,13 @@
     display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
   .step h1 { font-size: 14px; font-weight: 600; }
   .step p { color: var(--muted); }
+  /* Setup: the forms need room, beside the board; below 1200 px under it */
+  main.setup-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 46%); grid-template-rows: minmax(0, 1fr); }
+  main > :global(.setup) { border-left: 1px solid var(--line); }
+  @media (max-width: 1199px) {
+    main.setup-step { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 45%) minmax(0, 1fr); }
+    main > :global(.setup) { border-left: 0; border-top: 1px solid var(--line); }
+  }
   /* narrow windows: the steps become a row and the inspector drops below the board */
   @media (max-width: 899px) {
     .body { overflow: auto; }
@@ -152,5 +174,7 @@
     .work > :global(nav) { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
     .work > :global(aside) { border-left: 0; border-top: 1px solid var(--line); }
     .board { flex: none; height: 60vh; min-height: 320px; }
+    main.setup-step { grid-template-rows: 60vh auto; }
+    main > :global(.setup #tab-body) { overflow: visible; }
   }
 </style>

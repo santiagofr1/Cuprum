@@ -27,11 +27,12 @@
     kicad: "KiCad",
   };
 
-  let { visible, hasProject, onopened, onclose }: {
+  let { visible, hasProject, onopened, onclose, beforeopen = () => true }: {
     visible: boolean;
     hasProject: boolean;
     onopened: (data: api.Opened) => void | Promise<void>;
     onclose: () => void;
+    beforeopen?: () => boolean;
   } = $props();
 
   let input: HTMLInputElement;
@@ -70,6 +71,7 @@
   }
 
   async function open(path: string) {
+    if (!beforeopen()) return;
     error = "";
     busy = true;
     try {

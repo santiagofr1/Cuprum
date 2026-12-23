@@ -63,7 +63,7 @@ jobs:
       - name: The committed files are up to date
         working-directory: .
         run: |
-          changed="$(git status --porcelain -- cuprum/web/dist frontend/src/api)"
+          changed="$(git status --porcelain -- cuprum/web/dist frontend/src/api frontend/src/settings/schema.json)"
           if [ -n "$changed" ]; then
             echo "Run 'npm run gen:api' and 'npm run build' in frontend/ and commit the result:"
             echo "$changed"

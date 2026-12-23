@@ -27,6 +27,7 @@ export interface BoardDrawing extends EventTarget {
   clearOverlay(name: string): void;
   mark(id: string, x: number, y: number, severity?: Severity, r?: number): void;
   clearMarks(): void;
+  clearMark(id: string): void;
   showFinding(where: Where, mark?: Severity): void;
   setPicker(fn: ((info: ClickInfo) => void) | null): void;
   setTool(fn: ((info: ClickInfo) => void) | null): void;

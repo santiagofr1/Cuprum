@@ -1,0 +1,192 @@
+// The settings being edited: the structure of cuprum.toml, and what the forms do with it. A port of web/form.js: the
+// body of PUT /api/config must be the same, key by key.
+import type { components } from "../api/schema";
+
+export type Settings = components["schemas"]["Settings"];
+export type Path = (string | number)[];
+export type Table = Record<string, unknown> & { proposed?: string[] };
+
+export interface Injection {
+  pad?: string;
+  x?: number;
+  y?: number;
+  layer?: string;
+  amps: number;
+}
+
+export interface Case {
+  name: string;
+  net: string;
+  injections: Injection[];
+  fault_amps?: number;
+  scenario?: string;
+  proposed?: string[];
+}
+
+export interface Draft {
+  environment: Table;
+  corners: Table;
+  nets: Record<string, Table>;
+  currents: Case[];
+  parts: Record<string, Table>;
+  heatsinks: Record<string, Table>;
+}
+
+/** A value as the server resolved it: what the form shows while the draft says nothing. */
+export interface State {
+  value: unknown;
+  source: string;
+  why: string;
+}
+
+export function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** Canonical string of a JSON value (sorted keys), to compare drafts. */
+export function canon(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canon).join(",")}]`;
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canon(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+const given = (v: unknown) => v !== undefined && v !== null;
+
+// the `proposed` marks of a table, for the values it still has
+function keepMarks<T extends object>(out: T, src: { proposed?: string[] } | undefined): T {
+  const marks = (src?.proposed || []).filter((k) => k in out);
+  if (marks.length) (out as { proposed?: string[] }).proposed = marks;
+  return out;
+}
+
+/** Draft -> what the server stores: no empty tables, no zero fault current. */
+export function normalize(d: Partial<Draft>): Draft {
+  const out: Draft = { environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {} };
+  for (const [k, v] of Object.entries(d.environment || {})) {
+    if (!given(v) || k === "proposed") continue;
+    if (k === "copper_um") {
+      const cu = Object.fromEntries(Object.entries(v as object).filter(([, x]) => given(x)));
+      if (Object.keys(cu).length) out.environment[k] = cu;
+    } else out.environment[k] = v;
+  }
+  keepMarks(out.environment, d.environment);
+  for (const [k, v] of Object.entries(d.corners || {})) if (k !== "proposed" && given(v)) out.corners[k] = v;
+  keepMarks(out.corners, d.corners);
+  for (const key of ["nets", "parts", "heatsinks"] as const) {
+    for (const [name, s] of Object.entries(d[key] || {})) {
+      const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
+      if (Object.keys(f).length) out[key][name] = keepMarks(f, s);
+    }
+  }
+  for (const c of d.currents || []) {
+    const o: Case = { name: c.name, net: c.net, injections: c.injections.map((i) => ({ ...i })) };
+    if (c.fault_amps || c.proposed?.includes("fault_amps")) o.fault_amps = c.fault_amps || 0;
+    if (c.scenario && c.scenario !== "main") o.scenario = c.scenario;
+    out.currents.push(keepMarks(o, c));
+  }
+  return out;
+}
+
+export function isDirty(draft: Draft, declared: unknown): boolean {
+  return canon(normalize(draft)) !== canon(normalize(declared as Partial<Draft>));
+}
+
+// ---- access by path: arrays of keys and indices ----
+type Node = Record<string | number, unknown>;
+
+export function getPath(root: object, path: Path): unknown {
+  let o: unknown = root;
+  for (const k of path) {
+    if (!given(o)) return undefined;
+    o = (o as Node)[k];
+  }
+  return o;
+}
+
+// ---- proposed values: `proposed` of their table names the keys ----
+export function markAt(path: Path): { table: Path; key: string } {
+  if (path[0] === "environment" && path[1] === "copper_um") return { table: ["environment"], key: "copper_um" };
+  return { table: path.slice(0, -1), key: String(path[path.length - 1]) };
+}
+
+export function isProposed(draft: Draft, path: Path): boolean {
+  const { table, key } = markAt(path);
+  return !!(getPath(draft, [...table, "proposed"]) as string[] | undefined)?.includes(key);
+}
+
+/** Confirmed, or changed: no longer proposed. */
+export function unmark(draft: Draft, path: Path): void {
+  if (!isProposed(draft, path)) return;
+  const { table, key } = markAt(path);
+  const t = getPath(draft, table) as Table;
+  t.proposed = t.proposed!.filter((k) => k !== key);
+  if (!t.proposed.length) delete t.proposed;
+}
+
+export function setPath(draft: Draft, path: Path, value: unknown): void {
+  unmark(draft, path);
+  let o = draft as unknown as Node;
+  path.slice(0, -1).forEach((k, i) => {
+    if (o[k] === undefined) o[k] = typeof path[i + 1] === "number" ? [] : {};
+    o = o[k] as Node; // read again: the draft may be a proxy
+  });
+  o[path[path.length - 1]] = value;
+}
+
+export function unsetPath(draft: Draft, path: Path): void {
+  unmark(draft, path);
+  const parent = getPath(draft, path.slice(0, -1)) as Node | undefined;
+  if (parent) delete parent[path[path.length - 1]];
+}
+
+/** "Confirm" of one field: no longer proposed, and a value only the server has is now declared. */
+export function confirmValue(draft: Draft, path: Path, state: State): void {
+  if (isProposed(draft, path)) unmark(draft, path);
+  if (getPath(draft, path) === undefined && given(state.value)) setPath(draft, path, state.value);
+}
+
+/** What a field shows: the draft over what the server resolved. `loaded` is the declared structure of the file. */
+export function fieldView(draft: Draft, loaded: object, path: Path, state: State): State {
+  const own = getPath(draft, path);
+  const before = getPath(loaded, path);
+  const value = own !== undefined ? own : state.value;
+  if (isProposed(draft, path)) {
+    return { value, source: "proposed", why: "proposed by an agent or an accepted suggestion: change it, or confirm it and save" };
+  }
+  if (own !== undefined) return { value, source: "declared", why: canon(own) === canon(before) ? state.why : "edited" };
+  // the cases move when one is deleted: their index says nothing about what was there
+  if (before !== undefined && path[0] !== "currents") return { value: null, source: "missing", why: "removed: the file will not say it" };
+  return given(value) ? { value, source: state.source, why: state.why } : { value: null, source: "missing", why: state.why };
+}
+
+/** The values of the forms that nothing gives (source "missing") and the draft does not give either. */
+export function missingCount(config: Settings, draft: Draft): number {
+  let n = 0;
+  const count = (path: Path, state: State) => {
+    if (state.source === "missing" && getPath(draft, path) === undefined) n++;
+  };
+  for (const [k, s] of Object.entries(config.environment)) count(["environment", k], s);
+  for (const [k, s] of Object.entries(config.corners)) count(["corners", k], s);
+  for (const row of config.stackup) count(["environment", "copper_um", row.layer], row.copper_um);
+  for (const net of config.nets) for (const k of ["kind", "v_max"] as const) count(["nets", net.name, k], net[k]);
+  for (const p of config.parts) {
+    const mounted = (getPath(draft, ["parts", p.ref, "heatsink"]) ?? p.heatsink.value) === true;
+    for (const k of ["power_w", "heatsink", "t_max_c"] as const) count(["parts", p.ref, k], p[k]);
+    for (const k of mounted ? (["theta_jc", "theta_cs"] as const) : (["theta_jb"] as const)) count(["parts", p.ref, k], p[k]);
+  }
+  return n;
+}
+
+/** The server's error paths. */
+export const P = {
+  env: (k: string) => `environment.${k}`,
+  corner: (k: string) => `corners.${k}`,
+  net: (n: string, k: string) => `nets."${n}".${k}`,
+  part: (r: string, k: string) => `parts.${r}.${k}`,
+  heatsink: (n: string, k: string) => `heatsinks.${n}.${k}`,
+  cur: (i: number, rest = "") => `currents[${i}]${rest}`,
+  inj: (i: number, j: number, rest = "") => `currents[${i}].injections[${j}]${rest}`,
+};

@@ -498,8 +498,9 @@ shapely `simplify(0.005)`.
 
 Svelte 5 + TypeScript + Vite, built into `cuprum/web/dist/` (committed; fixed file names, fonts included, nothing loaded from
 the network). `GET /new` serves its page and needs the token, which opening `/?token=` leaves in a cookie; the interface at `/`
-is unchanged and links to it. So far: the project picker, the board view, the selected pad and net in the inspector, the bug report
-and the shell of UI.md (steps without status; their contents are still at `/`).
+is unchanged and links to it. So far: the project picker, the board view, the selected pad and net in the inspector, the bug report,
+the shell of UI.md and its Setup step (Review and Compare are still at `/`; of the steps, only Setup has a status: the number of
+missing values).
 
 - `src/api/schema.d.ts` is generated from `frontend/openapi.json`, the server's OpenAPI (`tests/test_frontend.py` keeps it
   current); `client.ts` has typed helpers that throw `ApiError(status, message)`.
@@ -508,6 +509,15 @@ and the shell of UI.md (steps without status; their contents are still at `/`).
 - `src/components/`: `BoardView` wraps the drawing, `LayerPanel`, `ProjectPicker`, `TopBar`, `Steps`, `Inspector`,
   `BugReportDialog`. Below 900 px the steps become a row, the inspector drops below the board and the layer panel starts closed.
 - `window.cuprum.viewer` is the drawing, for the browser tests.
+- Setup (`src/settings/`, `src/components/settings/`): the forms of `web/form*.js` in tabs (Environment, Nets, Parts,
+  Currents) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of those forms without DOM
+  (unit tested): the body of `PUT /api/config` is the same, key by key, and `tests/test_ui_new_setup.py` compares the files
+  both interfaces write. `store.svelte.ts` holds what the server said, the draft, the errors by path and the unsaved state;
+  an unsaved draft survives a board reload, and opening another project or closing the tab asks first. `Field.svelte` takes
+  the control, limits, choices and help of a value from `schema.json`, which `npm run gen:api` extracts from the `Toml*`
+  schemas of `openapi.json` (`scripts/gen-schema.mjs`); labels are in the components. `ProvenanceChip.svelte` says the
+  source in words, with the why in a tooltip (hover and focus) and a Confirm button on proposed and inferred values.
+  `ResistanceTool.svelte` is among the board tools.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 

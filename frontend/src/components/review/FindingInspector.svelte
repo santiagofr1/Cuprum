@@ -27,7 +27,8 @@
   const text = $derived(findingText(finding.message));
   const reason = $derived(review.reason(finding));
   const inRun = $derived(typeof (finding.data as { accepted?: unknown }).accepted === "string");
-  const acceptable = $derived(finding.severity !== "info" || reason !== null);
+  // nothing a what-if run found is accepted for the board
+  const acceptable = $derived(!review.run?.what_if && (finding.severity !== "info" || reason !== null));
   const inputs = $derived(finding.provenance as { what: string; source: string }[]);
 
   let draft = $state("");

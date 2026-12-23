@@ -71,11 +71,21 @@ export const KINDS: Record<ComparedValue["kind"], string> = {
   drop: "Max voltage drop", temperature: "Copper temperature", loop: "Hot loop area", clearance: "Failing clearance pairs",
 };
 
+/** The two runs compared unless others are chosen: the newest of the board and the one of the board before it; a what-if
+ *  run is only compared when asked for. `runs` is newest first. */
+export function pickRuns(runs: RunInfo[], before: string | null, after: string | null): { before: string; after: string } {
+  const now = after ?? (runs.find((r) => !r.what_if) ?? runs[0]).id;
+  const older = runs.slice(runs.findIndex((r) => r.id === now) + 1).find((r) => !r.what_if)?.id;
+  // the oldest run has none before it: it is compared with itself until another is chosen
+  return { before: before ?? older ?? now, after: now };
+}
+
 /** "23 Dec 15:02 · full", to tell the runs apart. */
 export function runName(run: RunInfo): string {
   const at = new Date(run.started);
   const two = (n: number) => String(n).padStart(2, "0");
   const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][at.getMonth()];
-  return [`${at.getDate()} ${month} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`, run.mode]
+  return [`${at.getDate()} ${month} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`, run.mode,
+    run.what_if ? "what-if" : ""]
     .filter(Boolean).join(" · ");
 }

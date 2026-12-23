@@ -192,6 +192,18 @@ class Corners(Model):
     resistivity_factor: NumberValue
 
 
+class StackLayer(Model):
+    name: str
+    type: str                                       # copper, core, prepreg, dielectric (assumed), or what the file says
+    unit: Literal["µm", "mm"]                       # of the thickness
+    editable: Optional[Literal["copper_um", "dielectric_mm"]]       # the table of [what_if] that can change it
+    thickness: NumberValue
+    material: TextValue
+    epsilon_r: NumberValue
+    thermal_w_mk: NumberValue
+    conductivity_s_m: NumberValue
+
+
 class StackupRow(Model):
     layer: str
     copper_um: NumberValue
@@ -289,6 +301,8 @@ class Enums(Model):
 class Settings(Model):
     environment: Environment
     stackup: List[StackupRow]
+    board_stack: Stackup                            # what the solvers use of the board
+    cross_section: List[StackLayer]                 # every layer of the real board, top to bottom
     corners: Corners
     nets: List[NetRow]
     currents: List[CurrentCase]
@@ -375,6 +389,7 @@ class SavedSelection(Model):
 
 class RunRequest(Model):
     mode: Mode = "full"
+    what_if: bool = False                           # with the [what_if] stackup: a separate, marked run
 
 
 class Started(Model):
@@ -403,6 +418,7 @@ class Watch(Model):
     board: Optional[str]                            # changes when the board was read again
     error: Optional[str]
     modified: Optional[float]                       # when the board, a sheet or cuprum.toml was last written
+    what_if: bool                                   # that last run is of the what-if stackup
 
 
 class Counts(Model):
@@ -514,6 +530,13 @@ class SummaryRow(Row):
     n_findings: Dict[str, int]                      # by severity
 
 
+class WhatIfRun(Model):
+    """The stackup a run was made with when it is not that of the board."""
+    copper_um: Dict[str, float]
+    dielectric_mm: Dict[str, float]
+    changes: List[str]                              # each change in words
+
+
 class RunInfo(Model):
     id: str
     version: str
@@ -521,6 +544,7 @@ class RunInfo(Model):
     started: str
     elapsed_s: float
     mode: Optional[Mode] = None                     # runs of version 0.1 have none
+    what_if: Optional[WhatIfRun] = None             # only of a run with the what-if stackup
     counts: Counts
 
 
@@ -614,6 +638,7 @@ class DoneEvent(Model):
     elapsed_s: Optional[float] = None
     cancelled: Optional[bool] = None
     error: Optional[str] = None
+    what_if: Optional[bool] = None
 
 
 # ---- point to point resistance ----

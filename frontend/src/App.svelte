@@ -108,6 +108,19 @@
     settings.tab = tab;
   }
 
+  async function runWhatIf() {
+    step = "Review";
+    await review.start(true);
+  }
+
+  // the board's run beside the what-if one on show
+  function compareWhatIf() {
+    compare.beforeId = review.realRun;
+    compare.afterId = review.run!.id;
+    compare.split = true;
+    step = "Compare";
+  }
+
   // what the checks lack follows the saved settings
   $effect(() => {
     if (settings.config) untrack(() => void review.refreshPlan().then(() => review.refreshState()));
@@ -255,7 +268,7 @@
         "compare-step": step === "Compare" }}>
         {#if step === "Review"}
           <ReviewList {drawing} onsetup={toSetup} />
-          <MapBar {drawing} second={secondDrawing} {board} />
+          <MapBar {drawing} second={secondDrawing} {board} oncompare={compareWhatIf} />
         {:else if step === "Compare"}
           <CompareBar {drawing} second={secondDrawing} {board} />
         {/if}
@@ -270,7 +283,7 @@
           {/if}
         </div>
         {#if step === "Setup"}
-          <SetupPanel {board} />
+          <SetupPanel {board} onrunwhatif={runWhatIf} />
         {:else}
           <MapLegend bars={legend.bars} note={legend.note} />
           {#if step === "Compare"}<CompareList />{/if}

@@ -1,8 +1,8 @@
-"""A value with its provenance: declared | field | proposed | inferred | default | missing."""
+"""A value with its provenance: declared | field | proposed | inferred | default | missing | what-if."""
 from dataclasses import dataclass
 from typing import Any
 
-SOURCES = ("declared", "field", "proposed", "inferred", "default", "missing")
+SOURCES = ("declared", "field", "proposed", "inferred", "default", "missing", "what-if")
 WHY_DECLARED = "declared in cuprum.toml"
 WHY_PROPOSED = "proposed by an agent or an accepted suggestion, not confirmed yet"
 
@@ -24,6 +24,9 @@ class Value:
 def stated(value, proposed=False) -> dict:
     """A value of cuprum.toml with its provenance; a proposed one is used like a declared one until it is confirmed."""
     return {"value": value, "source": "proposed" if proposed else "declared", "why": WHY_PROPOSED if proposed else WHY_DECLARED}
+
+
+WHY_WHAT_IF = "what-if stackup of cuprum.toml, not the real board"
 
 
 def fmt(v, digits=3):

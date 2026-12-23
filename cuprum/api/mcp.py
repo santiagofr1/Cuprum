@@ -179,7 +179,7 @@ def build(session: Session) -> MCPServer:
                    sum(1 for n in values["nets"] if n["v_max"]["value"] is None)}
         out = {"project": info["name"], "dir": info["dir"], "board": info["board"], "settings": counted,
                "missing": clip(missing), "toml": view.path, "revision": view.revision}
-        history = session.history()
+        history = [r for r in session.history() if not r.get("what_if")]
         if history:
             out["last_run"] = {k: history[0].get(k) for k in ("id", "started", "mode", "counts")}
         return out
@@ -305,7 +305,7 @@ def build(session: Session) -> MCPServer:
         """What changed between two runs (default: the one before the last, and the last): new and fixed errors and
         warnings, and with include_still those that remain."""
         if a is None:
-            history = session.history()
+            history = [r for r in session.history() if not r.get("what_if")]
             if len(history) < 2:
                 raise ToolError("There are not two runs to compare yet")
             a = history[1]["id"]

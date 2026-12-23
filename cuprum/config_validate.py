@@ -1,7 +1,8 @@
 """Validation of declared values before saving (messages in English, with the field path). What a value may be comes
 from the schema (model/settings.py); here is only what depends on the board or on several values."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
-                             TREE_TABLES, CopperUm, declared_from_dict, message, names, problem, proposable)
+                             TREE_TABLES, CopperUm, WhatIf, WhatIfCopper,
+                             WhatIfDielectric, declared_from_dict, message, names, problem, proposable)
 
 TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
 
@@ -9,9 +10,10 @@ TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client m
 class Ctx:
     """What validation needs to know about the board."""
 
-    def __init__(self, net_names, layers, pad_net, point_in_net, refs=None):
+    def __init__(self, net_names, layers, pad_net, point_in_net, refs=None, dielectrics=()):
         self.net_names, self.layers, self.pad_net, self.point_in_net = set(net_names), list(layers), pad_net, point_in_net
         self.refs = None if refs is None else set(refs)
+        self.dielectrics = list(dielectrics)
 
     def pad(self, ref):
         return self.pad_net(ref) if isinstance(ref, str) else None
@@ -36,6 +38,22 @@ def _fields(p, cls, table, err, board=None):
             err(f"{p}.{k}", msg)
         elif board and k in board:
             board[k](f"{p}.{k}", v)
+
+
+def _what_if(table, ctx, err):
+    for key, v in table.items():
+        hint, known, what = {"copper_um": (WhatIfCopper, ctx.layers, "Layer"),
+                             "dielectric_mm": (WhatIfDielectric, ctx.dielectrics, "Dielectric")}.get(key, (None, None, None))
+        if hint is None:
+            err(f"what_if.{key}", f"Unknown field: {key}")
+        elif not isinstance(v, dict):
+            err(f"what_if.{key}", problem(WhatIf, key, v))
+        else:
+            for name, thickness in v.items():
+                if name not in known:
+                    err(f"what_if.{key}.{name}", f"{what} {name} does not exist")
+                elif msg := message(hint, thickness):
+                    err(f"what_if.{key}.{name}", msg)
 
 
 def validate(raw, ctx: Ctx):
@@ -66,6 +84,7 @@ def validate(raw, ctx: Ctx):
         else:
             _fields("environment", Environment, {k: v}, err)
     _fields("corners", Corners, dict_of("corners"), err)
+    _what_if(dict_of("what_if"), ctx, err)
     for name, s in dict_of("nets").items():
         def v_min(path, v, top=s):
             if problem(NetSettings, "v_max", top.get("v_max")) is None and v > top["v_max"]:

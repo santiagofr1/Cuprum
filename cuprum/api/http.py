@@ -28,6 +28,7 @@ from ..export import NoTable
 from ..kicad import KiCadError
 from ..model.settings import json_schema
 from ..project import ProjectError
+from ..results import is_what_if
 from ..roots import OutsideRoots
 from ..session import KEEPALIVE_S, Busy, Conflict, Invalid, NoResults
 from ..version import git_commit, version_line
@@ -81,6 +82,11 @@ def _gives(model, *errors, **content):
 
 def _takes(name, required=True):
     return {"requestBody": {"required": required, "content": {"application/json": {"schema": {"$ref": REF + name}}}}}
+
+
+def _suffix(session, run):
+    """Of the name of a download: a what-if run says so."""
+    return "-what-if" if run != "latest" and is_what_if(session.results(run).folder) else ""
 
 
 def create_app(session, token, port, stopping=lambda: False, key=None):
@@ -297,7 +303,10 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         if raw is None:
             return error(400, "The body must be a JSON object")
         try:
-            return reply({"id": session.run(mode=raw.get("mode", "full")).id})
+            what_if = raw.get("what_if", False)
+            if not isinstance(what_if, bool):
+                return error(400, "what_if must be true or false")
+            return reply({"id": session.run(mode=raw.get("mode", "full"), what_if=what_if).id})
         except ValueError as e:
             return error(400, str(e))
         except Busy as e:
@@ -396,7 +405,7 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
             return error(404, str(e))
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", session.project.name)
         return Response(text.encode(), headers={"Content-Type": "text/csv; charset=utf-8",
-                                                "Content-Disposition": f'attachment; filename="{name}-{run.id}-{table}.csv"'})
+                                                "Content-Disposition": f'attachment; filename="{name}-{run.id}-{table}{_suffix(session, run.id)}.csv"'})
 
     @app.get("/api/results/{run_id}/probe", dependencies=project, responses=_gives(m.Probe, 400, 404, 409))
     def get_probe(run_id: str, x: float = Query(..., allow_inf_nan=False), y: float = Query(..., allow_inf_nan=False),
@@ -414,18 +423,18 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
 
     @app.get("/api/report", dependencies=project, response_class=Response,
              responses=_gives(None, 400, 404, 409, description="The report of the last run", content={"text/html": {}}))
-    def get_report(download: str = "", scales: str = ""):
-        """`scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with."""
-        if session.latest_json() is None:
+    def get_report(download: str = "", scales: str = "", run: str = "latest"):
+        """`run`: by default the last one of the real board. `scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with."""
+        if run == "latest" and session.latest_json() is None:
             return error(404, "no results yet: run the checks first")
         try:
             looks = {k: v.model_dump(exclude_none=True) for k, v in m.Looks.validate_json(scales).items()} if scales else None
-            text = session.report(looks)
+            text = session.report(looks, run)
         except ValueError as e:                          # a scales that is not one, or a log scale that cannot be
             return error(400, f"Bad scales: {e}")
         headers = {}
         if download:
-            headers["Content-Disposition"] = f'attachment; filename="{session.project.name}-cuprum-report.html"'
+            headers["Content-Disposition"] = f'attachment; filename="{session.project.name}-cuprum-report{_suffix(session, run)}.html"'
         return Response(text.encode(), media_type="text/html", headers=headers)
 
     @app.post("/api/results/{run_id}/accept", dependencies=project, responses=_gives(m.Settings, 400, 404, 409),

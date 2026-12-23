@@ -37,6 +37,11 @@ export class ReviewStore {
   running = $state(false);
   cancelling = $state(false);
   runId = $state<string | null>(null);
+  /** The what-if run on show instead of the latest of the board. */
+  viewing = $state<string | null>(null);
+  /** The newest run with the what-if and the newest of the board. */
+  whatIfRun = $state<string | null>(null);
+  realRun = $state<string | null>(null);
   live = $state.raw<Row[]>([]); // the checks of the run in progress
   message = $state("");
   mode = $state<Mode>("full");
@@ -111,6 +116,7 @@ export class ReviewStore {
     this.running = false;
     this.cancelling = false;
     this.runId = null;
+    this.viewing = this.whatIfRun = this.realRun = null;
     this.live = [];
     this.message = "";
     this.pending = [];
@@ -162,11 +168,24 @@ export class ReviewStore {
     const gen = this.gen;
     try {
       // asked in two steps: a project with no run is not an error
-      const run = (await api.runs()).length ? await api.latestRun() : null;
+      const runs = await api.runs();
+      if (gen !== this.gen) return;
+      this.realRun = runs.find((r) => !r.what_if)?.id ?? null;
+      this.whatIfRun = runs.find((r) => r.what_if)?.id ?? null;
+      if (this.viewing && !runs.some((r) => r.id === this.viewing)) this.viewing = null;
+      const run = this.viewing ? await api.runById(this.viewing) : this.realRun ? await api.latestRun() : null;
       if (gen === this.gen) this.run = run;
     } catch {
       // the server is away: keep what there is
     }
+  }
+
+  /** Show a what-if run, or (null) the latest of the board. */
+  async view(id: string | null): Promise<void> {
+    this.viewing = id;
+    this.map = null;
+    this.select(null);
+    await this.refreshRun();
   }
 
   async refreshState(): Promise<void> {
@@ -239,7 +258,7 @@ export class ReviewStore {
   }
 
   // ---- run ----
-  async start(): Promise<void> {
+  async start(whatIf = false): Promise<void> {
     if (this.running) return;
     const gen = this.gen;
     if (settings.dirty) {
@@ -257,7 +276,7 @@ export class ReviewStore {
     if (gen !== this.gen || this.running) return;
     this.begin(null);
     try {
-      const { id } = await api.startRun(this.mode);
+      const { id } = await api.startRun(this.mode, whatIf);
       if (gen !== this.gen) return;
       this.runId = this.watchRun = id;
       this.listen(id);
@@ -296,8 +315,12 @@ export class ReviewStore {
     });
     events.addEventListener("done", async (e) => {
       events.close();
-      const done = JSON.parse(e.data) as { cancelled?: boolean; error?: string };
-      if (!done.cancelled && !done.error) await this.refreshRun(); // such a run wrote nothing: keep the previous results
+      const done = JSON.parse(e.data) as { cancelled?: boolean; error?: string; what_if?: boolean };
+      if (!done.cancelled && !done.error) { // such a run wrote nothing: keep the previous results
+        this.viewing = done.what_if ? id : null;
+        this.selected = null;
+        await this.refreshRun();
+      }
       if (gen !== this.gen) return;
       const status = await api.getWatch().catch(() => null);
       if (status?.board && status.board !== this.board) { // the run read the board again

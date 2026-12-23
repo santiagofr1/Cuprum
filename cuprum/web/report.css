@@ -90,3 +90,5 @@ figure.thumb figcaption { font-size: 11px; color: var(--muted); }
   details::details-content { content-visibility: visible; }
   details pre { background: #f6f6f6; max-height: none; }
 }
+.what-if-banner { margin: 8px 0; padding: 8px 12px; border: 2px solid #f0954a; border-radius: 6px; }
+.what-if-banner ul { margin: 4px 0 0; }

@@ -89,7 +89,7 @@
       {/each}
     </div>
   {/if}
-  {#if review.kicad && review.run && !review.running}
+  {#if review.kicad && review.run && !review.running && !review.run?.what_if}
     <div class="row">
       <button type="button" id="kicad-mark" title={STRINGS.markHint} onclick={() => review.markInKicad()}>{STRINGS.mark}</button>
       <button type="button" id="kicad-unmark" onclick={() => review.clearKicad()}>{STRINGS.unmark}</button>

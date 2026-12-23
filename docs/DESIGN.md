@@ -581,6 +581,24 @@ missing, Review has the worst status of the checks).
   (`maps/{map}?min=&max=`). A run holds only the maps of the worse of nominal and worst case (`corners.combine`), so there
   is no nominal / worst case pair to offer: in Review any two maps can be put side by side. Stacked below 1200 px.
 
+## Stackup and what-if (#94, #44)
+
+`ingest/kicad_files/stackup.py` also keeps every layer of the stackup as written (`layers`). `config.cross_section` turns it
+into rows with a provenance per value; what no file gives is `missing` (conductivities never are given: the row says what
+the solver assumes). Without a stackup in the board file the gaps are those the solver assumes, 1.6 mm split evenly.
+`merged()["board_stack"]` is the board thickness and dielectrics the solvers use; it is part of the cache key
+`settings.stackup`.
+
+`[what_if]` (`copper_um` by layer, `dielectric_mm` by name) does nothing by itself and does not change the schema version:
+an older reader ignores the table and writes it back as it was. `config.what_if_run(declared)` is the copy a what-if run
+works with: copper overrides `environment.copper_um` (so the worst case still applies its tolerance on top), dielectrics
+replace those of the board, and the copper values have the source `what-if`. Only copper and dielectric thickness can be
+tried: nothing computes from εr or the materials.
+
+The run's results hold `what_if` (the values and the changes in words). Such a run is read by id only: `latest` (report,
+CLI, MCP, classic interface), `history.changes`, the default of Compare and the pruning of real runs all leave it out, and
+its findings cannot be accepted or put in KiCad's markers. Pruning keeps `keep` real runs and, apart, `keep` what-if ones.
+
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 
 `cuprum.toml` stores **only declared values**. Everything else is recomputed by `infer.py` on every

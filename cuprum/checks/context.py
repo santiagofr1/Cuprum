@@ -305,9 +305,15 @@ class Context:
         self.note("board", "settings.stackup")
         if "stack" not in self.cache:
             cu = {s["layer"]: s["copper_um"]["value"] for s in self.merged["stackup"]}
-            self.cache["stack"] = dc.Stack.from_board(self.board, cu, self.facts["stackup"])
+            self.cache["stack"] = dc.Stack.from_board(self.board, cu, self.raw.merged["board_stack"])
             self.cache["stack"].rho_factor = self.rho_factor
         return self.cache["stack"]
+
+    @property
+    def board_thickness_mm(self):
+        """Of the board the run is of: the real one, or that of the what-if."""
+        self.note("board", "settings.stackup")
+        return self.raw.merged["board_stack"]["board_thickness_mm"]
 
     def is_outer(self, layer):
         names = self.stack.names

@@ -14,6 +14,13 @@
 
 ### Added
 
+- Stackup tab in the new interface (Setup): the cross-section of the board to scale (copper drawn thicker) and, for every
+  layer, thickness, material, εr and conductivity with where each comes from; "missing" where neither the board file nor
+  cuprum.toml says.
+- What-if stackup: untick "Use the board's stackup", type other copper or dielectric thicknesses (saved in `[what_if]`,
+  which older versions ignore) and run with them. That run is marked, never counts as the latest one, is not compared
+  against by History, and Review, Compare and its report say what it changed. `POST /api/run` takes `what_if`,
+  `GET /api/report` takes `run`.
 - Current arrows on the current density maps of the new interface (Review, "Arrows"): the direction of the current, longer
   where it is denser. Runs made before keep no directions: run the checks again.
 - A table of vias and plated holes in the Current group, largest current first, with what each allows; a click shows it on

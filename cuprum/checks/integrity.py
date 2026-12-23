@@ -382,6 +382,8 @@ def _stackup(ctx):
     findings = []
     for name in ctx.stack.names:
         used, own = ctx.stackup_entry(name), board_um.get(name)
+        if used["source"] == "what-if":
+            continue                # it differs from the board on purpose
         if own is None:
             text = (f"the board file has no stackup for {name}: Cuprum uses {fmt(used['value'])} um ({used['source']}). "
                     "The fab cannot read it from the project: set it in Board Setup or ask for that copper weight when ordering")

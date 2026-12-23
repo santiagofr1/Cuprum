@@ -17,7 +17,7 @@ from .board import board_facts
 from .board_json import board_to_json
 from .checks import GROUPS, Finding, Result, all_checks, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
-from .config import load_declared, merged, results_dir
+from .config import load_declared, merged, results_dir, what_if_changes, what_if_run
 from .corners import NOMINAL, WORST, combine, worst_case
 from .model.settings import source_of
 from .engine.executor import execute, perform
@@ -112,16 +112,19 @@ def check_plan(project, inp, selected=None, mode="full"):
     return out
 
 
-def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None, run_id=None, jobs=None, mode="full"):
+def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None, run_id=None, jobs=None, mode="full", what_if=False):
     """Run the checks of `selected` (ids; None = the selection stored in the project's toml, all by default), the others
     get a 'notrun' row; mode "quick" leaves out those that take long. on_event(kind, data) gets 'progress', 'check' and 'done'. Returns
     the results dict, None when cancelled. `run_id` is the name of the run (see new_run_id), made here when not given. Raises ValueError
-    when nothing is selected. What did not change since an earlier run is not worked out again (engine/)."""
+    when nothing is selected. `what_if`: with the thicknesses of [what_if]; the run is
+    marked and never counts as the latest. What did not change since an earlier run is not worked out again (engine/)."""
     emit = on_event or (lambda kind, data: None)
     stamp = run_id or new_run_id(results_dir(project))
     t0 = time.time()
     owner = {"id": None}
-    ctx = make_context(project, config, lambda msg: emit("progress", {"check": owner["id"], "message": msg}), cancel, store_of(project))
+    declared = what_if_run(load_declared(project)) if what_if else None
+    ctx = make_context(project, config, lambda msg: emit("progress", {"check": owner["id"], "message": msg}), cancel, store_of(project),
+                       declared)
     contexts = {NOMINAL: ctx}
     worst = worst_context(ctx, config)
     if worst:
@@ -201,11 +204,15 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     counts = {s: sum(1 for r in out if r["status"] == s) for s in STATUS_LABEL}
     results = {"id": stamp, "version": __version__, "project": project.name, "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
                "elapsed_s": round(time.time() - t0, 2), "mode": mode, "counts": counts, "checks": out}
+    if what_if:
+        tried = ctx.raw.declared.what_if
+        real = merged(project, config.facts, config.netlist, config.inferred, load_declared(project))["stackup"]
+        results["what_if"] = dict({"copper_um": {}, "dielectric_mm": {}}, **tried, changes=what_if_changes(config.facts, real, tried))
     results = json.loads(json.dumps(results, default=_default))
     write(project, results, values, report_of(project, results, config, ctx.raw.merged))
     prune(project, ctx.raw.declared.run.get("keep", KEEP), [c.id for c in checks if c.selectable])
     ctx.store.prune()
-    emit("done", {"id": stamp, "counts": counts, "elapsed_s": results["elapsed_s"]})
+    emit("done", {"id": stamp, "counts": counts, "elapsed_s": results["elapsed_s"], **({"what_if": True} if what_if else {})})
     return results
 
 

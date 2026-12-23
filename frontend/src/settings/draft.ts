@@ -1,6 +1,7 @@
 // The settings being edited: the structure of cuprum.toml, and what the forms do with it. A port of web/form.js: the
 // body of PUT /api/config must be the same, key by key.
 import type { components } from "../api/schema";
+import type { WhatIf } from "../stackup/logic";
 
 export type Settings = components["schemas"]["Settings"];
 export type Path = (string | number)[];
@@ -34,6 +35,8 @@ export interface Draft {
   regulators: Record<string, Table>;
   loads: Record<string, Table>;
   links: Record<string, Table>;
+  /** Thicknesses of a what-if run: {copper_um: {layer}, dielectric_mm: {name}}. */
+  what_if?: WhatIf;
 }
 
 /** The tables of the power tree. */
@@ -105,6 +108,10 @@ export function normalize(d: Partial<Draft>): Draft {
       if (Object.keys(f).length || key === "sources" || key === "loads") out[key][name] = keepMarks(f, s);
     }
   }
+  const whatIf = Object.fromEntries(Object.entries(d.what_if || {})
+    .map(([k, v]) => [k, Object.fromEntries(Object.entries(v as object).filter(([, x]) => given(x)))])
+    .filter(([, v]) => Object.keys(v as object).length));
+  if (Object.keys(whatIf).length) out.what_if = whatIf;
   for (const c of d.currents || []) {
     const o: Case = { name: c.name, net: c.net, injections: c.injections.map((i) => ({ ...i })) };
     if (c.fault_amps || c.proposed?.includes("fault_amps")) o.fault_amps = c.fault_amps || 0;
@@ -124,6 +131,9 @@ export function saveBody(draft: Draft, declared: unknown): Partial<Draft> {
   const out: Partial<Draft> = normalize(draft);
   const loaded = normalize(declared as Partial<Draft>);
   for (const key of TREE) if (canon(out[key]) === canon(loaded[key])) delete out[key];
+  // as the tables of the tree: sent only when it changed, {} when it was cleared
+  if (canon(out.what_if) === canon(loaded.what_if)) delete out.what_if;
+  else out.what_if ??= {};
   return out;
 }
 

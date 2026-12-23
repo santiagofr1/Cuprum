@@ -1,5 +1,7 @@
 // Report page (inlined into report.html by report.py, after the Viewer class and groups.js). Data comes from the JSON blocks of the page.
 const STRINGS = {
+  whatIf: "What-if",
+  whatIfTitle: "What-if stackup: these results are not of the board as it is. Changed:",
   title: "Cuprum report",
   expandAll: "Expand all",
   collapseAll: "Collapse all",
@@ -90,7 +92,11 @@ const counts = results.counts;
 const hidden = new Set();                         // statuses filtered out
 const bySource = {};
 for (const r of inputs) bySource[r.source] = (bySource[r.source] || 0) + 1;
+const whatIf = results.what_if;
+if (whatIf) document.title = `${STRINGS.whatIf} · ${document.title}`;
 document.getElementById("r-head").append(h("h1", {}, meta.project),
+  whatIf ? h("div", { class: "what-if-banner", role: "note" }, h("strong", {}, STRINGS.whatIfTitle),
+    h("ul", {}, whatIf.changes.map((c) => h("li", {}, c)))) : null,
   h("div", { class: "meta" }, `Run ${results.started.replace("T", " ")} · report ${meta.generated} · Cuprum ${meta.version} (${meta.commit}) · ${results.elapsed_s} s`),
   h("div", { class: "counts-line" }, STATUSES.map((s) => !FILTERS.includes(s) ? badge(s, countText(counts[s] || 0, s)) :
     h("button", { type: "button", class: `badge st-${s}`, "data-filter": s, "aria-pressed": "true", title: STRINGS.filterTip,

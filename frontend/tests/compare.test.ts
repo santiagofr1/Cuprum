@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sharedScale, linkViews } from "../src/board/split";
 import type { BoardDrawing } from "../src/board/drawing";
 import type { ViewState } from "../src/board/types";
-import { change, changeText, filtered, numbered, type ComparedFinding, type ComparedValue } from "../src/compare/logic";
+import { change, changeText, filtered, numbered, pickRuns, type ComparedFinding, type ComparedValue, type RunInfo } from "../src/compare/logic";
 import { partnerMap, type GroupMap } from "../src/review/logic";
 
 const finding = (id: string, state: ComparedFinding["state"], severity: ComparedFinding["severity"]) =>
@@ -109,5 +109,18 @@ describe("two linked views", () => {
     unlink();
     a.zoom(3);
     expect(b.s).toBe(2);
+  });
+});
+
+describe("the runs compared by default", () => {
+  const run = (id: string, what_if?: boolean) =>
+    ({ id, what_if: what_if ? { copper_um: {}, dielectric_mm: {}, changes: [] } : null }) as unknown as RunInfo;
+
+  it("are of the board, the what-if ones only when chosen", () => {
+    const runs = [run("4", true), run("3"), run("2", true), run("1")];
+    expect(pickRuns(runs, null, null)).toEqual({ before: "1", after: "3" });
+    expect(pickRuns(runs, "3", "4")).toEqual({ before: "3", after: "4" });
+    expect(pickRuns(runs, null, "4")).toEqual({ before: "3", after: "4" });
+    expect(pickRuns([run("1")], null, null)).toEqual({ before: "1", after: "1" });
   });
 });

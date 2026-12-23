@@ -118,7 +118,7 @@ def _scenario(ctx, scenario):
 
 def _key(ctx, scenario):
     cases = ctx.scenarios().get(scenario, [])
-    return [scenario, ctx.input_key("board"), ctx.stack, *_scenario(ctx, scenario), [[c.name, ctx.artifact_key("dc", c.index)] for c in cases]]
+    return [scenario, ctx.input_key("board"), ctx.stack, ctx.board_thickness_mm, *_scenario(ctx, scenario), [[c.name, ctx.artifact_key("dc", c.index)] for c in cases]]
 
 
 def _solve(ctx, scenario, **knobs):
@@ -128,7 +128,7 @@ def _solve(ctx, scenario, **knobs):
     out = Outcome(scenario, rows, excluded, missing)
     ctx.progress(f"Thermal solve of scenario '{scenario}'")
     try:
-        out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, ctx.facts["stackup"]["board_thickness_mm"], sources,
+        out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, ctx.board_thickness_mm, sources,
                                      ctx.scenarios().get(scenario, []), ctx.dc, env, progress=ctx.progress, stop=ctx.stop, **knobs)
         out.seconds = out.result.seconds
         out.result.heatsinks = list(excluded)

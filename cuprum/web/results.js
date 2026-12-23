@@ -112,7 +112,7 @@ export class Results {
     if (status && status.enabled) {
       S.watch = { ...status };
       this._poll(true);
-      if (status.running && !S.running) this._follow(status.run_id);
+      if (status.running && !S.running && !status.what_if) this._follow(status.run_id);
     }
     this._rerender();
   }
@@ -165,7 +165,7 @@ export class Results {
       if (this.msg) this.msg.textContent = S.message;
     }
     S.watch.error = status.error;
-    if (!S.running && status.run_id && status.run_id !== S.watch.run_id) this._follow(status.run_id);
+    if (!S.running && status.run_id && status.run_id !== S.watch.run_id && !status.what_if) this._follow(status.run_id);
   }
 
   // the board was read again for a run: show it, then the results over it

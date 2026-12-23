@@ -47,6 +47,10 @@ Proposed = Annotated[List[str], Field(description=_NOTE)]
 CopperUm = _num("Copper thickness of one layer, µm.", "Must be a finite number > {gt}", gt=0)
 SoaValue = _num("Volts or amps.", "Must be a finite number", ge=0)
 SoaPoint = Annotated[List[SoaValue], Field(min_length=2, max_length=2)]
+WhatIfCopper = _num("Copper thickness of one layer, µm.", "Must be above {gt} and at most {le}", "Must be above {gt} and at most {le}",
+                    gt=0, le=500)
+WhatIfDielectric = _num("Thickness of one dielectric, mm.", "Must be above {gt} and at most {le}", "Must be above {gt} and at most {le}",
+                        gt=0, le=10)
 PadName = Annotated[str, Field(strict=True, pattern=r"\S")]
 Amps = Annotated[float, Field(strict=True, allow_inf_nan=False, ge=0)]
 
@@ -244,6 +248,16 @@ class RunSettings:
 
 
 @dataclass
+class WhatIf:
+    """[what_if]: thicknesses to try in a separate run; the runs of the real board never use them."""
+    __pydantic_config__ = _table
+    copper_um: Annotated[Dict[str, WhatIfCopper], Field(description="Copper thickness by layer name, µm."),
+                         Msg("Must be an object {{layer: µm}}")] = None
+    dielectric_mm: Annotated[Dict[str, WhatIfDielectric], Field(description="Thickness of a dielectric by name, mm."),
+                             Msg("Must be an object {{name: mm}}")] = None
+
+
+@dataclass
 class Settings:
     """A whole cuprum.toml."""
     __pydantic_config__ = _table
@@ -260,6 +274,7 @@ class Settings:
     links: Annotated[Dict[str, LinkSettings], Field(description="Power tree: parts that join two nets, by reference.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
+    what_if: WhatIf = None
 
 
 # ---- what the schema says ----
@@ -345,6 +360,8 @@ class Declared:
     regulators: Dict[str, RegulatorSettings] = field(default_factory=dict)
     loads: Dict[str, LoadSettings] = field(default_factory=dict)
     links: Dict[str, LinkSettings] = field(default_factory=dict)
+    what_if: dict = field(default_factory=dict)   # [what_if]: {copper_um: {layer: um}, dielectric_mm: {name: mm}}
+    what_if_run: bool = False                     # never written: this is the copy of a run with the what-if
 
     def to_dict(self):
         def clean(o):
@@ -361,6 +378,7 @@ class Declared:
             return {n: clean(s) for n, s in group.items() if clean(s)}
         optional = {k: tables(getattr(self, k)) for k in ("heatsinks", *TREE)}
         return {**{k: v for k, v in optional.items() if v},
+                **({"what_if": {k: dict(v) for k, v in self.what_if.items()}} if self.what_if else {}),
                 **({"corners": marked(dict(self.corners), self.corners_proposed)} if self.corners else {}),
                 "environment": clean(self.environment),
                 "nets": {n: clean(s) for n, s in self.nets.items() if clean(s)},
@@ -383,6 +401,19 @@ def _run_values(run):
     out = {k: run[k] for k, least in RUN_FIELDS.items() if type(run.get(k)) in (int, float) and run[k] >= least
            and (k == "memory_gb" or type(run[k]) is int)}
     return out | ({"mesh": run["mesh"]} if run.get("mesh") in MESHES else {})
+
+
+def _valid_what_if(table):
+    """The thicknesses of [what_if] that make sense; the others are as if they were not there."""
+    if not isinstance(table, dict):
+        return {}
+    out = {}
+    for key, hint in (("copper_um", WhatIfCopper), ("dielectric_mm", WhatIfDielectric)):
+        values = table.get(key)
+        kept = {str(n): v for n, v in values.items() if message(hint, v) is None} if isinstance(values, dict) else {}
+        if kept:
+            out[key] = kept
+    return out
 
 
 def _marks(cls, table):
@@ -415,4 +446,5 @@ def declared_from_dict(d: dict) -> Declared:
                     valid,
                     _run_values(run) if isinstance(run, dict) else {},
                     [k for k in _marks(Corners, corners) if k in valid],
-                    **{k: {n: _make(cls, s) for n, s in d.get(k, {}).items()} for k, cls in TREE_TABLES.items()})
+                    **{k: {n: _make(cls, s) for n, s in d.get(k, {}).items()} for k, cls in TREE_TABLES.items()},
+                    what_if=_valid_what_if(d.get("what_if")))

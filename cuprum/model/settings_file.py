@@ -74,7 +74,7 @@ def _view(declared) -> dict:
             "nets": {n: d["nets"][n] for n in sorted(d["nets"])}, "currents": d["currents"],
             "parts": {r: d["parts"][r] for r in sorted(d["parts"])},
             **{k: {n: d[k][n] for n in sorted(d.get(k, {}))} for k in ("heatsinks", *TREE)},
-            "accept": declared.accepted, "run": run}
+            "accept": declared.accepted, "run": run, "what_if": d.get("what_if", {})}
 
 
 # ---- blocks ----
@@ -360,6 +360,7 @@ def edit(text, declared) -> str:
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("accept", old["accept"], new["accept"], lambda a: sorted((k, repr(v)) for k, v in a.items()))
     file.table(("run",), old["run"], new["run"])
+    file.table(("what_if",), old["what_if"], new["what_if"])
     out = file.text()
     try:
         written = _view(declared_from_dict(tomllib.loads(out)))

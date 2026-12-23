@@ -6,19 +6,30 @@ from .sexpr import child, children, parse
 DEFAULT_BOARD_MM = 1.6
 
 
+def _number(node):
+    try:
+        return float(node[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
 def read_stackup(node):
-    """Copper thickness per layer (um), dielectrics and board thickness from the (stackup ...) of the file.
+    """Copper thickness per layer (um), dielectrics and board thickness from the (stackup ...) of the file; `layers` is every layer of it as written,
+    None where it says nothing.
 
     Falls back to 35 um / 1.6 mm with provenance 'default' when there is none (None)."""
-    result = {"copper_um": {}, "dielectrics": [], "board_thickness_mm": DEFAULT_BOARD_MM, "provenance": "default"}
+    result = {"copper_um": {}, "dielectrics": [], "board_thickness_mm": DEFAULT_BOARD_MM, "provenance": "default", "layers": []}
     total, any_layer = 0.0, False
     for layer in children(node or [], "layer"):
         typ, th = child(layer, "type"), child(layer, "thickness")
-        if not typ or not th:
+        if not typ:
             continue
-        try:
-            mm = float(th[1])
-        except (ValueError, IndexError):
+        material = child(layer, "material")
+        mm = _number(th)
+        result["layers"].append({"name": layer[1], "type": typ[1], "thickness_mm": mm,
+                                 "material": material[1] if material and len(material) > 1 else None,
+                                 "epsilon_r": _number(child(layer, "epsilon_r"))})
+        if mm is None:
             continue
         any_layer = True
         total += mm

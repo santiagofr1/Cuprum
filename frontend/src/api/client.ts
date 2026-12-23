@@ -84,6 +84,8 @@ export const putConfig = (body: object) =>
   json<Ok<"/api/config", "put">>("/api/config", { ...post(body), method: "PUT" });
 export const previewTree = (body: object) => json<Ok<"/api/tree", "post">>("/api/tree", post(body));
 export const runs = () => json<Ok<"/api/results", "get">>("/api/results");
+export const runById = (run: string) =>
+  json<Ok<"/api/results/{run_id}", "get">>(`/api/results/${encodeURIComponent(run)}`);
 export const latestRun = () => json<Ok<"/api/results/latest", "get">>("/api/results/latest");
 export const compare = (before: string | null, after: string | null) =>
   json<Ok<"/api/compare", "get">>(query("/api/compare", { before, after }));
@@ -104,7 +106,8 @@ export const resistance = (a: string, b: string) =>
 export const checks = () => json<Ok<"/api/checks", "get">>("/api/checks");
 export const setSelection = (ids: string[]) =>
   json<Ok<"/api/run-selection", "put">>("/api/run-selection", { ...post({ checks: ids } satisfies Schemas["SelectionRequest"]), method: "PUT" });
-export const startRun = (mode: Schemas["RunRequest"]["mode"]) => json<Ok<"/api/run", "post">>("/api/run", post({ mode }));
+export const startRun = (mode: Schemas["RunRequest"]["mode"], whatIf = false) =>
+  json<Ok<"/api/run", "post">>("/api/run", post({ mode, what_if: whatIf }));
 export const cancelRun = (id: string) => request(`/api/run/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 export const getWatch = () => json<Ok<"/api/watch", "get">>("/api/watch");
 export const putWatch = (body: Schemas["WatchRequest"]) =>

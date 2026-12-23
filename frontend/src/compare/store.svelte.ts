@@ -4,7 +4,7 @@ import type { BoardDrawing } from "../board/drawing";
 import { defaultMap, mapsOf, type GroupMap, type Row } from "../review/logic";
 import { views } from "../scales/logic";
 import { scales } from "../scales/store.svelte";
-import { filtered, numbered, type Comparison, type Filter, type RunInfo } from "./logic";
+import { filtered, numbered, pickRuns, type Comparison, type Filter, type RunInfo } from "./logic";
 
 type Summary = Awaited<ReturnType<typeof api.runSummary>>;
 
@@ -67,9 +67,7 @@ export class CompareStore {
         this.result = this.summaries = null;
         this.error = "";
       } else {
-        const after = this.afterId ?? runs[0].id;
-        // the oldest run has none before it: it is compared with itself until another is chosen
-        const before = this.beforeId ?? runs[runs.findIndex((r) => r.id === after) + 1]?.id ?? after;
+        const { before, after } = pickRuns(runs, this.beforeId, this.afterId);
         const [result, old, now] = await Promise.all([api.compare(before, after), api.runSummary(before), api.runSummary(after)]);
         if (gen !== this.gen) return;
         this.result = result;

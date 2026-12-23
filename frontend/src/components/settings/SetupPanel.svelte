@@ -8,10 +8,11 @@
   import NetsTab from "./NetsTab.svelte";
   import PartsTab from "./PartsTab.svelte";
   import PowerTreeTab from "./PowerTreeTab.svelte";
+  import StackupTab from "./StackupTab.svelte";
 
   const STRINGS = {
     title: "Setup",
-    tabs: ["Power tree", "Environment", "Nets", "Parts", "Currents"],
+    tabs: ["Power tree", "Environment", "Nets", "Parts", "Currents", "Stackup"],
     loading: "Reading the settings…",
     noBoard: "No board yet. Use \"Open project\" to load one.",
     loadError: "Could not read the settings",
@@ -25,7 +26,7 @@
     errors: (n: number) => `${n} ${n === 1 ? "error" : "errors"}`,
   };
 
-  let { board }: { board: Board | null } = $props();
+  let { board, onrunwhatif }: { board: Board | null; onrunwhatif: () => void } = $props();
 
   let tablist = $state.raw<HTMLDivElement>();
 
@@ -61,7 +62,8 @@
       {:else if settings.tab === 1}<EnvironmentTab />
       {:else if settings.tab === 2}<NetsTab />
       {:else if settings.tab === 3}<PartsTab />
-      {:else}<CurrentsTab {board} />{/if}
+      {:else if settings.tab === 4}<CurrentsTab {board} />
+      {:else}<StackupTab onrun={onrunwhatif} />{/if}
     {:else if settings.loadError}
       <p class="msg err">{STRINGS.loadError}: {settings.loadError}</p>
     {:else}

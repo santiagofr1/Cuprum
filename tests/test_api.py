@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -174,10 +175,12 @@ def test_host_and_origin_rules_hold_for_every_address(served):
 
 def test_a_body_without_a_length_must_be_json_too(served):
     _srv, port = served
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    c.request("POST", "/api/open", iter([b'{"path": "/x"}']), {"Content-Type": "text/plain", **AUTH}, encode_chunked=True)
-    assert c.getresponse().status == 415
-    c.close()
+    # in one send: refused before its body is read, a body sent after the headers can meet a closed connection
+    head = "".join(f"{k}: {v}\r\n" for k, v in {"Host": f"127.0.0.1:{port}", "Content-Type": "text/plain",
+                                                 "Transfer-Encoding": "chunked", **AUTH}.items())
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+        s.sendall(f'POST /api/open HTTP/1.1\r\n{head}\r\ne\r\n{{"path": "/x"}}\r\n0\r\n\r\n'.encode())
+        assert s.makefile("rb").readline().split()[1] == b"415"
     assert raw(port, "DELETE", "/api/recent", b"x=1", {"Content-Type": "text/plain"})[0] == 415
 
 

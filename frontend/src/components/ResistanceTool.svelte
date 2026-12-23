@@ -62,7 +62,7 @@
     if (!open) return;
     clear();
     open = false;
-    drawing.setTool(null);
+    if (drawing.activeTool === pick) drawing.setTool(null);
   }
 
   // a click fills the end that is due: A, then B, then a new measurement
@@ -106,6 +106,17 @@
     drawing.mark("res-a", result.a.x, result.a.y, "in", 0.6);
     drawing.mark("res-b", result.b.x, result.b.y, "out", 0.6);
   }
+
+  // another tool took the clicks
+  $effect(() => {
+    const d = drawing;
+    const taken = (e: Event) => {
+      const fn = (e as CustomEvent).detail;
+      if (fn && fn !== pick) untrack(close);
+    };
+    d.addEventListener("tool", taken);
+    return () => d.removeEventListener("tool", taken);
+  });
 
   // another board, or this one read again: the old numbers do not hold
   $effect(() => {

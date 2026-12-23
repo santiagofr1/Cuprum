@@ -89,10 +89,13 @@ export const compare = (before: string | null, after: string | null) =>
   json<Ok<"/api/compare", "get">>(query("/api/compare", { before, after }));
 export const runSummary = (run: string) =>
   json<Ok<"/api/results/{run_id}/summary", "get">>(`/api/results/${encodeURIComponent(run)}/summary`);
-/** The address of a map's picture; with `scale`, coloured over that range. */
-export const mapUrl = (run: string, map: string, scale: { min: number; max: number } | null = null) =>
+/** The address of a map's picture; with `look`, coloured that way. */
+export const mapUrl = (run: string, map: string, look: object | null = null) =>
   query(`/api/results/${encodeURIComponent(run)}/maps/${encodeURIComponent(map)}`,
-    scale ? { min: String(scale.min), max: String(scale.max) } : {});
+    Object.fromEntries(Object.entries(look ?? {}).map(([k, v]) => [k, String(v)])));
+export const probe = (run: string, x: number, y: number, layer: string) =>
+  json<Ok<"/api/results/{run_id}/probe", "get">>(
+    query(`/api/results/${encodeURIComponent(run)}/probe`, { x: String(x), y: String(y), layer }));
 export const resistance = (a: string, b: string) =>
   json<Ok<"/api/resistance", "post">>("/api/resistance", post({ a, b } satisfies Schemas["ResistanceRequest"]));
 export const checks = () => json<Ok<"/api/checks", "get">>("/api/checks");

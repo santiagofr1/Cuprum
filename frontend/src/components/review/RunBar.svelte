@@ -2,6 +2,8 @@
   // The Run controls of the top bar, on every step: mode, run with its estimate, which checks, run on save, the report
   // and what state the results are in.
   import { boardState, estimate, runLabel, selectedIds } from "../../review/logic";
+  import { reportScales } from "../../scales/logic";
+  import { scales } from "../../scales/store.svelte";
   import { review, type Mode } from "../../review/store.svelte";
   import CheckPicker from "./CheckPicker.svelte";
 
@@ -27,6 +29,12 @@
   const run = $derived(estimate(review.plan, on, review.mode));
   const nothing = $derived(run.total > 0 && !run.picked);
   const done = $derived(review.live.filter((r) => r.status !== "queued" && r.status !== "running").length);
+  // the report draws the maps with the scales chosen here
+  const chosen = $derived(reportScales(review.allMaps, scales.choices));
+  const reportUrl = (download = false) => {
+    const q = new URLSearchParams({ ...(download ? { download: "1" } : {}), ...(chosen ? { scales: chosen } : {}) }).toString();
+    return q ? `/api/report?${q}` : "/api/report";
+  };
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked;
 </script>
 
@@ -64,8 +72,8 @@
     <option value="full">{STRINGS.full}</option>
   </select>
   {#if review.run && !review.running}
-    <a class="button" id="report-open" href="/api/report" target="_blank" rel="noreferrer">{STRINGS.report}</a>
-    <a class="button" id="report-save" href="/api/report?download=1" download>{STRINGS.download}</a>
+    <a class="button" id="report-open" href={reportUrl()} target="_blank" rel="noreferrer">{STRINGS.report}</a>
+    <a class="button" id="report-save" href={reportUrl(true)} download>{STRINGS.download}</a>
   {/if}
   <span id="board-state" class="muted" title={review.run ? STRINGS.latest(review.run.started.replace("T", " ")) : undefined}>{boardState(review.run, review.modified)}</span>
 </div>

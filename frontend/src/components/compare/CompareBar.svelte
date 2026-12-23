@@ -4,11 +4,12 @@
   import { untrack } from "svelte";
   import { mapUrl, type Board } from "../../api/client";
   import type { BoardDrawing } from "../../board/drawing";
-  import { putMap, sharedScale } from "../../board/split";
+  import { putMap } from "../../board/split";
   import type { Marker } from "../../board/types";
   import { FILTERS, runName, type State } from "../../compare/logic";
   import { compare } from "../../compare/store.svelte";
   import { mapLabel, place, type GroupMap } from "../../review/logic";
+  import type { Look } from "../../scales/logic";
 
   const STRINGS = {
     before: "Before", now: "Now", filters: "Findings shown", map: "Map", none: "No map", split: "Split view",
@@ -17,30 +18,26 @@
 
   let { drawing, second, board }: { drawing: BoardDrawing | null; second: BoardDrawing | null; board: Board | null } = $props();
 
-  const mapOf = (maps: GroupMap[]) => maps.find((o) => o.id === compare.mapId) ?? null;
-  const old = $derived(compare.split ? mapOf(compare.beforeMaps) : null);
-  const now = $derived(compare.split ? mapOf(compare.afterMaps) : null);
-  const scale = $derived(sharedScale(old, now));
+  const old = $derived(compare.shown[0]);
+  const now = $derived(compare.shown[1]);
   const count = (f: (typeof FILTERS)[number]) =>
     f === "all" ? compare.numbered.length : (compare.result?.counts[f] ?? 0);
 
   // the run of each view and its map: before on the first, now on the second
-  function put(d: BoardDrawing | null, run: string | undefined, o: GroupMap | null) {
+  function put(d: BoardDrawing | null, run: string | undefined, o: GroupMap | null, look: Look | null) {
     if (!d) return;
     if (!o || !run) return d.clearOverlay("compare");
-    putMap(d, "compare", o, o.kind === "svg" ? "" : mapUrl(run, o.id, scale), 0.8);
+    putMap(d, "compare", o, o.kind === "svg" ? "" : mapUrl(run, o.id, look), 0.8);
   }
 
   $effect(() => {
-    const d = drawing, o = old, run = compare.result?.before.id;
-    void scale;
-    untrack(() => put(d, run, o));
+    const d = drawing, o = old, run = compare.result?.before.id, look = compare.views.looks[0];
+    untrack(() => put(d, run, o, look));
   });
 
   $effect(() => {
-    const d = second, o = now, run = compare.result?.after.id;
-    void scale;
-    untrack(() => put(d, run, o));
+    const d = second, o = now, run = compare.result?.after.id, look = compare.views.looks[1];
+    untrack(() => put(d, run, o, look));
   });
 
   /** Markers of the findings on show, without those of the state `hidden`. A drawing keeps them for a board yet to come. */

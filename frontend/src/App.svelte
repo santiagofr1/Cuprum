@@ -15,17 +15,20 @@
   import FindingInspector from "./components/review/FindingInspector.svelte";
   import MapBar from "./components/review/MapBar.svelte";
   import MapLegend from "./components/review/MapLegend.svelte";
+  import ProbeInspector from "./components/probe/ProbeInspector.svelte";
   import ReviewList from "./components/review/ReviewList.svelte";
   import RunBar from "./components/review/RunBar.svelte";
   import SecondBoard from "./components/SecondBoard.svelte";
   import SetupPanel from "./components/settings/SetupPanel.svelte";
   import Steps, { type Step } from "./components/Steps.svelte";
   import TopBar from "./components/TopBar.svelte";
-  import { sharedScale, withScale } from "./board/split";
   import { runName } from "./compare/logic";
   import { compare } from "./compare/store.svelte";
-  import { groupStatus, mapLabel, type GroupMap } from "./review/logic";
+  import { probe } from "./probe/store.svelte";
+  import { groupStatus, mapLabel } from "./review/logic";
   import { review } from "./review/store.svelte";
+  import type { Pair } from "./scales/logic";
+  import { scales } from "./scales/store.svelte";
   import { settings } from "./settings/store.svelte";
   import "./settings/setup.css";
 
@@ -127,23 +130,20 @@
 
   // the maps under the two views, and the scales they are drawn with
   const legend = $derived.by(() => {
-    let maps: (GroupMap | null)[];
+    let pair: Pair;
     let names: string[];
-    let scale = null;
     if (step === "Review") {
-      maps = review.split ? [review.chosenMap, review.secondMap] : [review.chosenMap];
+      pair = review.views;
       names = review.split ? [STRINGS.paneA, STRINGS.paneB] : [""];
-      scale = review.scale;
     } else if (split) {
-      maps = [compare.beforeMaps, compare.afterMaps].map((all) => all.find((o) => o.id === compare.mapId) ?? null);
+      pair = compare.views;
       names = [STRINGS.before, STRINGS.now];
-      scale = sharedScale(maps[0], maps[1]);
     } else return { bars: [], note: "" };
-    const all = maps.flatMap((o, i) => (o?.colorbar ? [{ title: names[i], bar: withScale(o.colorbar, scale) }] : []));
+    const all = pair.bars.flatMap((bar, i) => (bar ? [{ title: names[i], bar }] : []));
     const two = all.length === 2;
     return {
-      bars: two && scale ? [{ title: "", bar: all[0].bar }] : all,
-      note: !two ? "" : scale ? STRINGS.sharedScale : STRINGS.ownScales,
+      bars: two && pair.shared ? [{ title: "", bar: all[0].bar }] : all,
+      note: !two ? "" : pair.shared ? STRINGS.sharedScale : STRINGS.ownScales,
     };
   });
 
@@ -178,7 +178,12 @@
     } else if (key === "a") review.reasonAsked++;
     else if (key === "s") {
       if (review.kicad && review.finding) void review.showInKicad(review.finding.finding.id);
-    } else if (key === "escape") review.select(null);
+    } else if (key === "p") {
+      if (review.run) probe.active = !probe.active;
+    } else if (key === "escape") {
+      if (probe.active) probe.active = false;
+      else review.select(null);
+    }
     else if (/^[1-8]$/.test(key) && review.groups[+key - 1]) review.openGroup(review.groups[+key - 1]);
     else return;
     e.preventDefault();
@@ -190,6 +195,7 @@
       version = state.version;
       commit = state.commit;
       project = state.project;
+      if (project) scales.open(project.pro);
       if (!project) {
         status = STRINGS.noProject;
         pickerOpen = true;
@@ -219,6 +225,8 @@
 
   function opened(data: api.Opened) {
     project = data.project;
+    scales.open(data.project.pro);
+    probe.reset();
     step = "Setup";
     settings.reset();
     review.reset();
@@ -268,7 +276,9 @@
           {#if step === "Compare"}<CompareList />{/if}
         {/if}
       </main>
-      {#if step === "Review" && review.finding}
+      {#if step === "Review" && (probe.active || (probe.pins.length > 0 && !review.finding && net === null))}
+        <ProbeInspector />
+      {:else if step === "Review" && review.finding}
         <FindingInspector />
       {:else if step === "Compare" && compare.result}
         <CompareInspector />

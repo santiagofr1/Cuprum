@@ -367,12 +367,30 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
     @app.get("/api/results/{run_id}/maps/{map_id:path}", dependencies=project, response_class=Response,
              responses=_gives(None, 400, 404, 409, description="The map as a picture", content={"image/png": {}}))
     def get_map(run_id: str, map_id: str, lowest: Optional[float] = Query(None, alias="min", allow_inf_nan=False),
-                highest: Optional[float] = Query(None, alias="max", allow_inf_nan=False)):
-        """With `min` and `max`, coloured over that range: two maps shown side by side share one scale."""
+                highest: Optional[float] = Query(None, alias="max", allow_inf_nan=False),
+                scale: Optional[m.ScaleKind] = None, palette: Optional[m.Palette] = None, outside: Optional[m.Outside] = None):
+        """Coloured again from the stored values: over `min` to `max` (two maps shown side by side share one scale), on a
+        linear or log scale, with a palette, and out of range saturated or hidden."""
         if (lowest is None) != (highest is None):
             return error(400, "Give min and max together")
-        scale = None if lowest is None else (lowest, highest)
-        return Response(session.results(run_id).map_png(map_id, scale), media_type="image/png")
+        if lowest is not None and lowest > highest:
+            return error(400, "min must not be above max")
+        look = {"min": lowest, "max": highest, "scale": scale, "palette": palette, "outside": outside}
+        look = {k: v for k, v in look.items() if v is not None}
+        try:
+            picture = session.results(run_id).map_png(map_id, look or None)
+        except ValueError as e:
+            return error(400, str(e))
+        return Response(picture, media_type="image/png")
+
+    @app.get("/api/results/{run_id}/probe", dependencies=project, responses=_gives(m.Probe, 400, 404, 409))
+    def get_probe(run_id: str, x: float = Query(..., allow_inf_nan=False), y: float = Query(..., allow_inf_nan=False),
+                  layer: str = Query(...)):
+        """The net and the values of the maps of a run at a point (mm) of a copper layer."""
+        try:
+            return reply(session.probe(run_id, x, y, layer))
+        except Invalid as e:
+            return error(400, str(e))
 
     @app.get("/api/compare", dependencies=project, responses=_gives(m.Comparison, 404, 409))
     def get_comparison(before: str = "", after: str = ""):
@@ -380,11 +398,16 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         return reply(session.comparison(before or None, after or None))
 
     @app.get("/api/report", dependencies=project, response_class=Response,
-             responses=_gives(None, 404, 409, description="The report of the last run", content={"text/html": {}}))
-    def get_report(download: str = ""):
+             responses=_gives(None, 400, 404, 409, description="The report of the last run", content={"text/html": {}}))
+    def get_report(download: str = "", scales: str = ""):
+        """`scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with."""
         if session.latest_json() is None:
             return error(404, "no results yet: run the checks first")
-        text = session.report()
+        try:
+            looks = {k: v.model_dump(exclude_none=True) for k, v in m.Looks.validate_json(scales).items()} if scales else None
+            text = session.report(looks)
+        except ValueError as e:                          # a scales that is not one, or a log scale that cannot be
+            return error(400, f"Bad scales: {e}")
         headers = {}
         if download:
             headers["Content-Disposition"] = f'attachment; filename="{session.project.name}-cuprum-report.html"'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sharedScale, withScale, linkViews } from "../src/board/split";
+import { sharedScale, linkViews } from "../src/board/split";
 import type { BoardDrawing } from "../src/board/drawing";
 import type { ViewState } from "../src/board/types";
 import { change, changeText, filtered, numbered, type ComparedFinding, type ComparedValue } from "../src/compare/logic";
@@ -51,7 +51,7 @@ describe("the colour scale of two maps", () => {
   it("is the wider range of both", () => {
     const scale = sharedScale(map("potential:0:F.Cu", -5, 10), map("potential:0:B.Cu", -2, 30));
     expect(scale).toEqual({ min: -5, max: 30 });
-    expect(withScale(map("potential:0:F.Cu", -5, 10).colorbar!, scale)).toMatchObject({ min: -5, max: 30, unit: "mV" });
+    expect(scale).toEqual({ min: -5, max: 30 });
   });
 
   it("is not shared between quantities, drawings or a missing map", () => {

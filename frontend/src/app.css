@@ -99,6 +99,10 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .marker.sel rect, .marker.sel path, .marker.sel circle { stroke: #fff; stroke-width: 3; }
 .marker text { fill: var(--bg); stroke: none; font: 600 11px var(--mono); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 
+/* Numbered pins of the probes */
+.pin path { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.pin text { fill: var(--bg); font: 600 11px var(--mono); text-anchor: middle; dominant-baseline: central; }
+
 /* Compare: the state of a finding between two runs; the word under the marker says it too */
 .marker.cmp-new :not(text, .tick) { fill: var(--cmp-new); }
 .marker.cmp-fixed :not(text, .tick) { fill: var(--cmp-fixed); }

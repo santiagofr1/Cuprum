@@ -215,17 +215,20 @@ The single entry point for every client. No HTTP in it.
 s = Session.open(path)                 # folder, .kicad_pro, .kicad_pcb or .cuprum snapshot
 s.info()                               # project, board summary, what is missing
 s.settings() -> SettingsView           # merged values with provenance + revision
-s.update_settings(patch, base_rev)     # raises Conflict when the file changed
+s.update_settings(body, base_rev)      # the whole declared values; raises Conflict when the file changed
+s.patch_settings(patch, base_rev, proposed=False)   # only what it names; proposed never overwrites a person
 s.plan(selection=None, mode="full")    # checks, missing data, estimated time
-job = s.run(selection=None, mode="full", corner=None)
+job = s.run(selection=None, mode="full", jobs=None)   # one at a time
 job.events()                           # progress, check, done
-job.cancel()
+job.cancel(); job.wait()
 r = s.results("latest")
-r.summary(); r.findings(filter, page); r.map_png(map_id); r.export("sarif")
+r.summary(); r.findings(filter, offset, limit); r.map_png(map_id); r.export("sarif")
 s.accept(finding_id, reason)
 s.compare(run_a, run_b)                # new, fixed, still
 s.snapshot(path)
 ```
+
+The corners of §6 are read from the settings, so `run` takes none. [DESIGN.md](DESIGN.md), "Session", lists every call.
 
 ## 9. Clients
 
@@ -358,7 +361,8 @@ cuprum/
   solvers/      linear.py  dc.py  sections.py  thermal.py  thermal_board.py
   engine/       registry.py  graph.py  cache.py  executor.py  context.py
   checks/       one module per group (check ids do not change)
-  results/      store.py  findings.py  history.py  export.py
+  results/      store.py  findings.py  history.py
+  export.py     settings_patch.py
   report/       build.py
   api/          http.py  mcp.py
   session.py

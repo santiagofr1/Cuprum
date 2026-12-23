@@ -14,6 +14,7 @@ import pytest
 from phase5_common import SHOTS, copy_load, TOML5, make_env
 from test_project_files import make_project, opened
 
+from boards_common import save_settings
 from cuprum import config
 from cuprum.__main__ import main
 from cuprum.board import board_facts
@@ -21,8 +22,10 @@ from cuprum.checks import Check, Finding, Result, all_checks
 from cuprum.ingest import load_board
 from cuprum.infer import infer
 from cuprum.project import find_project
-from cuprum.runner import RunInput, check_plan, format_line, latest, run_all
-from cuprum.server import BoardStore, make_server
+from cuprum.results import latest
+from cuprum.runner import RunInput, check_plan, format_line, run_all
+from cuprum.server import make_server
+from cuprum.session import Session
 
 SELECTABLE = [c.id for c in all_checks() if c.selectable]
 HISTORY = "history.changes"
@@ -54,20 +57,20 @@ def call(base, path, method="GET", body=None):
 def test_toml_round_trip_and_form_save_keeps_the_selection(tmp_path):
     store = opened(make_project(tmp_path / "p", "A"))
     path = tmp_path / "p" / "cuprum.toml"
-    assert store.put_selection(None) is None and not path.exists()              # nothing to write
-    store.put_config({"environment": {"ambient_c": 31}})
+    assert store.set_selection(None).checks is None and not path.exists()              # nothing to write
+    save_settings(store, {"environment": {"ambient_c": 31}})
     assert "run" not in read(path)
-    assert store.put_selection(["current.vias", "integrity.drc", HISTORY]) == ["integrity.drc", "current.vias"]
+    assert store.set_selection(["current.vias", "integrity.drc", HISTORY]).checks == ["integrity.drc", "current.vias"]
     assert read(path) == {"environment": {"ambient_c": 31}, "run": {"checks": ["integrity.drc", "current.vias"]}}
     assert config.load_declared(store.project).checks == ["integrity.drc", "current.vias"]
-    declared = store.config_json()["declared"]
+    declared = store.settings().to_dict()["declared"]
     assert "run" not in declared and "checks" not in declared                   # not part of the form, so never dirty
     declared["environment"]["ambient_c"] = 40
-    result, errors = store.put_config(declared)
+    result, errors = save_settings(store, declared)
     assert not errors and "run" not in result["declared"]
     assert read(path) == {"environment": {"ambient_c": 40}, "run": {"checks": ["integrity.drc", "current.vias"]}}
-    assert store.put_selection([]) == [] and read(path)["run"]["checks"] == []
-    assert store.put_selection(SELECTABLE) is None                              # everything: the section goes away
+    assert store.set_selection([]).checks == [] and read(path)["run"]["checks"] == []
+    assert store.set_selection(SELECTABLE).checks is None                              # everything: the section goes away
     assert read(path) == {"environment": {"ambient_c": 40}}
 
 
@@ -105,11 +108,11 @@ def test_selection_endpoint_and_run(tmp_path):
         t0 = time.time()
         status, body = call(base, "/api/run-selection", "PUT", {"checks": ["assembly.fiducials"]})
         assert status == 200 and json.loads(body)["checks"] == ["assembly.fiducials"] and time.time() - t0 < 3
-        store.run = types.SimpleNamespace(finished=False)                       # a run is active: refused at once
+        store.job = types.SimpleNamespace(finished=False)                       # a run is active: refused at once
         status, body = call(base, "/api/run-selection", "PUT", {"checks": None})
         assert status == 409 and "run is in progress" in json.loads(body)["error"]
         assert read(path)["run"]["checks"] == ["assembly.fiducials"]
-        store.run = None
+        store.job = None
         release.set()
         t.join()
         status, body = call(base, "/api/run", "POST")
@@ -139,7 +142,7 @@ def fake(tmp_path, monkeypatch):
             return Result("warn" if found else "pass", "ran", found)
         return Check(cid, "Assembly", cid, [], run)
     checks = [make("assembly.x"), make("assembly.y")] + [c for c in all_checks() if c.id == HISTORY]
-    for module in ("cuprum.runner", "cuprum.checks"):
+    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
         monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
     store = opened(make_project(tmp_path / "p", "A"))
 
@@ -240,7 +243,7 @@ def test_cli_errors(tmp_path, capsys):
 def test_cli_exit_code_only_counts_checks_that_ran(tmp_path, capsys, monkeypatch):
     checks = [Check("assembly.bad", "Assembly", "Bad", [], lambda ctx: Result("fail", "broken")),
               Check("assembly.good", "Assembly", "Good", [], lambda ctx: Result("pass", "fine"))]
-    for module in ("cuprum.runner", "cuprum.checks"):
+    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
         monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
     pro = make_project(tmp_path / "p", "A")
     assert cli(capsys, pro, "--run", "--skip", "assembly.bad")[0] == 0
@@ -299,8 +302,7 @@ def app(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ui12") / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv, base = serve(store, 8893)
     yield base, folder
     srv.shutdown()

@@ -21,7 +21,8 @@ from cuprum.infer import infer  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
 from cuprum.runner import RunInput, make_context, run_all  # noqa: E402
 from cuprum.schematic import load_netlist  # noqa: E402
-from cuprum.server import BoardStore, make_server  # noqa: E402
+from cuprum.server import make_server  # noqa: E402
+from cuprum.session import Session  # noqa: E402
 from cuprum.solvers import width as W  # noqa: E402
 
 TOML = """\
@@ -159,8 +160,7 @@ def test_runner_errors_are_caught(env, monkeypatch):
 
 def test_server_run_and_sse(tmp_path):
     folder = copy_project(tmp_path)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8871)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -239,8 +239,7 @@ def test_invalid_case_is_skipped(env, tmp_path, monkeypatch):
 
 def test_checks_endpoint_does_not_wait_for_a_run(tmp_path):
     folder = copy_project(tmp_path)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8873)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"

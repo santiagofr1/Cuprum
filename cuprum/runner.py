@@ -24,8 +24,7 @@ from .engine.graph import Task, plan
 from .engine.registry import is_quick
 from .engine.store import FOLDER, Store
 from .infer import infer
-from .ingest import load_board
-from .results import KEEP, accept, last_ran, latest, prune, with_ids, write
+from .results import KEEP, accept, last_ran, prune, with_ids, write
 from .schematic import load_netlist
 
 STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", "skipped": "SKIP", "notrun": "NRUN"}
@@ -36,7 +35,7 @@ NOTHING_SELECTED = "No checks selected"
 
 @dataclass
 class RunInput:
-    """What a run needs from the loaded project (the BoardStore fills it)."""
+    """What a run needs from the loaded project (Session fills it)."""
     board: object
     facts: dict
     netlist: object
@@ -91,21 +90,15 @@ def store_of(project, create=True):
     return Store(results_dir(project) / FOLDER, create)
 
 
-def read_project(project, create=True):
-    """RunInput of a project, using what earlier runs kept. create=False: look, without starting a results folder."""
-    store = store_of(project, create)
-    board = load_board(project.pcb, store)
-    facts, netlist = board_facts(board), load_netlist(project, store)
-    return RunInput(board, facts, netlist, infer(project, facts, netlist))
-
-
-def check_plan(project, inp):
+def check_plan(project, inp, selected=None, mode="full"):
     """[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]
-    for the Run tab."""
+    of a run of `selected` (ids; None = the stored selection) in `mode`."""
     declared = load_declared(project)
     m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
     checks = all_checks()
-    chosen = selection(declared.checks, checks)
+    chosen = selection(declared.checks if selected is None else selected, checks)
+    if mode == "quick":
+        chosen = [c.id for c in checks if c.id in chosen and is_quick(c)]
     times = last_ran(project, [c.id for c in checks if c.selectable])
     out = []
     for c in checks:
@@ -224,60 +217,3 @@ def report_of(project, results, inp, config):
 
 def format_line(row):
     return f"[{STATUS_LABEL[row['status']]}] {row['group']} · {row['title']} — {row['summary']}"
-
-
-class RunState:
-    """One run in a worker thread; events are kept so late SSE subscribers can replay them."""
-
-    def __init__(self, store, selected=None, mode="full"):
-        self.selected, self.mode = selected, mode
-        self.id = new_run_id(results_dir(store.state.project))
-        self.store = store
-        self.events = []
-        self.cond = threading.Condition()
-        self.finished = False
-        self.cancel = threading.Event()
-
-    def emit(self, kind, data):
-        with self.cond:
-            self.events.append((kind, data))
-            if kind == "done":
-                self.finished = True
-            self.cond.notify_all()
-
-    def start(self):
-        threading.Thread(target=self._work, daemon=True).start()
-
-    def _work(self):
-        try:
-            self.store.reload_if_changed()
-            st = self.store.state           # the run works on this one, whatever is reloaded or saved meanwhile
-
-            def emit(kind, data):
-                if kind == "done":          # results are on disk by now; cache them before announcing
-                    st.results = self.store.state.results = latest(st.project)
-                self.emit(kind, data)
-            run_all(st.project, st.run_input(), emit, self.cancel, self.selected, self.id, mode=self.mode)
-        except Exception as e:
-            self.emit("done", {"id": self.id, "error": str(e)})
-        finally:
-            if not self.finished:
-                self.emit("done", {"id": self.id})
-
-    def stream(self, write):
-        """Call write(kind, data) for every event until the run is done."""
-        i = 0
-        while True:
-            with self.cond:
-                while i >= len(self.events) and not self.finished:
-                    self.cond.wait(15)
-                    if i >= len(self.events) and not self.finished:
-                        break
-                batch, i = self.events[i:], len(self.events)
-                end = self.finished and i >= len(self.events)
-            for kind, data in batch:
-                write(kind, data)
-            if not batch:
-                write("ping", {})
-            if end:
-                return

@@ -275,20 +275,19 @@ def test_nothing_overflows(page, url, width):
 
 def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
     from cuprum.project import find_project
-    from cuprum.server import BoardStore
+    from cuprum.session import Session
     folder = tmp_path / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
     out = put_run(find_project(folder), results())
-    store = BoardStore(find_project(folder))
-    store.load()
-    assert "Checks that ran" in store.report_html()
+    store = Session.open(find_project(folder))
+    assert "Checks that ran" in store.report()
     path = out / "report.html"
     os.utime(out / "summary.json", (1, 1))
     now = time.time()
     path.write_text("OLD")
     os.utime(path, (now + 60, now + 60))
-    assert store.report_html() == "OLD"
+    assert store.report() == "OLD"
     names = ["report.py", "report_static.py", "report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"]
     assert sorted(p.name for p in report.SOURCES) == sorted(names) and all(p.exists() for p in report.SOURCES)
     for i, name in enumerate(names):                       # each source in turn is the only file newer than the report
@@ -299,4 +298,4 @@ def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
         assert report.stale(path, out / "summary.json"), name
     monkeypatch.undo()
     os.utime(path, (2, 2))                                 # newer than the results, older than the code
-    assert "Checks that ran" in store.report_html() and path.stat().st_mtime > 1000
+    assert "Checks that ran" in store.report() and path.stat().st_mtime > 1000

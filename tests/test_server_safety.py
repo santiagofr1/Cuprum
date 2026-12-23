@@ -8,7 +8,8 @@ import pytest
 
 from boards_common import put_run, saved
 from cuprum.project import find_project
-from cuprum.server import BoardStore, make_server
+from cuprum.server import make_server
+from cuprum.session import Session
 from mini_board import write_mini
 
 
@@ -16,7 +17,7 @@ from mini_board import write_mini
 def served(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     write_mini(tmp_path / "Mini")
-    store = BoardStore()
+    store = Session()
     srv = make_server(store, 8890)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield store, srv.server_address[1], tmp_path / "Mini"
@@ -194,7 +195,7 @@ def call(port, method, path, body=None):
 @pytest.fixture
 def loaded(served):
     store, port, folder = served
-    store.open(find_project(folder))
+    store.open_project(find_project(folder))
     return store, port, folder
 
 
@@ -321,7 +322,7 @@ def slow(loaded, monkeypatch):
                     ctx.progress("working")
         return Result("pass", "done")
     checks = [Check("assembly.slow", "Assembly", "Slow", [], run_slow)] + [c for c in all_checks() if c.id == "history.changes"]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.server"):
+    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
         monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
     return types.SimpleNamespace(store=store, port=port, folder=folder, state=state)
 
@@ -344,13 +345,13 @@ def test_cancel_in_the_middle_of_a_check(slow):
     assert slow.state.started.wait(5)
     t0 = time.time()
     assert call(slow.port, "POST", f"/api/run/{run_id}/cancel") == (200, {"id": run_id, "cancelling": True})
-    assert wait_for(lambda: slow.store.run.finished, 3) and time.time() - t0 < 3
+    assert wait_for(lambda: slow.store.job.finished, 3) and time.time() - t0 < 3
     assert results_files(slow.store) == []                                         # neither the run nor latest
     assert slow.store.state.results is None
     assert call(slow.port, "POST", f"/api/run/{run_id}/cancel")[0] == 409           # finished
     slow.state.mode = "quick"                                                       # a new run starts afterwards
     second = start(slow)
-    assert wait_for(lambda: slow.store.run.finished, 10) and second
+    assert wait_for(lambda: slow.store.job.finished, 10) and second
     assert "latest" in results_files(slow.store)
 
 
@@ -358,9 +359,9 @@ def test_cancel_unknown_run_is_404(slow):
     assert call(slow.port, "POST", "/api/run/20000101-000000/cancel")[0] == 404
     start(slow)
     assert call(slow.port, "POST", "/api/run/nope/cancel")[0] == 404
-    run_id = slow.store.run.id
+    run_id = slow.store.job.id
     call(slow.port, "POST", f"/api/run/{run_id}/cancel")
-    assert wait_for(lambda: slow.store.run.finished, 3)
+    assert wait_for(lambda: slow.store.job.finished, 3)
 
 
 def test_cancel_kills_the_child_process(slow, tmp_path):
@@ -373,7 +374,7 @@ def test_cancel_kills_the_child_process(slow, tmp_path):
     pid = int(pidfile.read_text())
     os.kill(pid, 0)                                                                 # alive
     call(slow.port, "POST", f"/api/run/{run_id}/cancel")
-    assert wait_for(lambda: slow.store.run.finished, 3)
+    assert wait_for(lambda: slow.store.job.finished, 3)
 
     def gone():
         try:
@@ -467,7 +468,7 @@ def busy(loaded):
     import types
     store, port, folder = loaded
     assert call(port, "POST", "/api/run")[0] == 200
-    assert wait_for(lambda: store.run.finished, 60)
+    assert wait_for(lambda: store.job.finished, 60)
     held, release = threading.Event(), threading.Event()
 
     def hold():
@@ -477,10 +478,10 @@ def busy(loaded):
     t = threading.Thread(target=hold)
     t.start()
     assert held.wait(5)
-    real = store.run
-    store.run = types.SimpleNamespace(finished=False, id="x")
+    real = store.job
+    store.job = types.SimpleNamespace(finished=False, id="x")
     yield types.SimpleNamespace(store=store, port=port, folder=folder, release=release)
-    store.run = real
+    store.job = real
     release.set()
     t.join()
 
@@ -511,7 +512,7 @@ def test_forms_answer_while_a_run_holds_the_lock(busy):
 
 
 def test_without_a_run_the_form_waits_for_the_board_to_be_reloaded(busy):
-    busy.store.run = None                                                      # another request is reloading the board
+    busy.store.job = None                                                      # another request is reloading the board
     out = []
     t = threading.Thread(target=lambda: out.append(call(busy.port, "GET", "/api/config")[0]))
     t.start()
@@ -528,7 +529,7 @@ def test_report_is_built_from_the_results_on_disk(busy):
     newer = dict(saved(busy.folder), id="20990101-000000-000")
     put_run(busy.store.project, newer, newer["id"])
     assert newer["id"] not in busy.store.state.results.decode()
-    busy.store.report_html()
+    busy.store.report()
     assert newer["id"] in (folder / newer["id"] / "report.html").read_text()
 
 
@@ -569,9 +570,9 @@ def test_two_runs_in_one_second_make_two_files_and_history_compares_them(slow):
     from cuprum.config import results_dir
     slow.state.mode = "quick"
     first = start(slow)
-    assert wait_for(lambda: slow.store.run.finished, 20)
+    assert wait_for(lambda: slow.store.job.finished, 20)
     second = start(slow)
-    assert wait_for(lambda: slow.store.run.finished and slow.store.run.id == second, 20)
+    assert wait_for(lambda: slow.store.job.finished and slow.store.job.id == second, 20)
     assert first != second and first[:15] <= second[:15]
     folder = results_dir(slow.store.project)
     assert (folder / first / "summary.json").exists() and (folder / second / "summary.json").exists()
@@ -605,7 +606,7 @@ def test_run_state_id_is_the_file_name(slow):
     from cuprum.config import results_dir
     slow.state.mode = "quick"
     run_id = start(slow)
-    assert slow.store.run.id == run_id
-    assert wait_for(lambda: slow.store.run.finished, 20)
+    assert slow.store.job.id == run_id
+    assert wait_for(lambda: slow.store.job.finished, 20)
     folder = results_dir(slow.store.project)
     assert saved(slow.store.project.dir)["id"] == run_id and (folder / run_id).is_dir()

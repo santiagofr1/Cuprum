@@ -7,7 +7,8 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from phase5_common import SHOTS, copy_into  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
-from cuprum.server import BoardStore, make_server  # noqa: E402
+from cuprum.server import make_server  # noqa: E402
+from cuprum.session import Session  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -16,8 +17,7 @@ def page(tmp_path_factory):
     folder = copy_into(home, "strip")
     mp = pytest.MonkeyPatch()
     mp.setenv("HOME", str(home))
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8940)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_api.sync_playwright() as pw:

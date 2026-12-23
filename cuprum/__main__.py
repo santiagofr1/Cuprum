@@ -6,118 +6,94 @@ import re
 import sys
 import webbrowser
 
-from .project import SNAPSHOT, ProjectError, find_project
+from .project import SNAPSHOT, ProjectError
 from .version import version_line
 
 
-def select_checks(project, only=None, skip=None):
-    """Ids to run: --only (or the selection stored in the toml) minus --skip. Both are lists of comma separated group
-    names (any case) or check ids. Raises ValueError on an unknown token or when nothing is left."""
-    from .checks import all_checks, selection
-    from .config import load_declared
-    checks = [c for c in all_checks() if c.selectable]
-
-    def ids(values):
-        out = set()
-        for token in (t.strip() for v in values or [] for t in v.split(",")):
-            if not token:
-                continue
-            match = [c.id for c in checks if token == c.id or token.lower() == c.group.lower()]
-            if not match:
-                raise ValueError(f"unknown check or group '{token}'.\nGroups: {', '.join(dict.fromkeys(c.group for c in checks))}\n"
-                                 f"Checks: {', '.join(c.id for c in checks)}")
-            out.update(match)
-        return out
-    chosen = ids(only) if only is not None else set(selection(load_declared(project).checks))
-    chosen -= ids(skip)
-    if not chosen:
-        raise ValueError("no checks selected")
-    return [c.id for c in checks if c.id in chosen]
-
-
-def run_headless(project, only=None, skip=None, quick=False, jobs=None):
+def run_headless(session, only=None, skip=None, quick=False, jobs=None):
     """Load, run the selected checks, print one line per check and write the results. Exit 1 on any FAIL."""
-    from .results import REPORT, run_folder
-    from .runner import format_line, read_project, run_all
+    from .runner import format_line
     try:
-        selected = select_checks(project, only, skip)
+        selected = session.select(only, skip)
     except ValueError as e:
         print(f"Cuprum: {e}", file=sys.stderr)
         return 1
     try:
-        inputs = read_project(project)
+        session.load(cache=True)
     except Exception as e:
-        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+        print(f"Cuprum: could not load {session.project.pcb}: {e}", file=sys.stderr)
         return 1
     try:
-        results = run_all(project, inputs, selected=selected, jobs=jobs, mode="quick" if quick else "full")
+        job = session.run(selected, "quick" if quick else "full", jobs)
+        try:
+            results = job.wait()
+        except KeyboardInterrupt:
+            job.cancel()
+            job.wait()
+            raise
     except (RuntimeError, ValueError) as e:
         print(f"Cuprum: {e}", file=sys.stderr)
         return 1
     for row in results["checks"]:
         print(format_line(row), flush=True)
-    folder = run_folder(project, results["id"])
-    print(f"Results: {folder}")
-    print(f"Report: {folder / REPORT}")
+    run = session.results(results["id"])
+    print(f"Results: {run.folder}")
+    print(f"Report: {run.report_path}")
     return 1 if results["counts"]["fail"] else 0
 
 
-def save_snapshot(project, path):
-    from .ingest import load_board
-    from .ingest.snapshot import save
-    from .schematic import load_netlist
+def save_snapshot(session, path):
     try:
-        save(path, load_board(project.pcb), load_netlist(project))
+        session.snapshot(path)
     except Exception as e:
-        print(f"Cuprum: could not save a snapshot of {project.pcb}: {e}", file=sys.stderr)
+        print(f"Cuprum: could not save a snapshot of {session.project.pcb}: {e}", file=sys.stderr)
         return 1
     print(f"Snapshot: {path}")
     return 0
 
 
-def run_resistance(project, a, b):
+def run_resistance(session, a, b):
     """Print the resistance between two ends of a net. Exit 1 when it cannot be worked out."""
-    from . import resistance
-    from .runner import read_project
     try:
-        inp = read_project(project)
-        end_a, end_b, _res, ohms = resistance.of_project(project, inp.board, inp.facts, inp.netlist, inp.inferred, a, b)
+        session.load(cache=True)
+        found = session.resistance(a, b, maps=False)
     except ValueError as e:
         print(f"Cuprum: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # a board that cannot be read
-        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+        print(f"Cuprum: could not load {session.project.pcb}: {e}", file=sys.stderr)
         return 1
-    print(f"{end_a['label']} to {end_b['label']} on {end_a['net']}: {ohms * 1000:.4g} mohm ({ohms * 1000:.4g} mV at 1 A)")
+    mohm = f"{found['ohms'] * 1000:.4g}"
+    print(f"{found['a']['label']} to {found['b']['label']} on {found['net']}: {mohm} mohm ({mohm} mV at 1 A)")
     return 0
 
 
-def run_agent(project, listing):
+def run_agent(session, listing):
     """--list: the board as JSON. --validate: check the toml; exit 1 with the errors by path. Neither writes anything."""
     from . import agents
     try:
         if listing:
-            print(json.dumps(agents.list_project(project), indent=1, ensure_ascii=False))
+            print(json.dumps(session.list_board(), indent=1, ensure_ascii=False))
             return 0
-        result = agents.validate_project(project)
+        result = session.validate()
     except Exception as e:  # a board that cannot be read
-        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+        print(f"Cuprum: could not load {session.project.pcb}: {e}", file=sys.stderr)
         return 1
     print(agents.report(result))
     return 1 if result["errors"] or result["power_tree_errors"] else 0
 
 
-def run_import(project, path):
+def run_import(session, path):
     """--import-kipi: translate a KiPI setup into cuprum.toml, then validate it. Exit 1 when either has errors."""
     from . import agents, kipi
     try:
-        result = kipi.import_setup(project, path)
-        check = agents.validate_project(project)
+        result = session.import_kipi(path)
+        check = session.validate()
     except kipi.KipiError as e:
         print(f"Cuprum: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # a board that cannot be read
-        print(f"Cuprum: could not import into {project.pcb}: {e}", file=sys.stderr)
+        print(f"Cuprum: could not import into {session.project.pcb}: {e}", file=sys.stderr)
         return 1
     print(kipi.report(result))
     print(agents.report(check))
@@ -169,35 +145,34 @@ def main(argv=None):
     if args.import_kipi and (args.run or args.snapshot or args.resistance or args.list or args.validate or not args.project):
         print("Cuprum: --import-kipi needs a project, without --run, --snapshot, --resistance, --list or --validate", file=sys.stderr)
         return 1
-    project = None
+    from .session import Session
+    session = Session()
     if args.project:
         try:
-            project = find_project(args.project)
+            session = Session.open(args.project, load=False)
         except ProjectError as e:
             print(f"Cuprum: {e}", file=sys.stderr)
             return 1
     if args.import_kipi:
-        return run_import(project, args.import_kipi)
+        return run_import(session, args.import_kipi)
     if args.list or args.validate:
-        return run_agent(project, args.list)
+        return run_agent(session, args.list)
     if args.snapshot:
-        return save_snapshot(project, args.snapshot)
+        return save_snapshot(session, args.snapshot)
     if args.resistance:
-        return run_resistance(project, *args.resistance)
+        return run_resistance(session, *args.resistance)
     if args.run:
-        return run_headless(project, args.only, args.skip, args.quick, args.jobs)
+        return run_headless(session, args.only, args.skip, args.quick, args.jobs)
 
-    from . import picker
-    from .server import BoardStore, make_server
-    store = BoardStore(project)
-    try:
-        store.load()
-    except Exception as e:  # a board that cannot be read
-        print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
-        return 1
+    from .server import make_server
+    project = session.project
     if project:
-        picker.recent_add(project.name, project.pro or project.pcb, project.dir)
-    server = make_server(store, args.port)
+        try:
+            session.open_project(project, remember=True)
+        except Exception as e:  # a board that cannot be read
+            print(f"Cuprum: could not load {project.pcb}: {e}", file=sys.stderr)
+            return 1
+    server = make_server(session, args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}"
     print(f"Cuprum: {url}", flush=True)
     if not args.no_browser:

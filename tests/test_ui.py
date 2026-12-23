@@ -11,7 +11,8 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from phase5_common import SHOTS, copy_into  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
-from cuprum.server import BoardStore, make_server  # noqa: E402
+from cuprum.server import make_server  # noqa: E402
+from cuprum.session import Session  # noqa: E402
 
 
 
@@ -23,7 +24,7 @@ def app(tmp_path_factory):
         copy_into(home, name)
     mp = pytest.MonkeyPatch()
     mp.setenv("HOME", str(home))
-    store = BoardStore()
+    store = Session()
     srv = make_server(store, 8860)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"

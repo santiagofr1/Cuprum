@@ -1,4 +1,5 @@
-"""stdlib HTTP server: static web/ files and the board API. Bound to 127.0.0.1 only."""
+"""stdlib HTTP server: static web/ files and the board API, a translation of requests into Session calls. Bound to
+127.0.0.1 only."""
 import json
 import mimetypes
 import os
@@ -7,12 +8,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__, picker
-from .checks import all_checks
-from .config_validate import validate_selection
-from . import resistance, results
 from .project import ProjectError
 from .roots import OutsideRoots
-from .store import Busy, BoardStore, Conflict, State  # noqa: F401  (BoardStore is re-exported)
+from .session import Busy, Conflict, Invalid, NoResults
 from .version import git_commit
 
 WEB = (Path(__file__).parent / "web").resolve()
@@ -20,7 +18,7 @@ mimetypes.add_type("text/javascript", ".js")
 
 
 class Handler(BaseHTTPRequestHandler):
-    store = None
+    session = None
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -77,12 +75,12 @@ class Handler(BaseHTTPRequestHandler):
         return {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
 
     def _board(self):
-        if self.store.state is None:
+        if self.session.state is None:
             return self._error(409, "No project loaded")
         if "gzip" in self.headers.get("Accept-Encoding", ""):
-            self._send(200, self.store.gzip_bytes, "application/json", {"Content-Encoding": "gzip"})
+            self._send(200, self.session.board_json(compressed=True), "application/json", {"Content-Encoding": "gzip"})
         else:
-            self._send(200, self.store.json_bytes, "application/json")
+            self._send(200, self.session.board_json(), "application/json")
 
     def _static(self, rel):
         target = (WEB / rel).resolve()
@@ -103,24 +101,23 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/static/"):
                 self._static(path[len("/static/"):])
             elif path == "/api/state":
-                st = self.store.state
-                self._json(200, {"project": st.info() if st else None, "version": __version__, "commit": git_commit()})
+                self._json(200, {"project": self.session.project_info(), "version": __version__, "commit": git_commit()})
             elif path == "/api/recent":
                 self._json(200, picker.recent_list())
             elif path in ("/api/browse", "/api/search"):
                 self._picker(path)
             elif path == "/api/board":
                 self._board()
-            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results", "/api/report")) and self.store.state is None:
+            elif path.startswith(("/api/config", "/api/infer", "/api/checks", "/api/results", "/api/report")) and self.session.state is None:
                 self._error(409, "No project loaded")
             elif path == "/api/config":
-                self._json(200, self.store.config_json())
+                self._json(200, self.session.settings().to_dict())
             elif path == "/api/infer":
-                self._json(200, self.store.infer_json())
+                self._json(200, self.session.inference())
             elif path == "/api/checks":
-                self._json(200, self.store.plan_json())
+                self._json(200, self.session.plan().checks)
             elif path == "/api/results/latest":
-                data = self.store.state.results
+                data = self.session.latest_json()
                 if data is None:
                     self._error(404, "no results yet")
                 else:
@@ -139,25 +136,25 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def _report(self):
-        st = self.store.state
-        if st.results is None:
+        if self.session.latest_json() is None:
             return self._error(404, "no results yet: run the checks first")
-        text = self.store.report_html()
-        extra = {"Content-Disposition": f'attachment; filename="{st.project.name}-cuprum-report.html"'} \
+        text = self.session.report()
+        name = self.session.project.name
+        extra = {"Content-Disposition": f'attachment; filename="{name}-cuprum-report.html"'} \
             if self._query().get("download") else None
         self._send(200, text.encode(), "text/html; charset=utf-8", extra)
 
     def _results(self, parts):
         """/api/results: the runs kept; /<id or latest>: one of them whole; /<id>/summary, /findings (filters and pages), /maps/<map id>."""
-        project, q = self.store.state.project, self._query()
+        q = self._query()
         try:
             if not parts:
-                return self._json(200, [{k: v for k, v in results.summary(project, i).items() if k != "checks"} for i in results.runs(project)])
+                return self._json(200, self.session.history())
             run_id, what = parts[0], parts[1:]
             if not what:
-                return self._json(200, results.read(project, run_id))
+                return self._json(200, self.session.results(run_id).read())
             if what == ["summary"]:
-                return self._json(200, results.summary(project, run_id))
+                return self._json(200, self.session.results(run_id).summary())
             if what == ["findings"]:
                 try:
                     offset, limit = int(q.get("offset", 0)), int(q.get("limit", 100))
@@ -166,11 +163,12 @@ class Handler(BaseHTTPRequestHandler):
                 if offset < 0 or limit < 0:
                     return self._error(400, "offset and limit must be 0 or more")
                 where = {k: q.get(k) for k in ("check", "group", "severity", "net", "ref")}
-                return self._json(200, results.findings(project, run_id, offset, limit, new=True if q.get("new") == "1" else None, **where))
+                where["new"] = True if q.get("new") == "1" else None
+                return self._json(200, self.session.results(run_id).findings(where, offset, limit))
             if len(what) == 2 and what[0] == "maps":
-                return self._send(200, results.map_png(project, run_id, what[1]), "image/png")
+                return self._send(200, self.session.results(run_id).map_png(what[1]), "image/png")
             self._error(404, "not found")
-        except results.NoResults as e:
+        except NoResults as e:
             self._error(404, str(e))
 
     def _picker(self, path):
@@ -203,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         if not all(isinstance(e, str) and e.strip() for e in (a, b)):
             return self._error(400, "Give the two ends as 'a' and 'b': a pad REF.NUM or a point x,y,layer")
         try:
-            self._json(200, self.store.resistance(a, b))
+            self._json(200, self.session.resistance(a, b))
         except ValueError as e:
             self._error(400, str(e))
 
@@ -215,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(path, str) or not path:
             return self._error(400, "Missing 'path'")
         try:
-            project = self.store.open_path(path)
+            self.session.open_project(path, remember=True)
         except Busy as e:
             return self._error(409, str(e))
         except OutsideRoots as e:
@@ -224,12 +222,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, str(e))
         except Exception as e:  # a board that cannot be read
             return self._error(400, f"Could not load {path}: {e}")
-        picker.recent_add(project.name, project.pro or project.pcb, project.dir)
-        self._send(200, self.store.board_payload(), "application/json")
+        self._send(200, self.session.board_payload(), "application/json")
 
     def _events(self, run_id):
-        run = self.store.run
-        if run is None or run.id != run_id:
+        job = self.session.job
+        if job is None or job.id != run_id:
             return self._error(404, "unknown run")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -238,14 +235,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
 
-        def write(kind, data):
-            if kind == "ping":
-                self.wfile.write(b": ping\n\n")
-            else:
-                self.wfile.write(f"event: {kind}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode())
-            self.wfile.flush()
         try:
-            run.stream(write)
+            for kind, data in job.events():
+                if kind == "ping":
+                    self.wfile.write(b": ping\n\n")
+                else:
+                    self.wfile.write(f"event: {kind}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode())
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -256,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
         try:
-            if self.store.state is None:
+            if self.session.state is None:
                 return self._error(409, "No project loaded")
             if path == "/api/run-selection":
                 return self._put_selection(body)
@@ -266,16 +262,14 @@ class Handler(BaseHTTPRequestHandler):
                 raw = json.loads(body or b"{}")
             except ValueError:
                 return self._json(400, {"errors": [{"path": "", "message": "Invalid JSON"}]})
+            base = raw.pop("base_revision", None) if isinstance(raw, dict) else None
             try:
-                result, errors = self.store.put_config(raw)
+                view = self.session.update_settings(raw, base)
+            except Invalid as e:
+                return self._json(400, {"errors": e.errors})
             except Conflict as e:
                 return self._json(409, {"error": str(e), "conflict": True})
-            except Busy as e:
-                return self._error(409, str(e))
-            if errors:
-                self._json(400, {"errors": errors})
-            else:
-                self._json(200, result)
+            self._json(200, view.to_dict())
         except Exception as e:
             self._error(500, str(e))
 
@@ -284,12 +278,13 @@ class Handler(BaseHTTPRequestHandler):
             raw = json.loads(body or b"{}")
         except ValueError:
             return self._error(400, "Invalid JSON")
-        ids, error = validate_selection(raw, {c.id for c in all_checks()})
-        if error:
-            return self._error(400, error)
+        if not isinstance(raw, dict) or "checks" not in raw:
+            return self._error(400, 'The body must be {"checks": [ids] or null}')
         try:
-            checks, before, after = self.store.put_selection_revisions(ids)
-            self._json(200, {"checks": checks, "previous_revision": before, "revision": after})
+            saved = self.session.set_selection(raw["checks"])
+            self._json(200, saved._asdict())
+        except ValueError as e:
+            self._error(400, str(e))
         except Busy as e:
             self._error(409, str(e))
 
@@ -302,16 +297,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/open":
                 self._open(body)
-            elif self.store.state is None and path.startswith("/api/"):
+            elif self.session.state is None and path.startswith("/api/"):
                 self._error(409, "No project loaded")
             elif path == "/api/reload":
-                self.store.reload_if_changed()
+                self.session.reload()
                 self._board()
             elif path == "/api/resistance":
                 self._resistance(body)
             elif path.startswith("/api/run/") and path.endswith("/cancel"):
                 run_id = path.split("/")[3]
-                state = self.store.cancel_run(run_id)
+                state = self.session.cancel_run(run_id)
                 if state is None:
                     self._error(404, "unknown run")
                 elif state is False:
@@ -321,27 +316,24 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/run":
                 try:
                     mode = json.loads(body or b"{}").get("mode", "full")
-                    if mode not in ("full", "quick"):
-                        return self._error(400, "mode must be full or quick")
-                    run = self.store.start_run(mode)
+                    job = self.session.run(mode=mode)
                 except ValueError as e:
                     return self._error(400, str(e))
-                if run is None:
-                    self._error(409, "a run is already active")
-                else:
-                    self._json(200, {"id": run.id})
+                except Busy as e:
+                    return self._error(409, str(e))
+                self._json(200, {"id": job.id})
             else:
                 self._error(404, "not found")
         except Exception as e:
             self._error(500, str(e))
 
 
-def make_server(store, port, tries=21, host=None):
+def make_server(session, port, tries=21, host=None):
     """Bind on `host`, else CUPRUM_BIND, else 127.0.0.1. In a container (CUPRUM_BIND) the port is the published one: no other is tried."""
     host = host or os.environ.get("CUPRUM_BIND") or "127.0.0.1"
     if os.environ.get("CUPRUM_BIND"):
         tries = 1
-    handler = type("BoundHandler", (Handler,), {"store": store})
+    handler = type("BoundHandler", (Handler,), {"session": session})
     for p in range(port, port + tries):
         try:
             return ThreadingHTTPServer((host, p), handler)

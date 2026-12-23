@@ -89,10 +89,10 @@ def test_queries(ran):
 
 
 def test_api(ran):
-    from cuprum.server import BoardStore, make_server
+    from cuprum.server import make_server
+    from cuprum.session import Session
     project, res, _ctx = ran
-    store = BoardStore(project)
-    store.load()
+    store = Session.open(project)
     srv = make_server(store, 8930)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     get = lambda path: urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/api/results{path}")

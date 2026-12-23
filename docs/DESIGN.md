@@ -47,9 +47,10 @@ cuprum/
   schema_doc.py           the key tables of AGENTS.md from the JSON Schema, plus where each value is found; a test fails when
                           they are out of date (`python -m cuprum.schema_doc AGENTS.md`)
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
-  store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
-                          netlist, inferred, cached board JSON, last results) replaced as a whole when a
-                          project is opened; `Busy` while a run is active
+  session.py              Session, the API of every client (see "Session"): the one `State` (project, board, facts, netlist,
+                          inferred, cached board JSON, last results), settings, runs (Job), results, the other actions
+  settings_patch.py       a partial change of cuprum.toml merged by name; what a person declared is kept from proposed ones
+  export.py               a run as JSON, CSV, SARIF 2.1.0 or JUnit
   picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
   model/board.py          BoardModel and its parts (layers, tracks, vias, zones, pads, footprints): plain data in mm, the only
                           board the rest of the program sees; copper(net, layer) and mask_openings(layer), worked out once
@@ -72,8 +73,8 @@ cuprum/
   model/settings_file.py  cuprum.toml on disk: edits that keep comments and order (tomlkit), schema versions, migrations
   config.py               which file a project uses, load/save, merged();
                           config_validate.py: validation of declared values before saving (the schema, then the board)
-  server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
-  runner.py               one run: plan, engine, results; RunState runs it in a thread for the server
+  server.py               stdlib ThreadingHTTPServer (no web framework): translates requests into Session calls
+  runner.py               one run: plan, engine, results
   engine/                 what is kept between runs and how the rest is worked out (see "Engine"): registry.py (inputs, artifacts),
                           keys.py, codec.py, store.py, graph.py (plan), executor.py, pool.py (worker processes), limits.py
   fab_rules.py            fab limits by via / PTH pad and by the copper weight of each layer, as .kicad_dru rules
@@ -147,7 +148,7 @@ A run works on the `State` and the declared values it started with and holds no 
 run counts for the next one.
 
 Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
-process, skipping a name already taken). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
+process, skipping a name already taken). `Job.id` is created once, passed to `run_all` and is the id in the results, the file name
 and the SSE events. Older names without milliseconds still sort before newer ones and show the same date in History.
 
 Cancelling: the worker processes are terminated (and killed if they are still there after 0.7 s), which takes under a second wherever they are.
@@ -187,8 +188,43 @@ A symlink stays a link, the mode of an existing file is kept.
 
 Bind to 127.0.0.1 only. Boards are loaded in the loader/runner thread, never in
 request handlers directly (handlers read cached data). Without a loaded project every project
-endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
-(`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
+endpoint answers 409 `{error: "No project loaded"}`. The server holds one `Session` (below) and no logic of its own;
+`POST /api/open` is refused (409) while a run is active.
+
+## Session (session.py)
+
+The entry point of the command line, the web server and the clients to come; no HTTP in it. `Session()` is empty;
+`Session.open(path, load=True)` takes a folder, `.kicad_pro`, `.kicad_pcb` or snapshot (`load=False` reads the board only when
+something needs it, so `--list`, `--validate` and `--snapshot` do not). The loaded project is one `State` object swapped under
+`lock`; `toml_lock` covers writes of `cuprum.toml` and the start of a run, and no lock is held while a run works.
+
+| Call | What it does |
+|---|---|
+| `open_project(path, load, remember)`, `load()`, `reload()`, `reload_if_changed(wait)` | the project; `remember` adds it to the recent list |
+| `info()`, `project_info()`, `board_json(compressed)`, `board_payload()` | `info`: project, board summary and what the selected checks lack |
+| `settings()`, `inference()` | `SettingsView(values, path, revision)`: merged values with provenance |
+| `update_settings(body, base_rev)` | replaces the declared values (the web PUT): `Invalid`, `Conflict` |
+| `patch_settings(patch, base_rev, proposed)` | changes only what the patch names (below) |
+| `accept(finding_id, reason, base_rev, run)` | writes or updates an `[[accept]]` for an error or warning of a run |
+| `select(only, skip)`, `set_selection(ids)` | ids of `--only` / `--skip`; save `[run] checks` |
+| `plan(selection, mode)` | `Plan(checks, missing, estimated_s, untimed)`, times from the last runs; never waits for a run |
+| `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
+| `results(run)`, `history()`, `latest_json()` | `Results`: `summary()`, `read()`, `findings(filter, offset, limit)`, `map_png(id)`, `export(fmt)`, `folder`, `report_path` |
+| `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
+| `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
+| `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
+
+**Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
+name, `[[currents]]` by `name` (`{name, remove: true}` removes a case), `copper_um` by layer; `None` removes a key or an entry.
+With `proposed=True` every written value that can be marked is listed in `proposed`, and a change or removal of a value a
+person declared raises `Refused`, naming each, with nothing written. A value written equal to the declared one stays as it
+is; with `proposed=False` that confirms it. In a case, `name`, `net` and `scenario` cannot be marked: they may be changed by a
+proposed patch only when all the case could mark is marked. Only the errors the patch introduces refuse it.
+
+**Exports** (`export.py`): `json` is the run without pictures; `csv` one row per finding (text a spreadsheet would read as a
+formula gets an apostrophe); `sarif` 2.1.0 with a rule per check, levels error / warning / note, the board file as location,
+the finding id in `partialFingerprints["cuprumFindingId/v1"]` and accepted findings as suppressed; `junit` a test case per
+check, `fail` a failure, `skipped` and `notrun` skipped.
 
 ## Engine
 

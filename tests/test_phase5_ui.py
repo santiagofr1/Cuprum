@@ -14,12 +14,12 @@ sync_api = pytest.importorskip("playwright.sync_api")
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum.project import find_project
-    from cuprum.server import BoardStore, make_server
+    from cuprum.server import make_server
+    from cuprum.session import Session
     folder = tmp_path_factory.mktemp("ui5") / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8885)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", folder

@@ -104,13 +104,13 @@ def test_finding_text_and_severities():
 @pytest.fixture
 def served(tmp_path, monkeypatch):
     from cuprum.project import find_project
-    from cuprum.server import BoardStore, make_server
+    from cuprum.server import make_server
+    from cuprum.session import Session
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     folder = tmp_path / "Mini"
     write_mini(folder)
     (folder / "cuprum.toml").write_text('[parts.R1]\npower_w = 1.5\n\n[run]\nchecks = ["thermal.map"]\n')
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8899)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield store, f"http://127.0.0.1:{srv.server_address[1]}", folder

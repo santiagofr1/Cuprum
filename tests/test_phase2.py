@@ -18,7 +18,8 @@ from cuprum.infer import KIND_ORDER, infer, name_voltage  # noqa: E402
 from cuprum.infer_parts import part_power  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
 from cuprum.schematic import load_netlist, parse_rating, parse_value  # noqa: E402
-from cuprum.server import BoardStore, make_server  # noqa: E402
+from cuprum.server import make_server  # noqa: E402
+from cuprum.session import Session  # noqa: E402
 
 
 @pytest.mark.parametrize("text,value", [
@@ -210,8 +211,7 @@ def test_merged_provenance(pot, tmp_path):
 def tmp_server(tmp_path):
     folder = tmp_path / "Load"
     copy_load(folder)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8850)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", folder

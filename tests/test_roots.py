@@ -5,7 +5,8 @@ import pytest
 
 from cuprum import picker, report
 from cuprum.project import ProjectError, find_project
-from cuprum.server import BoardStore, make_server
+from cuprum.server import make_server
+from cuprum.session import Session
 from mini_board import write_mini
 
 
@@ -61,7 +62,7 @@ def test_open_outside_is_403_over_http(shared):
     import http.client
     import json
     _root, tmp = shared
-    srv = make_server(BoardStore(), 8895, host="127.0.0.1")
+    srv = make_server(Session(), 8895, host="127.0.0.1")
     import threading
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
@@ -89,16 +90,16 @@ def test_without_the_variable_nothing_changes(tmp_path, monkeypatch):
 
 def test_bind_address(monkeypatch):
     monkeypatch.delenv("CUPRUM_BIND", raising=False)
-    srv = make_server(BoardStore(), 8896)
+    srv = make_server(Session(), 8896)
     assert srv.server_address[0] == "127.0.0.1"
     srv.server_close()
     monkeypatch.setenv("CUPRUM_BIND", "0.0.0.0")
-    busy = make_server(BoardStore(), 8897)
+    busy = make_server(Session(), 8897)
     assert busy.server_address[0] == "0.0.0.0"
     with pytest.raises(OSError):                       # in a container a busy port is an error: no other is tried
-        make_server(BoardStore(), busy.server_address[1])
+        make_server(Session(), busy.server_address[1])
     busy.server_close()
-    explicit = make_server(BoardStore(), 8898, host="127.0.0.1")
+    explicit = make_server(Session(), 8898, host="127.0.0.1")
     assert explicit.server_address[0] == "127.0.0.1"
     explicit.server_close()
 

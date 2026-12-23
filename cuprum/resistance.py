@@ -93,7 +93,7 @@ def of_project(project, board, facts, netlist, inferred, a, b):
     return solve(board, stack, a, b, triangles=declared.run.get("mesh") != "grid")
 
 
-def answer(a, b, res, ohms):
-    """What the web gets."""
+def answer(a, b, res, ohms, maps_too=True):
+    """What a client gets."""
     end = lambda e: {k: e[k] for k in ("label", "x", "y")}
-    return {"net": a["net"], "a": end(a), "b": end(b), "ohms": ohms, "maps": maps(res)}
+    return {"net": a["net"], "a": end(a), "b": end(b), "ohms": ohms, "maps": maps(res) if maps_too else []}

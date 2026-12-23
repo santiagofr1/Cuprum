@@ -21,13 +21,14 @@ ORDER = {"error": 0, "warning": 1, "info": 2}
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum.project import find_project
-    from cuprum.runner import latest, run_all
-    from cuprum.server import BoardStore, make_server
+    from cuprum.results import latest
+    from cuprum.runner import run_all
+    from cuprum.server import make_server
+    from cuprum.session import Session
     folder = tmp_path_factory.mktemp("groups") / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     results = run_all(store.state.project, store.state.run_input())
     store.state.results = latest(store.state.project)
     srv = make_server(store, 8940)

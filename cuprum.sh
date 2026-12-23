@@ -38,7 +38,7 @@ if [ "$use_docker" = 1 ]; then
   cmd=""                                                             # the subcommand; none in the old forms
   case "${1:-}" in
     open) cmd="$1"; passed+=("$1"); shift ;;
-    run|snapshot|report|resistance|list|validate|import-kipi|bug-report|mcp) cmd="$1"; run=1; passed+=("$1"); shift ;;
+    run|snapshot|report|export|resistance|list|validate|import-kipi|bug-report|mcp) cmd="$1"; run=1; passed+=("$1"); shift ;;
   esac
   for a in "$@"; do
     case "$prev" in

@@ -342,6 +342,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/results/{run_id}/export/{table}.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Table */
+        get: operations["get_table"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results/{run_id}/findings": {
         parameters: {
             query?: never;
@@ -581,6 +598,21 @@ export interface components {
             project: components["schemas"]["ProjectId"] | null;
             /** Version */
             version: string;
+        };
+        /**
+         * Arrows
+         * @description The current of a density map on a coarse grid.
+         */
+        Arrows: {
+            /** Points */
+            points: [
+                number,
+                number,
+                number,
+                number
+            ][];
+            /** Step */
+            step: number;
         };
         /** Board */
         Board: {
@@ -1288,6 +1320,7 @@ export interface components {
          * @description A map over the board: a picture (`png_base64`; `file` in a summary) or a drawing (`svg`).
          */
         Overlay: {
+            arrows?: components["schemas"]["Arrows"] | null;
             /** Bbox */
             bbox: [
                 number,
@@ -3495,6 +3528,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Errors"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_table: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                table: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description findings, vias, drops or temperatures as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Unauthorized */

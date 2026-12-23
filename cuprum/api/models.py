@@ -441,6 +441,12 @@ class ColorBar(Model):
     stops: List[Any]                                # [position 0..1, colour]
 
 
+class Arrows(Model):
+    """The current of a density map on a coarse grid."""
+    step: float                                     # mm between arrows
+    points: List[Tuple[float, float, float, float]]     # x, y (mm), jx, jy (A/mm)
+
+
 class Overlay(Model):
     """A map over the board: a picture (`png_base64`; `file` in a summary) or a drawing (`svg`)."""
     id: str
@@ -455,6 +461,7 @@ class Overlay(Model):
     svg: Optional[str] = None
     points: Optional[List[Any]] = None
     values: Optional[bool] = None                   # its values were kept: it can be coloured again and probed
+    arrows: Optional[Arrows] = None                 # current density maps; runs before them have none
 
 
 class Look(Model):

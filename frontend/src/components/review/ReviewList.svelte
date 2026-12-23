@@ -4,6 +4,7 @@
     checkNote, groupLabel, groupStatus, groupSummary, setupTab, STATUSES, type Row, type Severity,
   } from "../../review/logic";
   import { review } from "../../review/store.svelte";
+  import { tableUrl } from "../../api/client";
   import type { BoardDrawing } from "../../board/drawing";
   import GroupTables from "./GroupTables.svelte";
   import StatusRing from "./StatusRing.svelte";
@@ -12,6 +13,8 @@
     title: "Review",
     groups: "Check groups",
     counts: { pass: "pass", warn: "warn", fail: "fail", info: "info", skipped: "skipped", notrun: "not run" } as const,
+    export: "Export CSV",
+    tables: [["findings", "Findings"], ["vias", "Vias"], ["drops", "Drops"], ["temperatures", "Temperatures"]] as const,
     mark: "Mark in KiCad",
     markHint: "Put the errors and warnings in KiCad's DRC markers",
     unmark: "Clear marks",
@@ -77,6 +80,14 @@
         <span class="badge {s}">{(review.run.counts as Record<string, number>)[s] ?? 0} {STRINGS.counts[s]}</span>
       {/each}
     </p>
+  {/if}
+  {#if review.run && !review.running}
+    <div class="row exports" id="exports">
+      <span class="muted small">{STRINGS.export}</span>
+      {#each STRINGS.tables as [name, label] (name)}
+        <a href={tableUrl(review.run.id, name)} download data-table={name}>{label}</a>
+      {/each}
+    </div>
   {/if}
   {#if review.kicad && review.run && !review.running}
     <div class="row">
@@ -181,6 +192,10 @@
   .small { font-size: 12px; }
   .block { display: block; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .exports { align-items: center; }
+  .exports a { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 8px; border: 1px solid var(--line);
+    border-radius: 6px; color: var(--text); font-size: 12px; text-decoration: none; }
+  .exports a:hover { border-color: var(--accent); }
   #counts { display: flex; flex-wrap: wrap; gap: 4px; }
   .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; color: var(--muted); }
   .badge.fail, .label.fail { color: var(--fail); }

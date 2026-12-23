@@ -14,6 +14,14 @@
 
 ### Added
 
+- Current arrows on the current density maps of the new interface (Review, "Arrows"): the direction of the current, longer
+  where it is denser. Runs made before keep no directions: run the checks again.
+- A table of vias and plated holes in the Current group, largest current first, with what each allows; a click shows it on
+  the board.
+- CSV tables of a run (findings, vias, voltage drops, temperatures): buttons in Review, `cuprum export PROJECT TABLE
+  [-o FILE]` and `GET /api/results/{run}/export/{table}.csv`. Cells that start with = + - @ and are not numbers get an
+  apostrophe, so no spreadsheet runs them as a formula (a net like +12V reads '+12V).
+- In the report, each finding with a position shows the board around it and its coordinates.
 - Probe in the new interface (Review, key P): click the board to place numbered pins and read the voltage, current density
   and temperature of the run at each, with the difference from pin 1. New address: `GET /api/results/{run}/probe`.
 - Adjustable colour scale of each map in the new interface: manual or automatic minimum and maximum, out of range saturated

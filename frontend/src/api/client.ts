@@ -93,6 +93,9 @@ export const runSummary = (run: string) =>
 export const mapUrl = (run: string, map: string, look: object | null = null) =>
   query(`/api/results/${encodeURIComponent(run)}/maps/${encodeURIComponent(map)}`,
     Object.fromEntries(Object.entries(look ?? {}).map(([k, v]) => [k, String(v)])));
+/** The CSV of a table of a run, for a download link. */
+export const tableUrl = (run: string, table: "findings" | "vias" | "drops" | "temperatures") =>
+  `/api/results/${encodeURIComponent(run)}/export/${table}.csv`;
 export const probe = (run: string, x: number, y: number, layer: string) =>
   json<Ok<"/api/results/{run_id}/probe", "get">>(
     query(`/api/results/${encodeURIComponent(run)}/probe`, { x: String(x), y: String(y), layer }));

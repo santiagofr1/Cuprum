@@ -144,6 +144,40 @@ export function balanceBlocks(rows: Row[]): { scenario: string; lines: BalanceLi
   });
 }
 
+// ---- vias and plated holes (current.vias) ----
+export const VIAS_SHOWN = 100;
+const WARN_RATIO = 0.8; // the same the check warns over
+
+export interface Via {
+  kind: string;
+  label: string;
+  x: number;
+  y: number;
+  net: string;
+  layers: string[];
+  drill_mm: number;
+  amps: number;
+  allowed_amps: number;
+  ratio: number;
+  case: string;
+}
+
+export interface ViaLine extends Via {
+  name: string;
+  status: "pass" | "warn" | "fail";
+}
+
+/** The largest current first. `old`: the check ran but the run is from before it kept them. */
+export function viaTable(rows: Row[]): { lines: ViaLine[]; old: boolean } {
+  const check = rows.find((r) => r.id === "current.vias");
+  const data = (check?.data as { rows?: Via[] } | undefined)?.rows;
+  const lines = [...(data ?? [])].sort((a, b) => b.amps - a.amps || b.ratio - a.ratio).map((v): ViaLine => ({
+    ...v, name: v.kind === "via" ? "via" : v.label,
+    status: v.ratio > 1 ? "fail" : v.ratio > WARN_RATIO ? "warn" : "pass",
+  }));
+  return { lines, old: !data && ["pass", "warn", "fail"].includes(check?.status ?? "") };
+}
+
 // ---- power tree (current.tree), read only ----
 interface Node {
   id: string;

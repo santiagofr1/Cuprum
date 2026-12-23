@@ -69,6 +69,45 @@
         "title": "AppState",
         "type": "object"
       },
+      "Arrows": {
+        "additionalProperties": false,
+        "description": "The current of a density map on a coarse grid.",
+        "properties": {
+          "points": {
+            "items": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "step": {
+            "title": "Step",
+            "type": "number"
+          }
+        },
+        "required": [
+          "step",
+          "points"
+        ],
+        "title": "Arrows",
+        "type": "object"
+      },
       "Board": {
         "additionalProperties": false,
         "properties": {
@@ -1929,6 +1968,16 @@
         "additionalProperties": false,
         "description": "A map over the board: a picture (`png_base64`; `file` in a summary) or a drawing (`svg`).",
         "properties": {
+          "arrows": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Arrows"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "bbox": {
             "maxItems": 4,
             "minItems": 4,
@@ -5723,6 +5772,80 @@
           }
         },
         "summary": "Accept Finding"
+      }
+    },
+    "/api/results/{run_id}/export/{table}.csv": {
+      "get": {
+        "operationId": "get_table",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "findings, vias, drops or temperatures as CSV"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Table"
       }
     },
     "/api/results/{run_id}/findings": {

@@ -56,6 +56,21 @@ table.inputs { width: 100%; border-collapse: collapse; font-size: 12px; }
 figure.static { display: none; margin: 6px 0; }
 figure.static img { width: 100%; max-width: 640px; display: block; }
 .why { color: var(--muted); }
+figure.thumb { flex: none; width: 160px; margin: 0 0 0 auto; }
+figure.thumb svg { display: block; width: 160px; height: 120px; background: #121418; border: 1px solid var(--line); border-radius: 4px; }
+figure.thumb figcaption { font-size: 11px; color: var(--muted); }
+.thumb-board { fill: #1d2229; }
+.thumb-pad { fill: #d4a017; }
+.thumb-via { fill: #b0b0b0; }
+.thumb-hole { fill: #121418; }
+.thumb-mark { fill: none; stroke: #4da6ff; stroke-width: .3; }
+.thumb-mark.sev-error { stroke: #ff4d4d; }
+.thumb-mark.sev-warning { stroke: #ffb020; }
+@media (max-width: 600px) {
+  .finding { flex-wrap: wrap; }
+  .finding .fbody { flex-basis: calc(100% - 30px); }
+  figure.thumb { margin-left: 20px; }
+}
 .counts-line { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0; font-size: 12px; }
 @media (max-width: 900px) {
   #r-grid { flex-direction: column; align-items: stretch; }

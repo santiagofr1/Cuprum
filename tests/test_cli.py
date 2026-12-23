@@ -119,6 +119,20 @@ def test_report(two_checks, board, tmp_path, capsys):
     assert main(["report", board, "-o", str(copy)]) == 0 and copy.read_text() == path.read_text()
 
 
+def test_export_writes_a_table_of_the_last_run(two_checks, board, tmp_path, capfd):
+    assert main(["export", board, "findings"]) == 2                 # no run yet
+    main(["run", board])
+    capfd.readouterr()
+    assert main(["export", board, "findings"]) == 0
+    assert capfd.readouterr().out.startswith("run,check,group,severity,id,message")
+    target = tmp_path / "found.csv"
+    assert main(["export", board, "findings", "-o", str(target)]) == 0
+    assert target.read_text(encoding="utf-8").startswith("run,check")
+    assert main(["export", board, "vias"]) == 2                     # that check did not run
+    assert "did not run" in capfd.readouterr().err
+    assert main(["export", board, "nothing"]) == 2
+
+
 def test_help_and_version(capsys):
     assert main(["--help"]) == 0
     out = capsys.readouterr().out

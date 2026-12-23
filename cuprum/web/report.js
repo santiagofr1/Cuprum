@@ -147,6 +147,63 @@ function focus(f) {
   document.getElementById("r-board").scrollIntoView({ block: "nearest" });
 }
 
+// ---- a thumbnail of each finding with a position: the board around it ----
+const SVG_NS = "http:" + "//www.w3.org/2000/svg";          // written apart: the report holds no address
+const THUMB_MM = [12, 9];                                  // of board in one thumbnail
+
+function s(tag, attrs, parent) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.append(n);
+  return n;
+}
+
+const layerNames = board.layers.map((l) => l.name);
+const drawnLayers = new Set();                             // drawn once each, the thumbnails only point at them
+
+function boardLayer(name) {
+  const k = layerNames.indexOf(name), id = `thumb-layer-${k}`;
+  if (drawnLayers.has(id)) return id;
+  drawnLayers.add(id);
+  const hidden = s("svg", { width: 0, height: 0, "aria-hidden": "true", style: "position:absolute" }, root);
+  const g = s("g", { id, "fill-rule": "evenodd" }, s("defs", {}, hidden));
+  s("path", { d: board.outline, class: "thumb-board" }, g);
+  for (const e of board.copper[name] || []) s("path", { d: e.d, fill: viewer.layerColors[name] }, g);
+  for (const p of board.pads) if (p.d && p.layers.includes(name)) s("path", { d: p.d, class: "thumb-pad" }, g);
+  for (const v of board.vias) {
+    if (!v.layers.includes(name)) continue;
+    s("circle", { cx: v.x, cy: v.y, r: v.dia / 2, class: "thumb-via" }, g);
+    s("circle", { cx: v.x, cy: v.y, r: v.drill / 2, class: "thumb-hole" }, g);
+  }
+  return id;
+}
+
+function drawThumb(figure) {
+  const { x, y, layer, severity } = figure.dataset, [w, h] = THUMB_MM;
+  const svg = figure.querySelector("svg");
+  if (svg.childElementCount) return;
+  if (layer) s("use", { href: `#${boardLayer(layer)}` }, svg);
+  s("circle", { cx: x, cy: y, r: Math.min(w, h) / 8, class: `thumb-mark sev-${severity}` }, svg);
+}
+
+// drawn when first on screen: a report has many findings and each thumbnail is a copy of the board
+const thumbsSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { drawThumb(e.target); thumbsSeen.unobserve(e.target); }
+}, { rootMargin: "300px" });
+
+function thumb(f) {
+  const w = f.where || {};
+  if (typeof w.x !== "number" || typeof w.y !== "number") return null;
+  const layer = layerNames.includes(w.layer) ? w.layer : layerNames[0];
+  const [width, height] = THUMB_MM;
+  const figure = h("figure", { class: "thumb", "data-x": w.x, "data-y": w.y, "data-layer": layer || false, "data-severity": f.severity });
+  s("svg", { viewBox: `${w.x - width / 2} ${w.y - height / 2} ${width} ${height}`, role: "img",
+    "aria-label": `Board around x ${w.x}, y ${w.y} mm` }, figure);
+  figure.append(h("figcaption", {}, `x ${w.x.toFixed(2)}, y ${w.y.toFixed(2)} mm${layer ? ` · ${layer}` : ""}`));
+  thumbsSeen.observe(figure);
+  return figure;
+}
+
 function findingEl(f) {
   const w = f.where || {};
   const tags = (f.provenance || []).map((p) => h("span", { class: `tag src-${String(p.source).split(" ")[0]}` }, `${p.what} · ${p.source}`));
@@ -154,7 +211,7 @@ function findingEl(f) {
   const loc = [w.layer, w.net].filter(Boolean).join(" · ");
   const el = h("div", { class: `finding sev-${f.severity}`, title: f.id ? `id ${f.id}` : "" }, h("span", { class: "dot" }),
     h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message),
-      loc ? h("div", { class: "muted small" }, loc) : null, h("div", { class: "tags" }, tags)));
+      loc ? h("div", { class: "muted small" }, loc) : null, h("div", { class: "tags" }, tags)), thumb(f));
   el.addEventListener("click", () => focus(f));
   return el;
 }
@@ -271,6 +328,7 @@ window.addEventListener("beforeprint", () => {
   if (beforePrint) return;
   beforePrint = [...main.querySelectorAll("details")].map((d) => [d, d.open]);
   openAll(true);
+  main.querySelectorAll("figure.thumb").forEach(drawThumb);
 });
 window.addEventListener("afterprint", () => {
   for (const [d, open] of beforePrint || []) d.open = open;

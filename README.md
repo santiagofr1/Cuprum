@@ -43,6 +43,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh run <project> --format sarif -o cuprum.sarif    # or json, junit
 ./cuprum.sh run <project> --watch            # run again after every save (quick mode; --mode full for everything)
 ./cuprum.sh report <project> -o report.html  # the report of the last run
+./cuprum.sh export <project> vias -o vias.csv   # a table of the last run: findings, vias, drops, temperatures
 ./cuprum.sh snapshot <project> -o board.cuprum          # save what Cuprum reads in one file
 ./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
 ./cuprum.sh list <project>                   # nets, pads, parts and inferred values as JSON

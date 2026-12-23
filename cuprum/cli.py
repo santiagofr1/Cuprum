@@ -44,6 +44,13 @@ class Format(str, Enum):
     junit = "junit"
 
 
+class Table(str, Enum):
+    findings = "findings"
+    vias = "vias"
+    drops = "drops"
+    temperatures = "temperatures"
+
+
 class FailOn(str, Enum):
     warn = "warn"
     fail = "fail"
@@ -248,6 +255,21 @@ def build_report(session, output=None):
     return OK
 
 
+def export_table(session, table, output=None):
+    """A table of the last run as CSV, to `output` or stdout."""
+    from .export import NoTable
+    from .results import NoResults
+    _writable(output)
+    try:
+        text = session.results().table(table)
+    except NoResults as e:
+        raise Failure(f"{e}: run the checks first") from None
+    except NoTable as e:
+        raise Failure(str(e)) from None
+    _write(output, text)
+    return OK
+
+
 def resistance(session, a, b):
     """Print the resistance between two ends of a net."""
     try:
@@ -390,6 +412,14 @@ def snapshot_command(project: Project,
 def report_command(project: Project, output: Output = None):
     """The HTML report of the last run (for a PDF, print it from a browser)."""
     _with_project(build_report, project, output)
+
+
+@app.command("export")
+def export_command(project: Project,
+                   table: Annotated[Table, typer.Argument(metavar="TABLE", help="findings, vias, drops or temperatures")],
+                   output: Output = None):
+    """A table of the last run as CSV."""
+    _with_project(export_table, project, table.value, output)
 
 
 @app.command("resistance")

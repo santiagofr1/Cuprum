@@ -264,8 +264,10 @@ from the file either. A value written equal to the declared one stays as it
 is; with `proposed=False` that confirms it. In a case, `name`, `net` and `scenario` cannot be marked: they may be changed by a
 proposed patch only when all the case could mark is marked. Only the errors the patch introduces refuse it.
 
-**Exports** (`export.py`): `json` is the run without pictures; `csv` one row per finding (text a spreadsheet would read as a
-formula gets an apostrophe); `sarif` 2.1.0 with a rule per check, levels error / warning / note, the board file as location (relative to the root of its
+**Exports** (`export.py`): `json` is the run without pictures; `csv` one row per finding; `export.table(run, name)` gives
+the `findings`, `vias`, `drops` or `temperatures` CSV (UTF-8, decimal point, an apostrophe before text that starts with
+= + - @ and is not a number), also on `GET /api/results/{run}/export/{name}.csv`, `NoTable` (404) when the check did not
+run or the run is too old to have kept it; `sarif` 2.1.0 with a rule per check, levels error / warning / note, the board file as location (relative to the root of its
 git repository, else its name),
 the finding id in `partialFingerprints["cuprumFindingId/v1"]` and accepted findings as suppressed; `junit` a test case per
 check, `fail` a failure, `skipped` and `notrun` skipped.
@@ -408,7 +410,7 @@ port).
 ## Command line (cli.py, legacy.py)
 
 `cli.py` is a Typer application with one subcommand per action: `open`, `run`, `snapshot`, `report`, `resistance`, `list`,
-`validate`, `import-kipi`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
+`validate`, `import-kipi`, `export`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
 `@app.command` (`plugin` will be a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
 a command or `--help`, the arguments go to `legacy.py`, the argparse parser of the single-command forms (`cuprum [PROJECT]
 [--run|--snapshot FILE|--list|...]`), which calls the same actions. So a folder called like a command must be given as `./run` or
@@ -419,6 +421,9 @@ json|sarif|junit` it prints the export of the run (see "Session") and the folder
 points to stderr (`only_document`), so nothing a library or a program writes gets into the document. `-o` writes it to a file.
 `report` writes the report when it is missing and prints its path, or copies it with `-o`. There is no PDF: it would need a
 browser engine or a heavy library.
+
+`export PROJECT findings|vias|drops|temperatures` writes that table of the last run as CSV (see "Session"), to stdout or
+to `-o FILE`; 2 when there is no run or the run cannot give the table.
 
 `run --watch` is described in "Run on save".
 
@@ -554,6 +559,14 @@ missing, Review has the worst status of the checks).
   bits. In a split view two maps of one quantity share what was chosen for the first. Choices are kept in `localStorage` per
   project and sent to the report (`/api/report?scales={map id: {min, max, scale, palette, outside}}`), which is then built
   for that request and not kept; the colour bar label says log, palette and hidden.
+- Current arrows: a density overlay carries `arrows: {step, points: [[x, y, jx, jy]]}` (mm and A/mm), made by
+  `checks/maps.arrows`: the mean current of blocks of k x k solved cells, each on a live cell of its block, at most 500 per
+  map and at least 0.6 mm apart, without those under 1 % of the strongest. It stays in `summary.json`. `board/arrows.ts`
+  draws one SVG path, the length following |J| up to its 95th percentile; the "Arrows" button of `MapBar` is disabled,
+  with the reason, on other maps and on runs that kept none.
+- Via table: `current.vias` keeps `data.rows`, one per via or plated hole of the cases (its worst case: `kind, label, x, y,
+  net, layers, drill_mm, amps, allowed_amps, ratio, case`), largest current first. The Current group of Review shows the
+  first 100; a click shows the hole on the board.
 - Probe (`src/probe/`, `src/components/probe/`): `GET /api/results/{run}/probe?x=&y=&layer=` gives the net of the board's
   copper there (of the board as read now) and, for every map of that layer, the stored value of the pixel at the point
   (`results.value_at`; null outside the copper, holes included; `stored: false` for a run that kept the picture only).
@@ -1094,6 +1107,10 @@ The Run tab lists the findings of each group by severity; clicking one calls `vi
 potential, temperature) are overlay images with a colour bar, one selector per case and layer.
 
 ## Report
+
+A finding with `x` and `y` has a thumbnail: an inline SVG of 12 x 9 mm of board around it, in the finding's layer (else the
+first one), with its coordinates. `report.js` draws each layer once from the board JSON and the thumbnails `<use>` it, each
+when it first comes on screen (all of them before printing).
 
 `cuprum/report.py` builds the `report.html` of every run (also `cuprum run`) and serves it on `GET /api/report`: one file with
 inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in

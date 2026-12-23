@@ -67,9 +67,20 @@ export interface Marker {
   x: number;
   y: number;
   severity: "error" | "warning" | "info";
+  /** In a comparison of two runs: its colour, its word under it and, when fixed, a check mark. */
+  state?: "new" | "fixed" | "still";
+}
+
+/** What two views of one board share: where they look, from which side and what they show. */
+export interface ViewState {
+  view: View;
+  flipped: boolean;
+  visible: Visibility;
+  layerVisible: Record<string, boolean>;
 }
 
 export interface BoardEvents {
+  view: CustomEvent<ViewState>;
   "marker-click": CustomEvent<{ id: string }>;
   "pad-click": CustomEvent<PadClick>;
   "net-select": CustomEvent<NetSelect>;

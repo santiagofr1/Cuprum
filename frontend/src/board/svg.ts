@@ -1,7 +1,7 @@
 // The board as one SVG: drawn once, pan and zoom only change the viewBox.
 import type { BoardDrawing } from "./drawing";
 import type {
-  Board, Box, ClickInfo, Marker, OverlayContent, Pad, Severity, Size, View, Visibility, Where,
+  Board, Box, ClickInfo, Marker, OverlayContent, Pad, Severity, Size, View, ViewState, Visibility, Where,
 } from "./types";
 import {
   displayX, fitView, flipTransform, frameView, toDisplay, viewBox, zoomAt, zoomToView,
@@ -106,7 +106,7 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
       if (e.key === "Escape") this.clearSelection();
     };
     window.addEventListener("keydown", this.onKey);
-    this.observer = new ResizeObserver(() => this.applyView());
+    this.observer = new ResizeObserver(() => this.applyView(false));
     this.observer.observe(container);
   }
 
@@ -238,11 +238,37 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
   setLayerVisible(name: string, on: boolean): void {
     this.layerVisible[name] = on;
     this.applyVisibility();
+    this.viewChanged();
   }
 
   setVisible(key: keyof Visibility, on: boolean): void {
     this.visible[key] = on;
     this.applyVisibility();
+    this.viewChanged();
+  }
+
+  viewState(): ViewState {
+    return { view: { ...this.view }, flipped: this.flipped, visible: { ...this.visible }, layerVisible: { ...this.layerVisible } };
+  }
+
+  setView({ view, flipped, visible, layerVisible }: ViewState): void {
+    if (!this.board) return;
+    const turned = flipped !== this.flipped;
+    const other = JSON.stringify([visible, layerVisible]) !== JSON.stringify([this.visible, this.layerVisible]);
+    this.view = { ...view };
+    this.flipped = flipped;
+    if (turned) this.applyFlip();
+    if (other) {
+      this.visible = { ...visible };
+      this.layerVisible = { ...layerVisible };
+      this.applyVisibility();
+    }
+    this.applyView(false);
+    if (turned && this.selectedNet !== null) this.renderHighlight();
+  }
+
+  private viewChanged(): void {
+    if (this.board) this.dispatchEvent(new CustomEvent("view", { detail: this.viewState() }));
   }
 
   // an overlay of one copper layer hides with that layer; the others stay
@@ -291,11 +317,12 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     this.placeMarkers();
   }
 
-  private applyView(): void {
+  private applyView(tell = true): void {
     if (!this.board) return;
     this.svg.setAttribute("viewBox", viewBox(this.view, this.size()));
     this.updateRefs();
     this.placeMarkers();
+    if (tell) this.viewChanged();
   }
 
   isShown(x: number, y: number): boolean {
@@ -319,7 +346,8 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     // the selected one last, on top
     for (const m of [...this.markers].sort((a, b) => Number(a.id === this.markerSelected) - Number(b.id === this.markerSelected))) {
       const spot = `${m.x.toFixed(1)},${m.y.toFixed(1)}`;
-      const g = el("g", { class: `marker sev-${m.severity}${m.id === this.markerSelected ? " sel" : ""}` }, this.gMarkers);
+      const g = el("g", { class: `marker sev-${m.severity}${m.state ? ` cmp-${m.state}` : ""}${m.id === this.markerSelected ? " sel" : ""}` },
+        this.gMarkers);
       g.dataset.marker = m.id;
       g.dataset.x = String(m.x);
       g.dataset.y = String(m.y);
@@ -328,7 +356,9 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
       const [tag, attrs] = MARKER_SHAPES[m.severity];
       el(tag, attrs, g);
       el("text", { y: m.severity === "warning" ? 2 : 0 }, g).textContent = String(m.n);
-      el("title", {}, g).textContent = `Finding ${m.n}: ${m.severity}`;
+      if (m.state === "fixed") el("path", { class: "tick", d: "M 6 -9 l 3 3 l 6 -7" }, g);
+      if (m.state) el("text", { class: "state", y: MARKER_PX + 8 }, g).textContent = m.state;
+      el("title", {}, g).textContent = `Finding ${m.n}: ${m.severity}${m.state ? `, ${m.state}` : ""}`;
     }
     this.placeMarkers();
   }

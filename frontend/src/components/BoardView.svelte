@@ -3,10 +3,11 @@
   import type { Board } from "../api/client";
   import { SvgBoard } from "../board/svg";
 
-  let { board, keepView = false, instance = $bindable(null) }: {
+  let { board, keepView = false, instance = $bindable(null), id = "viewer" }: {
     board: Board | null;
     keepView?: boolean;
     instance?: SvgBoard | null;
+    id?: string;
   } = $props();
 
   let container: HTMLDivElement;
@@ -28,4 +29,4 @@
   });
 </script>
 
-<div id="viewer" bind:this={container}></div>
+<div {id} bind:this={container}></div>

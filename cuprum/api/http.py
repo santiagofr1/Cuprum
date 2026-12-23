@@ -365,9 +365,19 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         return reply(session.results(run_id).findings(where, offset, limit))
 
     @app.get("/api/results/{run_id}/maps/{map_id:path}", dependencies=project, response_class=Response,
-             responses=_gives(None, 404, 409, description="The map as a picture", content={"image/png": {}}))
-    def get_map(run_id: str, map_id: str):
-        return Response(session.results(run_id).map_png(map_id), media_type="image/png")
+             responses=_gives(None, 400, 404, 409, description="The map as a picture", content={"image/png": {}}))
+    def get_map(run_id: str, map_id: str, lowest: Optional[float] = Query(None, alias="min", allow_inf_nan=False),
+                highest: Optional[float] = Query(None, alias="max", allow_inf_nan=False)):
+        """With `min` and `max`, coloured over that range: two maps shown side by side share one scale."""
+        if (lowest is None) != (highest is None):
+            return error(400, "Give min and max together")
+        scale = None if lowest is None else (lowest, highest)
+        return Response(session.results(run_id).map_png(map_id, scale), media_type="image/png")
+
+    @app.get("/api/compare", dependencies=project, responses=_gives(m.Comparison, 404, 409))
+    def get_comparison(before: str = "", after: str = ""):
+        """What is new, fixed and still there from run `before` to run `after`, by default the previous and the latest."""
+        return reply(session.comparison(before or None, after or None))
 
     @app.get("/api/report", dependencies=project, response_class=Response,
              responses=_gives(None, 404, 409, description="The report of the last run", content={"text/html": {}}))

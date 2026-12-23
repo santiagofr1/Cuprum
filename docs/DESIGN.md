@@ -93,6 +93,7 @@ cuprum/
                           thermal_board.py (copper fill, vias, part heat, two-pass copper loss on a real board)
   resistance.py           point to point resistance (see "Point to point resistance")
   results.py              the results folder: write, read, queries, finding ids, accepted findings, retention
+  compare.py              two stored runs compared: new, fixed and still by finding id, and their key values
   report.py               self-contained HTML report (see "Report"); report_static.py draws the print pictures of the maps
   web/                    index.html, app.css, picker.css, picker.js, viewer.js (+ viewer_panel.js), resistance.js,
                           form.js with one form_*.js per tab (and form_heatsink.js), results.js, groups.js (one group of checks at a time:
@@ -501,8 +502,8 @@ shapely `simplify(0.005)`.
 Svelte 5 + TypeScript + Vite, built into `cuprum/web/dist/` (committed; fixed file names, fonts included, nothing loaded from
 the network). `GET /new` serves its page and needs the token, which opening `/?token=` leaves in a cookie; the interface at `/`
 is unchanged and links to it. So far: the project picker, the board view, the selected pad and net in the inspector, the bug report,
-the shell of UI.md, the Run controls of the top bar, and the Setup and Review steps (Compare is still at `/`; Setup says how
-many values are missing, Review has the worst status of the checks).
+the shell of UI.md, the Run controls of the top bar, and the Setup, Review and Compare steps (Setup says how many values are
+missing, Review has the worst status of the checks).
 
 - `src/api/schema.d.ts` is generated from `frontend/openapi.json`, the server's OpenAPI (`tests/test_frontend.py` keeps it
   current); `client.ts` has typed helpers that throw `ApiError(status, message)`.
@@ -538,6 +539,17 @@ many values are missing, Review has the worst status of the checks).
   marker at its position, or else on its first part (square error, triangle warning, circle note), as big at any zoom
   (`BoardDrawing.setMarkers`); one that only names a net has none. Keys, outside text fields: J / K, Enter, A, S, 1-8, Esc.
   Accepting writes `[[accept]]`; the reason shows at once, the status changes with the next run.
+- Compare (`src/compare/`, `src/components/compare/`): `GET /api/compare?before=&after=` (by default the previous and the
+  latest run) is `compare.py` on the two stored runs: findings matched by stable id as `history.changes` does (errors and
+  warnings, accepted ones left out, only of checks that ran in both, the others named in `not_compared`), and the key values
+  the runs store (`voltage.drop`, `thermal.map`, `switching.hotloop`, `voltage.clearance`). `Session.compare` (MCP) matches
+  with the same function. Fixed findings are drawn from the older run, and everything on the board as it is read now: runs
+  keep no board. Markers carry their state as colour and word, fixed ones a check mark.
+- Split view (`board/split.ts`, `SecondBoard.svelte`): a second `SvgBoard` (`#viewer2`) linked to the first. A drawing says
+  its view (centre, scale, side, what is shown) in a `view` event; `setView` takes one and says nothing, so nothing loops.
+  Maps of the same unit and colours share the wider range: the server colours them again from the values the run stored
+  (`maps/{map}?min=&max=`). A run holds only the maps of the worse of nominal and worst case (`corners.combine`), so there
+  is no nominal / worst case pair to offer: in Review any two maps can be put side by side. Stacked below 1200 px.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 

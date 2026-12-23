@@ -72,6 +72,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Comparison
+         * @description What is new, fixed and still there from run `before` to run `after`, by default the previous and the latest.
+         */
+        get: operations["get_comparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/config": {
         parameters: {
             query?: never;
@@ -343,7 +363,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Map */
+        /**
+         * Get Map
+         * @description With `min` and `max`, coloured over that range: two maps shown side by side share one scale.
+         */
         get: operations["get_map"];
         put?: never;
         post?: never;
@@ -674,6 +697,80 @@ export interface components {
             stops: unknown[];
             /** Unit */
             unit: string;
+        };
+        /** CompareCounts */
+        CompareCounts: {
+            /** Fixed */
+            fixed: number;
+            /** New */
+            new: number;
+            /** Still */
+            still: number;
+        };
+        /** ComparedFinding */
+        ComparedFinding: {
+            /** Check */
+            check: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Group */
+            group: string;
+            /** Id */
+            id: string;
+            /** Message */
+            message: string;
+            /** New */
+            new?: boolean | null;
+            /** Provenance */
+            provenance: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning" | "info";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "new" | "fixed" | "still";
+            where: components["schemas"]["Where"];
+        };
+        /** ComparedValue */
+        ComparedValue: {
+            /** After */
+            after: number | null;
+            /** Before */
+            before: number | null;
+            /**
+             * Better
+             * @enum {string}
+             */
+            better: "lower" | "higher";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "drop" | "temperature" | "loop" | "clearance";
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+        };
+        /** Comparison */
+        Comparison: {
+            after: components["schemas"]["RunInfo"];
+            before: components["schemas"]["RunInfo"];
+            counts: components["schemas"]["CompareCounts"];
+            /** Findings */
+            findings: components["schemas"]["ComparedFinding"][];
+            /** Not Compared */
+            not_compared: string[];
+            /** Values */
+            values: components["schemas"]["ComparedValue"][];
         };
         /** CopperPath */
         CopperPath: {
@@ -2396,6 +2493,65 @@ export interface operations {
             };
         };
     };
+    get_comparison: {
+        parameters: {
+            query?: {
+                before?: string;
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     get_config: {
         parameters: {
             query?: never;
@@ -3395,7 +3551,10 @@ export interface operations {
     };
     get_map: {
         parameters: {
-            query?: never;
+            query?: {
+                min?: number | null;
+                max?: number | null;
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -3412,6 +3571,15 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Unauthorized */

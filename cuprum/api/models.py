@@ -504,6 +504,34 @@ class Findings(Model):
     findings: List[PlacedFinding]
 
 
+class ComparedFinding(PlacedFinding):
+    state: Literal["new", "fixed", "still"]         # fixed ones are of the run before
+
+
+class CompareCounts(Model):
+    new: int
+    fixed: int
+    still: int
+
+
+class ComparedValue(Model):
+    kind: Literal["drop", "temperature", "loop", "clearance"]
+    name: str                                       # net, part or regulator
+    before: Optional[float]                         # None: that run has no such value
+    after: Optional[float]
+    unit: str
+    better: Literal["lower", "higher"]
+
+
+class Comparison(Model):
+    before: RunInfo
+    after: RunInfo
+    findings: List[ComparedFinding]                 # errors and warnings, as History counts them
+    counts: CompareCounts
+    values: List[ComparedValue]
+    not_compared: List[str]                         # checks that did not run in both
+
+
 class AcceptRequest(Model):
     id: str                                         # of a finding of the run
     reason: str

@@ -18,7 +18,7 @@ from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, bug_report, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch
+from . import agents, bug_report, compare, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch
 from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
@@ -254,8 +254,8 @@ class Results:
         """{total, offset, findings}; `filter` may hold check, group, severity, net, ref and new."""
         return results.findings(self.project, self.id, offset, limit, **(filter or {}))
 
-    def map_png(self, map_id):
-        return results.map_png(self.project, self.id, map_id)
+    def map_png(self, map_id, scale=None):
+        return results.map_png(self.project, self.id, map_id, scale)
 
     def export(self, fmt):
         """The run as text in one of export.FORMATS."""
@@ -614,14 +614,21 @@ class Session:
     def compare(self, run_a, run_b):
         """What changed from run `run_a` to run `run_b`: {a, b, new, fixed, still, not_compared}, by finding id, of the
         errors and warnings. A check that did not run in both (not selected or skipped) is in `not_compared`."""
-        from .checks.history import compare
         a, b = self.results(run_a), self.results(run_b)
-        old, new = ({r["id"]: r for r in x.read(maps=False)["checks"]} for x in (a, b))
-        ran = [i for i in new if i in old and not {old[i]["status"], new[i]["status"]} & {"notrun", "skipped"}]
-        added, still, fixed = compare([new[i] for i in ran], [old[i] for i in ran])
+        added, still, fixed, _ran, left_out = compare.matched(*(x.read(maps=False)["checks"] for x in (a, b)))
         plain = lambda pairs: [dict(f, check=r["id"], group=r["group"]) for r, f in pairs]
         return {"a": a.id, "b": b.id, "new": plain(added), "fixed": plain(fixed), "still": plain(still),
-                "not_compared": [i for i in dict.fromkeys([*old, *new]) if i not in ran and i != "history.changes"]}
+                "not_compared": left_out}
+
+    def comparison(self, before=None, after=None):
+        """compare.runs() of two runs; by default `after` is the newest and `before` the one older than it."""
+        kept = results.runs(self._need_project())
+        b = self.results(after or "latest")
+        if not before:
+            before = next((i for i in kept if i < b.id), None)
+            if before is None:
+                raise NoResults(f"no run older than {b.id}: run the checks twice to compare")
+        return compare.runs(self.results(before).read(maps=False), b.read(maps=False))
 
     def report(self):
         """The HTML report of the last run: the file the run wrote, or built now when it is missing or stale."""

@@ -14,6 +14,12 @@
 
 ### Added
 
+- Compare in the new interface: choose two runs and see on the board, and in a list under it, which errors and warnings are
+  new, fixed and still there, with what changed in words and how the key values did (largest voltage drop per net, copper
+  temperature under each part, hot loop areas, net pairs closer than their voltage asks). New address: `GET /api/compare`.
+- Split view in Review and Compare: two views of the board that zoom, pan and turn together, each with its map (in Compare,
+  the same map of each run). Two maps of one quantity are drawn with one colour scale; `GET /api/results/{run}/maps/{map}`
+  takes `min` and `max` for that.
 - Review and the Run controls in the new interface. In the top bar, on every step: Quick or Full, Run with its estimated
   time, which checks to run, progress and Cancel, run on save, the report, and whether anything changed since the last run.
   In Review: the check groups with their status, their numbered findings with filters, the board with the group's map,
@@ -25,7 +31,7 @@
   give a current per scenario, confirm proposed and inferred values, and see what is missing to compute the tree. New address:
   `POST /api/tree`, which computes the tree of unsaved settings.
 - A preview of the new interface at `/new` (link in the page): project picker, board view with layers and net selection, the
-  Setup forms and bug report. Compare is still in the current interface. Running from git needs no Node.
+  Setup forms and bug report. Running from git needs no Node.
 - Setup in the new interface: the Environment, Nets, Parts and Currents forms and the resistance tool, with the same
   `cuprum.toml` as the current ones. Limits, choices and help come from the schema of the file; every value has a chip with
   its source and why, the step says how many are missing, and leaving with unsaved changes asks first.

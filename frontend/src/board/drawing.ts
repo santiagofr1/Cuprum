@@ -1,6 +1,6 @@
 // What the interface needs of a board drawing. SvgBoard (svg.ts) is one; a WebGL one can take its place.
 import type {
-  Board, BoardEvents, ClickInfo, Marker, OverlayContent, Severity, Visibility, Where,
+  Board, BoardEvents, ClickInfo, Marker, OverlayContent, Severity, ViewState, Visibility, Where,
 } from "./types";
 
 export interface BoardDrawing extends EventTarget {
@@ -14,6 +14,9 @@ export interface BoardDrawing extends EventTarget {
   readonly selectedNet: number | null;
 
   setBoard(board: Board, options?: { keepView?: boolean }): void;
+  /** A `view` event says it changed; `setView` takes that of another drawing and says nothing. */
+  viewState(): ViewState;
+  setView(state: ViewState): void;
   fit(): void;
   zoomAt(px: number, py: number, factor: number): void;
   zoomTo(x: number, y: number, mm: number): void;

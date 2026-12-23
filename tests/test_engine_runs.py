@@ -15,7 +15,14 @@ def project(tmp_path):
     return load_env(copy_into(tmp_path, "Load", TOML))
 
 
-def test_workers_give_the_same_results(project, tmp_path):
+@pytest.fixture
+def room_for_workers(monkeypatch):
+    """A pool starts whatever memory the machine has free right now: the board is small, its workers are too."""
+    from cuprum.engine import limits
+    monkeypatch.setattr(limits, "available_gb", lambda: 100)
+
+
+def test_workers_give_the_same_results(project, tmp_path, room_for_workers):
     proj, inp, _ctx = project
     events = []
     parallel = run_all(proj, inp, lambda *e: events.append(e), jobs=4)
@@ -32,7 +39,7 @@ def test_workers_give_the_same_results(project, tmp_path):
     assert again["elapsed_s"] < 1 and sum(not r["kept"] for r in again["checks"]) <= 2
 
 
-def test_cancel_while_the_workers_solve(project):
+def test_cancel_while_the_workers_solve(project, room_for_workers):
     """The solvers are compiled code: the workers are ended, not asked."""
     proj, inp, _ctx = project
     cancel, seen, out = threading.Event(), threading.Event(), []
@@ -52,7 +59,7 @@ def test_cancel_while_the_workers_solve(project):
     assert not multiprocessing.active_children()
 
 
-def test_a_worker_that_dies_ends_the_run_with_an_error(project, monkeypatch):
+def test_a_worker_that_dies_ends_the_run_with_an_error(project, monkeypatch, room_for_workers):
     from cuprum.engine import pool
     monkeypatch.setattr(pool, "work", exec)                                      # cannot run with a connection as its code
     proj, inp, _ctx = project

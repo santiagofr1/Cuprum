@@ -8,8 +8,8 @@ For agents (and people) that write the settings of a KiCad project for Cuprum. T
 A KiCad 10 project: the board (`.kicad_pcb`) and, for almost everything, the schematic (`.kicad_sch`) with `kicad-cli`
 to read it. From them it infers net kinds, voltages by name, regulators and copper thickness. What it cannot infer is in
 `cuprum.toml`, next to the `.kicad_pro`: currents, voltages that no name says, powers, thermal resistances, limits.
-When a folder holds several projects each one has its own `<name>.cuprum.toml`; `--list` says which file is read.
-The file holds only declared values: do not copy into it what `--list` already says.
+When a folder holds several projects each one has its own `<name>.cuprum.toml`; `list` says which file is read.
+The file holds only declared values: do not copy into it what `list` already says.
 
 ## Rules
 
@@ -24,22 +24,30 @@ The file holds only declared values: do not copy into it what `--list` already s
 4. Do not add `[[accept]]` entries to make a finding go away.
 5. Tell the user, for each value, where it comes from (datasheet, page or figure).
 
+## Through MCP
+
+With the `cuprum` MCP server (`cuprum mcp`, see the README) the same work is done with tools: `open_project`, `get_settings`
+(every value as `[value, source]`), `propose_current`, `set_settings` (marks what it writes as proposed by itself),
+`run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance`. The rules above
+hold. Accepting a finding is left to the person: no tool does it.
+
 ## Workflow
 
-Run these from the Cuprum folder. `./cuprum.sh` takes the same options as `python -m cuprum`, and with `--docker` needs
+Run these from the Cuprum folder. `./cuprum.sh` takes the same arguments as `python -m cuprum`, and with `--docker` needs
 no KiCad.
 
-1. **List** the board: `python -m cuprum <project> --list` prints JSON with the `layers`, every net with its pads (and
+1. **List** the board: `python -m cuprum list <project>` prints JSON with the `layers`, every net with its pads (and
    pin functions) and its inferred `kind` and `v_max`, the parts with their value, datasheet link and symbol fields, the
    regulators, fuses and copper thickness. Each inferred value has a `source` and a `why`.
-   If the project has a KiPI setup (`<board>.kipi-setup.yml`), `--import-kipi FILE` writes its power tree as proposed
+   If the project has a KiPI setup (`<board>.kipi-setup.yml`), `python -m cuprum import-kipi <project> FILE` writes its power tree as proposed
    values, keeping what the file already says, and lists what it could not translate. Check those values like your own.
 2. **Read the datasheets** of the parts that matter: sources, regulators, loads, transistors, shunts, connectors.
 3. **Write** `cuprum.toml`, every value in `proposed`.
-4. **Validate**: `python -m cuprum <project> --validate`. Neither it nor `--list` changes the project (only `kicad-cli`
+4. **Validate**: `python -m cuprum validate <project>`. Neither it nor `list` changes the project (only `kicad-cli`
    may leave its local `.kicad_prl`). It exits with 1 on errors, printed as
    `path: message`, including those of the power tree; `Not computed` lists what has no data and does not fail.
-5. **Run**: `python -m cuprum <project> --run`. It exits with 1 when a check fails.
+5. **Run**: `python -m cuprum run <project>`. It exits with 1 when a check fails and with 2 when it could not run; `--format json` prints
+   the results as one document.
 6. **Read the results** and report them, with what was not evaluated.
 
 ## Currents: two ways
@@ -53,7 +61,7 @@ A pad is written `REF.NUMBER`. All the pads of one list are on one net. Lengths 
 
 ## Keys
 
-Unknown keys are errors for `--validate`. Where Cuprum can take a value from a symbol field instead, the field is
+Unknown keys are errors for `validate`. Where Cuprum can take a value from a symbol field instead, the field is
 `Cuprum_P` (W), `Cuprum_Vmax` (rated V), `Cuprum_I` (A), `Cuprum_Tmax` (°C), `Cuprum_ThetaJB` (K/W), `Cuprum_R` (Ω) or
 `Cuprum_Heatsink` (`true`); the toml wins over the field.
 
@@ -107,7 +115,7 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
-| `kind` | `power` \| `ground` \| `switching` \| `analog` \| `highspeed` \| `signal` | What the net is for. | `--list` gives an inferred kind; write it only to correct it. |
+| `kind` | `power` \| `ground` \| `switching` \| `analog` \| `highspeed` \| `signal` | What the net is for. | `list` gives an inferred kind; write it only to correct it. |
 | `v_max` | number ≥ 0 | Highest voltage of the net relative to ground, V. | The circuit: supply or output voltage that reaches the net, from the regulator datasheet or the source. |
 | `v_min` | number | Lowest voltage of the net relative to ground, V; not above v_max. | The circuit: lowest level of the signal (negative rails, gate drives). |
 | `moves_with` | text | Another net that rises and falls together with this one. | The circuit: bootstrap, gate or snubber nets that ride on a switch node. |
@@ -119,8 +127,8 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
 | `name` | text | Name of the case, unique. | Any name that says the situation. |
-| `net` | text | Net that carries the current. | `--list`: a key of `nets`. |
-| `injections` | list of table | Entry and exit points of the current. | Where current enters and leaves: the parts on the net, their pads from `--list`. |
+| `net` | text | Net that carries the current. | `list`: a key of `nets`. |
+| `injections` | list of table | Entry and exit points of the current. | Where current enters and leaves: the parts on the net, their pads from `list`. |
 | `fault_amps` | number ≥ 0 | Short-circuit current for the fusing check, A; 0 skips it. | Short-circuit current: current limit in the regulator or source datasheet, or the fuse rating. |
 | `scenario` | text | Cases of one scenario happen at the same time. | Cases that happen at the same moment share it. |
 
@@ -128,10 +136,10 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
-| `pad` | text | Pad as REF.NUM. | `--list`: the pads of the net. |
+| `pad` | text | Pad as REF.NUM. | `list`: the pads of the net. |
 | `x` | number | Board coordinate, mm. | Board file or the user, only for a wire soldered to copper without a pad. |
 | `y` | number | Board coordinate, mm. | As `x`. |
-| `layer` | text | Copper layer of the point. | `--list`: one of `layers`. |
+| `layer` | text | Copper layer of the point. | `list`: one of `layers`. |
 | `amps` (required) | number | Current, A: positive enters the net, negative leaves it. | Datasheet or requirement: rated load, supply current (I_DD, I_Q) or output current of the part. |
 
 ### [parts.REF]
@@ -147,7 +155,7 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 | `theta_cs` | number ≥ 0 | Thermal resistance case to heatsink (interface), K/W. | Datasheet of the thermal pad or paste: its thermal resistance for the contact area. |
 | `sink` | text | Name of its heatsink; absent: one of its own, named after the ref. | Mechanical design: parts bolted to the same heatsink use the same name. |
 | `t_max_c` | number | Highest temperature the part stands, °C. | Datasheet, "Absolute maximum ratings": junction (or operating) temperature. |
-| `sense_ref` | text | Of a shunt: the ground pad (REF.NUM) its low side is measured from. | Schematic: the ground pad the low side of the shunt is measured from; `--list` for the pad. |
+| `sense_ref` | text | Of a shunt: the ground pad (REF.NUM) its low side is measured from. | Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad. |
 | `soa` | list of list of number ≥ 0 | DC safe operating area from the datasheet: [V, A] points. | Datasheet, figure "Safe operating area": points [V_DS, I_D] of the DC curve. |
 
 ### [heatsinks.NAME]
@@ -164,8 +172,8 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
-| `supply` (required) | list of text | Pads (REF.NUM) the current enters the board through. | `--list`: pads of the input connector. |
-| `ground` (required) | list of text | Pads it goes back through. | `--list`: ground pads of the input connector. |
+| `supply` (required) | list of text | Pads (REF.NUM) the current enters the board through. | `list`: pads of the input connector. |
+| `ground` (required) | list of text | Pads it goes back through. | `list`: ground pads of the input connector. |
 | `volts` (required) | number > 0 | Voltage of the source, V. | What the user connects there (net name, connector label, requirement). |
 | `accuracy_pct` | number ≥ 0 and ≤ 50 | Accuracy of the voltage, ± %; 0 when absent. | Datasheet of the supply that feeds the board. |
 
@@ -175,11 +183,11 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
-| `type` | `linear` \| `switching` \| `isolated` | Kind of regulator; an isolated one has two grounds. | Datasheet title; `--list` gives it for the regulators it finds. |
-| `input` | list of text | Pads the input current goes into the regulator through. | `--list`: pads with the input pin function. |
-| `output` | list of text | Pads the output current comes out of (of a switching one: the inductor pads on the output net). | `--list`: output pads; a switching one, the inductor pads on the output net. |
-| `ground` | list of text | Ground pads (isolated: of the input side). | `--list`: ground pads of the part. |
-| `output_ground` | list of text | Ground pads of the output side; isolated only. | `--list`: ground pads of the secondary side. |
+| `type` | `linear` \| `switching` \| `isolated` | Kind of regulator; an isolated one has two grounds. | Datasheet title; `list` gives it for the regulators it finds. |
+| `input` | list of text | Pads the input current goes into the regulator through. | `list`: pads with the input pin function. |
+| `output` | list of text | Pads the output current comes out of (of a switching one: the inductor pads on the output net). | `list`: output pads; a switching one, the inductor pads on the output net. |
+| `ground` | list of text | Ground pads (isolated: of the input side). | `list`: ground pads of the part. |
+| `output_ground` | list of text | Ground pads of the output side; isolated only. | `list`: ground pads of the secondary side. |
 | `volts` | number > 0 | Output voltage, V. | Datasheet: fixed output, or the feedback formula with the resistors of the schematic. |
 | `efficiency` | number > 0 and ≤ 1 | Efficiency of a switching or isolated regulator, 0 to 1 (no unit); 0.85 when absent. | Datasheet, efficiency curve at your V_in, V_out and load current. |
 | `quiescent_a` | number ≥ 0 | Current a linear regulator draws for itself, A; 0 when absent. | Datasheet, electrical characteristics: quiescent or ground current. |
@@ -193,8 +201,8 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
-| `supply` (required) | list of text | Pads the load takes its current from. | `--list`: supply pads of the part or connector that draws. |
-| `ground` (required) | list of text | Pads it returns it through. | `--list`: its ground pads. |
+| `supply` (required) | list of text | Pads the load takes its current from. | `list`: supply pads of the part or connector that draws. |
+| `ground` (required) | list of text | Pads it returns it through. | `list`: its ground pads. |
 | `amps` (required) | number ≥ 0 or table of number ≥ 0 | Current, A: one number, or a table {scenario = A}. | Datasheet: maximum supply current (I_DD, I_CC), or what the user plugs into the connector. |
 | `tolerance_pct` | number ≥ 0 and ≤ 50 | How far from the nominal voltage the load may be, ± %. | Datasheet, "Recommended operating conditions": range of the supply voltage. |
 | `v_min` | number > 0 | Lowest voltage the load works with, between its supply and ground pads, V. | Datasheet: minimum supply voltage. |
@@ -205,8 +213,8 @@ Unknown keys are errors for `--validate`. Where Cuprum can take a value from a s
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
-| `a` | list of text | Pads of one side of the part; absent on both sides for a part with two terminals. | `--list`: pads of one side; datasheet pinout for more than two terminals. |
-| `b` | list of text | Pads of the other side. | `--list`: pads of the other side. |
+| `a` | list of text | Pads of one side of the part; absent on both sides for a part with two terminals. | `list`: pads of one side; datasheet pinout for more than two terminals. |
+| `b` | list of text | Pads of the other side. | `list`: pads of the other side. |
 | `ohms` | number ≥ 0 | DC resistance, Ω; absent: the Cuprum_R field, or the value of a resistor. | Datasheet: DC resistance (DCR) of a ferrite or inductor, cold resistance of a fuse, R_DS(on) of a switch. The same value can go in the symbol field `Cuprum_R`. |
 | `enabled` | true \| false | false removes a link found in the schematic. | Only to remove a link Cuprum found. |
 

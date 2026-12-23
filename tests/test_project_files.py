@@ -3,11 +3,13 @@ import tomllib
 
 from pcb_text import write_board
 
+from boards_common import save_settings  # noqa: E402
 from cuprum import config  # noqa: E402
 from cuprum.checks import all_checks  # noqa: E402
 from cuprum.project import find_project  # noqa: E402
-from cuprum.runner import latest, run_all  # noqa: E402
-from cuprum.server import BoardStore  # noqa: E402
+from cuprum.results import latest  # noqa: E402
+from cuprum.runner import run_all  # noqa: E402
+from cuprum.session import Session  # noqa: E402
 
 
 def make_project(folder, name):
@@ -17,19 +19,18 @@ def make_project(folder, name):
 
 
 def opened(path):
-    store = BoardStore(find_project(path))
-    store.load()
+    store = Session.open(find_project(path))
     return store
 
 
 def save(store, ambient):
-    result, errors = store.put_config({"environment": {"ambient_c": ambient}})
+    result, errors = save_settings(store, {"environment": {"ambient_c": ambient}})
     assert not errors
     return result
 
 
 def ambient(store):
-    return store.config_json()["environment"]["ambient_c"]["value"]
+    return store.settings().to_dict()["environment"]["ambient_c"]["value"]
 
 
 def run(store, monkeypatch):
@@ -62,7 +63,7 @@ def test_two_projects_in_one_folder_are_independent(tmp_path, monkeypatch):
         assert list((folder / "cuprum-results" / name).glob("2*/report.html"))
         assert res["project"] == name and name.encode() in latest(find_project(folder / f"{name}.kicad_pro"))
     assert not (folder / "cuprum-results" / "latest").exists()
-    assert a.report_html() != b.report_html()
+    assert a.report() != b.report()
 
 
 def test_shared_folder_reads_cuprum_toml_until_saved(tmp_path):

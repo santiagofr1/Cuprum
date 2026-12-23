@@ -96,6 +96,9 @@ Exit: the `Load` test board is described by a power tree and its current cases c
 
 ## F4 · API and clients
 
+Closed on 2026-12-23. #38 is done with DRC markers put through the IPC API (D21); #72 and
+#38 were tried against KiCad 10.0.9 under a virtual display, not yet on a desktop, on Windows or on macOS.
+
 | Order | Issue | Depends on |
 |---|---|---|
 | 1 | #69 `Session` API | #65, #66, #68 |

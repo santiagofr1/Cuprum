@@ -115,3 +115,61 @@ KiCad 11 comes out CI runs both while both are supported.
 and closed-form cases on the same generated test boards; each check has a tolerance and the accuracy
 table is published with every release.
 **Why.** Numbers a designer can trust need a measured error, not only tests that the code runs.
+
+## D17 · Session token as a cookie, response models that only document (2026-12-22)
+
+**Context.** D5 with a web interface that is plain JavaScript and uses `fetch`, `EventSource`, links and `window.open`, and answers
+as large as a whole board, serialised once.
+**Decision.** The token of the printed address becomes an `HttpOnly`, `SameSite=Strict` cookie named after the port; other clients
+send `Authorization: token`. One middleware checks everything before any route, and only `/` and `/static` are public. The
+pydantic models are declared for the OpenAPI and are not used to build the answers: a test validates real answers against them.
+**Why.** A cookie travels with every kind of request the page makes, without the page handling the token. Passing the board and
+the results through models would parse and serialise them again, and could change their shape without anyone asking.
+**Left as it is.** The token is in the arguments of the browser while it starts (Jupyter avoids this with a redirect file, which
+sandboxed browsers may not read).
+
+## D18 · Subcommands on Typer, the old forms translated apart (2026-12-22)
+
+**Context.** One argparse command with ten exclusive options, used by the guide for agents, the launcher, Docker and people.
+**Decision.** Typer subcommands in `cli.py`. A first word that is not a command goes to the old parser (`legacy.py`), which calls
+the same actions and keeps its exit codes (1 for any problem); the subcommands separate 1 (problems found) from 2 (could not
+be done). No `report --pdf`.
+**Why.** Scripts keep working; CI needs to tell a board that fails from a run that did not happen. A PDF would need a browser
+engine or a heavy library for something any browser already does with the HTML.
+
+## D19 · MCP: short answers, proposed writes, the SDK guards stdout (2026-12-23)
+
+**Context.** An agent reads everything a tool returns, a run holds hundreds of findings, and whatever reaches stdout next to the
+protocol breaks the connection.
+**Decision.** The `mcp` SDK 2.x over stdio; tools only call `Session`; JSON text cut into pages, maps only as pictures. Every write
+is proposed: it does not override a value of the person, in `cuprum.toml` or in a `Cuprum_*` symbol field. `[[accept]]` has no
+`proposed` list, so no MCP tool accepts a finding: it would turn a fail into a pass without the person.
+**Why.** One behaviour for every client, and what an agent assumed never looks like what the person said.
+
+## D20 · KiCad over the IPC API: the server cross-probes, the plugin only launches (2026-12-23)
+
+**Context.** What KiCad 10.0.9 with kicad-python 0.9 offers, tried against a real editor: saving the board, reading
+footprints, tracks, vias and pads with their ids, selecting them (`AddToSelection`), running an editor action
+(`common.Control.zoomFitSelection`, through `RunAction`, which KiCad documents as unstable) and adding DRC markers
+(`InjectDrcError`). There is no command to move the view to a coordinate, none to bring the window to the front, nothing for
+the schematic editor, and markers cannot be listed back.
+**Decision.** The plugin (python runtime: KiCad makes its environment and installs kicad-python on first load) saves and runs
+`cuprum open --reuse`, with the Python `cuprum plugin install` wrote down. The server talks to KiCad itself, over the local
+socket, only to the editor whose open board is the project's: no secret passes between the two. To reuse a server, each
+writes `run/<pid>-<port>.json` (mode 0600) in the data folder with its token and a key; whoever listens on the port must
+prove it holds the key (`/api/hello`, an HMAC of a nonce) before the token is sent.
+**Why.** "Show in KiCad" also works when Cuprum was opened from a terminal. A file of a dead server must not hand the token to
+whoever took its port.
+**Left as it is.** A server started by the button stays until the session ends or it is killed. The browser gets the token in
+its arguments, as with `cuprum open` (D17).
+
+## D21 · Findings inside KiCad are DRC markers put through the API (2026-12-23)
+
+**Context.** Looked at in KiCad 10.0.9: the DRC dialog saves reports and cannot load one; there is no "go to coordinate";
+a script that writes markers into the board would change the file (markers are not stored in it). `InjectDrcError` of the
+IPC API puts markers that the dialog lists and jumps to.
+**Decision.** "Mark in KiCad" puts the errors and warnings of the last run as markers. No report file, no copy of
+coordinates (there is nowhere in KiCad to type them; the CSV export has them for those who want them).
+**Why.** It is the only one of the options of the issue that KiCad 10 can open.
+**What KiCad does not do.** Markers have two severities (no notes), cannot be listed back, do not refresh an open dialog, are
+gone on the next "Run DRC" or restart, and need the API and a native Cuprum.

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "com.github.santiagofr1.cuprum",
+  "name": "Cuprum",
+  "description": "Checks of the board the way a bench test would: saves it and opens Cuprum on the project.",
+  "runtime": { "type": "python", "min_version": "3.9" },
+  "actions": [
+    {
+      "identifier": "check",
+      "name": "Check with Cuprum",
+      "description": "Save the board and open Cuprum on this project",
+      "show-button": true,
+      "scopes": ["pcb"],
+      "entrypoint": "check_with_cuprum.py",
+      "icons-light": ["icon-24.png", "icon-48.png"],
+      "icons-dark": ["icon-24.png", "icon-48.png"]
+    }
+  ]
+}

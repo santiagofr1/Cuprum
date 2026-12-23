@@ -40,6 +40,21 @@ const STRINGS = {
   took: (t) => `${t} s`,
   always: "Always runs",
   saveError: "Could not save the selection",
+  watch: "Run on save",
+  watchHint: "Run again when the board or a schematic sheet is saved",
+  watchMode: "Run on save mode",
+  quick: "Quick",
+  full: "Full",
+  watchError: "Could not set run on save",
+  show: "Show in KiCad",
+  shown: (n) => `Selected ${n} ${n === 1 ? "object" : "objects"} in KiCad`,
+  kicadError: "KiCad",
+  mark: "Mark in KiCad",
+  markHint: "Put the errors and warnings in KiCad's DRC markers",
+  unmark: "Clear marks",
+  marked: (d) => [`${d.added} markers in KiCad's DRC dialog (reopen it if it was open)`, d.without_place ? `${d.without_place} without a place` : "",
+    d.left_out ? `${d.left_out} more left out` : ""].filter(Boolean).join(", "),
+  unmarked: "Markers removed (reopen KiCad's DRC dialog if it was open)",
   loc: (f) => [f.layer, f.net].filter(Boolean).join(" · "),
 };
 const STATUS = ["fail", "warn", "pass", "info", "skipped", "notrun"];
@@ -48,15 +63,27 @@ const SEV_MARK = { error: "fail", warning: "warn", info: "info" };
 
 // state survives tab switches
 const OVERVIEW = "overview";
+const POLL_MS = 1000;                                          // how often a watched project is asked for new runs
+const watchOff = () => ({ enabled: false, mode: "quick", run_id: null, board: null });
 const S = { plan: null, results: null, running: false, runId: null, cancelling: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
   overlay: null, opacity: 0.8,                                  // overlay: the map chosen in this view; null = its default
-  open: new Set(), pending: [], saving: Promise.resolve() };    // pending: selection changes not yet confirmed by the server
+  open: new Set(), pending: [], saving: Promise.resolve(),      // pending: selection changes not yet confirmed by the server
+  kicad: false,                                                 // the board is open in a KiCad: findings can be shown there
+  watch: watchOff() };                                          // run_id: the last run seen; board: the one on screen
+
+// does the finding name anything on the board
+const hasPlace = (f) => {
+  const w = f.where || {}, d = f.data || {};
+  return !!((w.refs || []).length || w.net || (d.components || []).length || (d.nets || []).length || typeof w.x === "number");
+};
 
 export class Results {
-  constructor({ viewer, form, goTab }) {
+  constructor({ viewer, form, goTab, onBoardChanged }) {
     this.viewer = viewer;
     this.form = form;
     this.goTab = goTab;
+    this.onBoardChanged = onBoardChanged;
+    this.timer = null;
     this.body = null;                                 // the tab body while the Run tab is shown
     this.seq = 0;
   }
@@ -71,7 +98,8 @@ export class Results {
   // forget the previous project's results
   reset() {
     Object.assign(S, { plan: null, results: null, running: false, runId: null, cancelling: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
-      overlay: null, open: new Set(), pending: [] });
+      overlay: null, open: new Set(), pending: [], kicad: false, watch: watchOff() });
+    this._poll(false);                                // the server stopped watching when the project changed
     this.viewer.clearOverlay("results");
   }
 
@@ -80,7 +108,73 @@ export class Results {
       const r = await fetch("/api/results/latest");
       if (r.ok) S.results = await r.json();
     } catch (e) { /* no stored result */ }
+    const status = await this._watchStatus();         // the page may be opened again while the watch is on
+    if (status && status.enabled) {
+      S.watch = { ...status };
+      this._poll(true);
+      if (status.running && !S.running) this._follow(status.run_id);
+    }
     this._rerender();
+  }
+
+  // ---- run on save ----
+  async _watchStatus(body) {
+    const r = await fetch("/api/watch", body ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    const data = await r.json();
+    if (r.ok) return data;
+    if (body) throw new Error(data.error || r.statusText);
+    return null;
+  }
+
+  async setWatch(enabled, mode) {
+    try {
+      const status = await this._watchStatus({ enabled, mode });
+      S.watch = { ...status, board: null };             // the first watched run reads the board again
+      S.message = "";
+      this._poll(status.enabled);
+    } catch (e) {
+      S.message = `${STRINGS.watchError}: ${e.message}`;
+    }
+    this._rerender();
+  }
+
+  _poll(on) {
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (!on) return;
+    const tick = async () => {
+      let status = null;
+      try {
+        status = await this._watchStatus();
+      } catch (e) { /* the server is away: ask again */ }
+      if (timer !== this.timer) return;                 // switched off or restarted meanwhile
+      if (status) await this._seen(status);
+      if (timer !== this.timer) return;
+      if (S.watch.enabled) this.timer = timer = setTimeout(tick, POLL_MS);
+    };
+    let timer = this.timer = setTimeout(tick, POLL_MS);
+  }
+
+  async _seen(status) {
+    if (!status.enabled) {                              // switched off from elsewhere
+      S.watch = watchOff();
+      return this._rerender();
+    }
+    if (status.error && status.error !== S.watch.error && !S.running) {
+      S.message = `${STRINGS.error}: ${status.error}`;
+      if (this.msg) this.msg.textContent = S.message;
+    }
+    S.watch.error = status.error;
+    if (!S.running && status.run_id && status.run_id !== S.watch.run_id) this._follow(status.run_id);
+  }
+
+  // the board was read again for a run: show it, then the results over it
+  async _boardAfterRun() {
+    if (!S.watch.enabled) return;
+    const status = await this._watchStatus().catch(() => null);
+    if (!status || !status.board || status.board === S.watch.board) return;
+    S.watch.board = status.board;
+    await this.onBoardChanged();
   }
 
   _rerender() {
@@ -99,6 +193,45 @@ export class Results {
       if (seq !== this.seq) return;                   // another tab or a newer render meanwhile
     }
     this._paint();
+    this._kicadStatus(seq);
+  }
+
+  // asked at each visit, without holding up the view; without a KiCad the page is as it always was
+  async _kicadStatus(seq) {
+    let available = false;
+    try {
+      const r = await fetch("/api/kicad");
+      if (r.ok) available = (await r.json()).available;
+    } catch (e) { /* the server is away */ }
+    if (available === S.kicad) return;
+    S.kicad = available;
+    if (seq === this.seq && this.body) this._paint();
+  }
+
+  async _kicad(url, options, done) {
+    try {
+      const r = await fetch(url, options);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      S.message = done(data);
+    } catch (e) {
+      S.message = `${STRINGS.kicadError}: ${e.message}`;
+    }
+    if (this.msg) this.msg.textContent = S.message;
+  }
+
+  showInKiCad(f) {
+    return this._kicad("/api/kicad/show", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: f.id, run: S.results.id }) }, (d) => STRINGS.shown(d.selected));
+  }
+
+  _kicadBar() {
+    return h("span", { class: "btns" },
+      h("button", { type: "button", id: "kicad-mark", title: STRINGS.markHint, onclick: () => this._kicad("/api/kicad/markers",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: S.results.id }) }, STRINGS.marked) },
+      STRINGS.mark),
+      h("button", { type: "button", id: "kicad-unmark", onclick: () => this._kicad("/api/kicad/markers", { method: "DELETE" },
+        () => STRINGS.unmarked) }, STRINGS.unmark));
   }
 
   _paint() {
@@ -200,8 +333,20 @@ export class Results {
     const report = S.results && !S.running ? h("span", { class: "btns" },
       h("button", { type: "button", id: "report-open", onclick: () => window.open("/api/report", "_blank") }, STRINGS.openReport),
       h("button", { type: "button", id: "report-save", onclick: () => this.saveReport() }, STRINGS.saveReport)) : null;
-    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, cancel, this.msg, report, overview ? this._selectBar() : null,
+    return h("div", { class: "run-bar", id: "run-bar" }, this.btn, cancel, this.msg, report,
+      overview && S.kicad && S.results && !S.running ? this._kicadBar() : null, overview ? this._watchBar() : null,
+      overview ? this._selectBar() : null,
       h("div", { class: "muted small" }, S.running ? "" : stamp), overview && S.results && !S.running ? this._counts() : null);
+  }
+
+  _watchBar() {
+    const box = h("input", { type: "checkbox", id: "watch-box", checked: S.watch.enabled,
+      onchange: (e) => this.setWatch(e.target.checked, S.watch.mode) });
+    const mode = h("select", { id: "watch-mode", "aria-label": STRINGS.watchMode,
+      onchange: (e) => { S.watch.mode = e.target.value; if (S.watch.enabled) this.setWatch(true, S.watch.mode); } },
+      ["quick", "full"].map((m) => h("option", { value: m }, STRINGS[m])));
+    mode.value = S.watch.mode;
+    return h("div", { class: "watch-bar" }, h("label", { class: "inline", title: STRINGS.watchHint }, box, STRINGS.watch), mode);
   }
 
   // ---- selection ----
@@ -313,25 +458,41 @@ export class Results {
       if (!r.ok) throw new Error(data.error || r.statusText);
       id = data.id;
       S.runId = id;
+      S.watch.run_id = id;
       this._refresh();
     } catch (e) {
       S.running = false;
       S.message = `${STRINGS.error}: ${e.message}`;
       return this._rerender();
     }
+    this._listen(id);
+  }
+
+  // a run the page did not start (run on save)
+  _follow(id) {
+    Object.assign(S, { running: true, rows: new Map(), order: [], message: "", cancelling: false, runId: id });
+    S.watch.run_id = id;
+    this._rerender();
+    this._listen(id);
+  }
+
+  // the events of a run until it ends; they are replayed from the first one, so none is lost
+  _listen(id) {
     const es = new EventSource(`/api/run/${id}/events`);
     es.addEventListener("progress", (e) => this._progress(JSON.parse(e.data)));
     es.addEventListener("check", (e) => this._check(JSON.parse(e.data)));
     es.addEventListener("done", async (e) => {
       es.close();
-      const cancelled = JSON.parse(e.data).cancelled;
+      const done = JSON.parse(e.data);
       try {
-        const r = cancelled ? null : await fetch("/api/results/latest");   // a cancelled run wrote nothing: keep the previous results
+        const r = done.cancelled || done.error ? null : await fetch("/api/results/latest");   // such a run wrote nothing: keep the previous results
         if (r && r.ok) S.results = await r.json();
       } catch (err) { /* keep the previous result */ }
+      if (S.runId !== id) return;                       // another project was opened meanwhile
+      await this._boardAfterRun();
       S.running = false;
       S.cancelling = false;
-      S.message = cancelled ? STRINGS.cancelled : "";
+      S.message = done.cancelled ? STRINGS.cancelled : done.error ? `${STRINGS.error}: ${done.error}` : "";
       S.overlay = null;
       this._rerender();
     });
@@ -435,7 +596,8 @@ export class Results {
     if (this.viewer.schematicOnly(w)) tags.unshift(h("span", { class: "tag sch-only" }, STRINGS.schematicOnly));
     const row = h("div", { class: `finding sev-${f.severity}`, title: f.id ? `id ${f.id}` : "" }, h("span", { class: "dot" }),
       h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message), w.layer || w.net ? h("div", { class: "muted small" }, STRINGS.loc(w)) : null,
-        h("div", { class: "tags" }, tags)));
+        h("div", { class: "tags" }, tags), S.kicad && f.id && hasPlace(f) ? h("button", { type: "button", class: "link kicad-show",
+          onclick: (e) => { e.stopPropagation(); this.focusFinding(f); this.showInKiCad(f); } }, STRINGS.show) : null));
     row.addEventListener("click", () => this.focusFinding(f));
     return row;
   }

@@ -68,3 +68,14 @@ def put_run(project, data, run_id="20260101-000000-000"):
     from cuprum import results
     shutil.rmtree(results.results_dir(project) / run_id, ignore_errors=True)
     return results.write(project, json.loads(json.dumps(dict(data, id=run_id), default=float)))
+
+
+def save_settings(session, body):
+    """(merged values, []) or (None, errors): a save as the web form sends it."""
+    from cuprum.session import Invalid
+    body = dict(body)
+    base = body.pop("base_revision", None)
+    try:
+        return session.update_settings(body, base).to_dict(), []
+    except Invalid as e:
+        return None, e.errors

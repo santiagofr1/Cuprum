@@ -21,7 +21,7 @@ TABLES = [("top level", "Settings"), ("[environment]", "Environment"), ("[corner
           ("[[accept]]", "Accept"), ("[run]", "RunSettings")]
 
 _USER = "Ask the user: it is about where and how the board is used."
-_LIST = "`--list`: the pads of the net."
+_LIST = "`list`: the pads of the net."
 WHERE = {
     "Settings": {
         "schema": "Write 1.", "environment": "Table below.", "corners": "Table below.", "nets": "Table below.",
@@ -42,20 +42,20 @@ WHERE = {
         "resistivity_factor": "Margin for the copper of the fab; ask the user.",
     },
     "NetSettings": {
-        "kind": "`--list` gives an inferred kind; write it only to correct it.",
+        "kind": "`list` gives an inferred kind; write it only to correct it.",
         "v_max": "The circuit: supply or output voltage that reaches the net, from the regulator datasheet or the source.",
         "v_min": "The circuit: lowest level of the signal (negative rails, gate drives).",
         "moves_with": "The circuit: bootstrap, gate or snubber nets that ride on a switch node.",
     },
     "CurrentCase": {
-        "name": "Any name that says the situation.", "net": "`--list`: a key of `nets`.",
-        "injections": "Where current enters and leaves: the parts on the net, their pads from `--list`.",
+        "name": "Any name that says the situation.", "net": "`list`: a key of `nets`.",
+        "injections": "Where current enters and leaves: the parts on the net, their pads from `list`.",
         "fault_amps": "Short-circuit current: current limit in the regulator or source datasheet, or the fuse rating.",
         "scenario": "Cases that happen at the same moment share it.",
     },
     "Injection": {
         "pad": _LIST, "x": "Board file or the user, only for a wire soldered to copper without a pad.", "y": "As `x`.",
-        "layer": "`--list`: one of `layers`.",
+        "layer": "`list`: one of `layers`.",
         "amps": "Datasheet or requirement: rated load, supply current (I_DD, I_Q) or output current of the part.",
     },
     "PartSettings": {
@@ -67,20 +67,20 @@ WHERE = {
         "theta_cs": "Datasheet of the thermal pad or paste: its thermal resistance for the contact area.",
         "sink": "Mechanical design: parts bolted to the same heatsink use the same name.",
         "t_max_c": "Datasheet, \"Absolute maximum ratings\": junction (or operating) temperature.",
-        "sense_ref": "Schematic: the ground pad the low side of the shunt is measured from; `--list` for the pad.",
+        "sense_ref": "Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad.",
         "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve.",
     },
     "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is."},
     "SourceSettings": {
-        "supply": "`--list`: pads of the input connector.", "ground": "`--list`: ground pads of the input connector.",
+        "supply": "`list`: pads of the input connector.", "ground": "`list`: ground pads of the input connector.",
         "volts": "What the user connects there (net name, connector label, requirement).",
         "accuracy_pct": "Datasheet of the supply that feeds the board.",
     },
     "RegulatorSettings": {
-        "type": "Datasheet title; `--list` gives it for the regulators it finds.",
-        "input": "`--list`: pads with the input pin function.",
-        "output": "`--list`: output pads; a switching one, the inductor pads on the output net.",
-        "ground": "`--list`: ground pads of the part.", "output_ground": "`--list`: ground pads of the secondary side.",
+        "type": "Datasheet title; `list` gives it for the regulators it finds.",
+        "input": "`list`: pads with the input pin function.",
+        "output": "`list`: output pads; a switching one, the inductor pads on the output net.",
+        "ground": "`list`: ground pads of the part.", "output_ground": "`list`: ground pads of the secondary side.",
         "volts": "Datasheet: fixed output, or the feedback formula with the resistors of the schematic.",
         "efficiency": "Datasheet, efficiency curve at your V_in, V_out and load current.",
         "quiescent_a": "Datasheet, electrical characteristics: quiescent or ground current.",
@@ -88,13 +88,13 @@ WHERE = {
         "sense": "Schematic: where the feedback net is taken from.", "sense_ground": "Schematic: where its ground is taken from.",
     },
     "LoadSettings": {
-        "supply": "`--list`: supply pads of the part or connector that draws.", "ground": "`--list`: its ground pads.",
+        "supply": "`list`: supply pads of the part or connector that draws.", "ground": "`list`: its ground pads.",
         "amps": "Datasheet: maximum supply current (I_DD, I_CC), or what the user plugs into the connector.",
         "tolerance_pct": "Datasheet, \"Recommended operating conditions\": range of the supply voltage.",
         "v_min": "Datasheet: minimum supply voltage.",
     },
     "LinkSettings": {
-        "a": "`--list`: pads of one side; datasheet pinout for more than two terminals.", "b": "`--list`: pads of the other side.",
+        "a": "`list`: pads of one side; datasheet pinout for more than two terminals.", "b": "`list`: pads of the other side.",
         "ohms": "Datasheet: DC resistance (DCR) of a ferrite or inductor, cold resistance of a fuse, R_DS(on) of a switch. The "
                 "same value can go in the symbol field `Cuprum_R`.",
         "enabled": "Only to remove a link Cuprum found.",

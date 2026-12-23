@@ -11,11 +11,13 @@ services:
       - "${CUPRUM_PROJECTS:-./tests/boards}:/projects"
     environment:
       CUPRUM_ROOTS: /projects
+      # the address with the token is printed when it starts; set it to keep the same one (at least 8 letters and digits)
+      CUPRUM_TOKEN: ${CUPRUM_TOKEN:-}
     mem_limit: ${CUPRUM_MEMORY:-6g}
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     user: "${CUPRUM_UID:-1000}:${CUPRUM_GID:-1000}"
-    command: ["--no-browser", "--port", "${CUPRUM_PORT:-8765}"]
+    command: ["open", "--no-browser", "--port", "${CUPRUM_PORT:-8765}"]
 
   test:
     profiles: [test]

@@ -7,3 +7,8 @@ pyamg
 pydantic>=2
 tomlkit
 pyyaml
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+typer>=0.16,<1
+mcp>=2.4,<3
+kicad-python>=0.9,<1

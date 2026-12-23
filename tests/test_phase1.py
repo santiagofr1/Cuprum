@@ -12,7 +12,8 @@ from cuprum.board_json import board_to_json  # noqa: E402
 from cuprum.ingest import load_board  # noqa: E402
 from cuprum.ingest.kicad_files.stackup import parse_stackup  # noqa: E402
 from cuprum.project import ProjectError, find_project  # noqa: E402
-from cuprum.server import BoardStore, make_server  # noqa: E402
+from cuprum.api.http import make_server  # noqa: E402
+from cuprum.session import Session  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -88,8 +89,7 @@ def test_board_json(data):
 
 @pytest.fixture(scope="module")
 def server(project):
-    store = BoardStore(project)
-    store.load()
+    store = Session.open(project)
     srv = make_server(store, 8830)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
@@ -116,5 +116,5 @@ def test_server_static_and_errors(server):
     assert _get(server + "/").status == 200
     r = _get(server + "/static/viewer.js")
     assert r.status == 200 and "javascript" in r.headers["Content-Type"]
-    assert _get(server + "/static/../cuprum/server.py").status in (403, 404)
+    assert _get(server + "/static/../api/http.py").status in (403, 404)
     assert _get(server + "/nope").status == 404

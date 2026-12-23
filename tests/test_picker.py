@@ -11,7 +11,8 @@ import pytest
 
 from boards_common import copy_into
 from cuprum import __version__, picker
-from cuprum.server import BoardStore, make_server
+from cuprum.api.http import make_server
+from cuprum.session import Session
 
 
 
@@ -39,7 +40,7 @@ def home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def server(home):
-    store = BoardStore()
+    store = Session()
     srv = make_server(store, 8880)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -141,8 +142,8 @@ def test_open_and_busy(home, server):
     assert state == {"name": "kelvin", "dir": str(home / "kelvin"), "pro": str(home / "kelvin" / "kelvin.kicad_pro")}
     assert call(base, "/api/recent")[1][0]["name"] == "kelvin"
     assert call(base, "/api/board")[0] == 200 and call(base, "/api/checks")[0] == 200
-    store.run = SimpleNamespace(finished=False)            # a run is in progress: switching is refused
+    store.job = SimpleNamespace(finished=False)            # a run is in progress: switching is refused
     status, body = call(base, "/api/open", "POST", {"path": str(home / "kelvin")})
     assert status == 409 and "run" in body["error"]
     assert call(base, "/api/state")[1]["project"]["name"] == "kelvin"
-    store.run = None
+    store.job = None

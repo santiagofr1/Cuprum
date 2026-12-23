@@ -17,7 +17,8 @@ const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($("viewer"));
 resistanceTool(viewer);
 const form = new Form({ viewer, side: $("side"), body: $("tab-body") });
-const results = new Results({ viewer, form, goTab: (i) => select(i) });
+const results = new Results({ viewer, form, goTab: (i) => select(i),
+  onBoardChanged: async () => show(await getBoard("/api/board", "GET"), true) });
 const picker = new Picker({ onOpened: (data) => adopt(data) });
 window.cuprum = { viewer, form, results, picker };
 
@@ -72,7 +73,12 @@ async function adopt(data) {
 }
 
 async function load() {
-  const { project, version, commit } = await (await fetch("/api/state")).json();
+  const state = await fetch("/api/state");
+  if (state.status === 401) {                 // opened without the token: the answer says what to do
+    $("status").textContent = (await state.json()).error;
+    return;
+  }
+  const { project, version, commit } = await state.json();
   $("version").textContent = version ? `v${version}` : "";
   $("version").title = commit ? `Cuprum ${version} (${commit})` : "";
   setProject(project);
@@ -102,6 +108,37 @@ $("reload").addEventListener("click", async () => {
     $("status").textContent = `${STRINGS.loadError}: ${e.message}`;
   } finally {
     btn.disabled = false;
+  }
+});
+
+$("bug-report").addEventListener("click", () => {
+  $("bug-board").checked = false;
+  $("bug-board").disabled = !viewer.board;
+  $("bug-error").hidden = true;
+  $("bug-dialog").showModal();
+});
+$("bug-cancel").addEventListener("click", () => $("bug-dialog").close());
+$("bug-download").addEventListener("click", async () => {
+  const button = $("bug-download");
+  button.disabled = true;
+  $("bug-error").hidden = true;
+  try {
+    const r = await fetch("/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ board: $("bug-board").checked }) });
+    if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition"))[1];
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    $("bug-dialog").close();
+  } catch (e) {
+    $("bug-error").textContent = `Could not make the report: ${e.message}`;
+    $("bug-error").hidden = false;
+  } finally {
+    button.disabled = false;
   }
 });
 

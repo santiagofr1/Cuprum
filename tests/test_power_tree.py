@@ -3,7 +3,7 @@ import sys
 import tomllib
 
 import pytest
-from boards_common import BOARDS, copy_board, load_env, run_check
+from boards_common import save_settings, BOARDS, copy_board, load_env, run_check
 
 from cuprum import config, power_tree
 from cuprum.model import circuit
@@ -175,16 +175,15 @@ def test_save_is_strict():
 def test_the_web_form_keeps_the_tree(tmp_path):
     """The form does not send the tables of the tree: a save leaves them as they are."""
     from cuprum.project import find_project
-    from cuprum.server import BoardStore
+    from cuprum.session import Session
     folder = copy_board(tmp_path, "tree")
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     with (folder / "cuprum.toml").open("a") as f:
         f.write("\n[links.R1]\nenabled = false\n")
-    body = {k: v for k, v in store.config_json()["declared"].items() if k not in ("sources", "regulators", "loads", "links")}
+    body = {k: v for k, v in store.settings().to_dict()["declared"].items() if k not in ("sources", "regulators", "loads", "links")}
     body["environment"]["ambient_c"] = 40
     before = tomllib.loads((folder / "cuprum.toml").read_text())
-    out, errors = store.put_config(body)
+    out, errors = save_settings(store, body)
     after = tomllib.loads((folder / "cuprum.toml").read_text())
     tables = ("sources", "regulators", "loads", "links")
     assert not errors and {k: after[k] for k in tables} == {k: before[k] for k in tables}

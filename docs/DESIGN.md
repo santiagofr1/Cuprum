@@ -9,8 +9,8 @@ draws the results on the board.
 
 ```
 ./cuprum.sh                              # opens http://127.0.0.1:8765 on the project picker
-./cuprum.sh ~/projects/my-board          # opens that project directly (folder, .kicad_pro or .kicad_pcb)
-./cuprum.sh ~/projects/my-board --run    # headless (needs a project): uses cuprum.toml, writes the report, exit code 1 on errors
+./cuprum.sh open ~/projects/my-board     # opens that project directly (folder, .kicad_pro or .kicad_pcb)
+./cuprum.sh run ~/projects/my-board      # headless: uses cuprum.toml, writes the report, exit code 1 on errors
 ```
 
 ## Principles
@@ -36,20 +36,23 @@ draws the results on the board.
 cuprum.sh                 launcher: creates .venv (on its own, python3 3.11 or newer), installs requirements.txt once,
                           runs python -m cuprum "$@"
                           `--docker` (anywhere in the arguments) runs the same in the image instead, see "Docker"
-requirements.txt          numpy scipy shapely pillow
+requirements.txt          what the program needs
+kicad_plugin/             the KiCad plugin, "Check with Cuprum" (see "KiCad")
 Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
-  __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
-                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs, --resistance,
-                          --list, --validate
-  agents.py               --list (the board and what is inferred, as JSON) and --validate (cuprum.toml: the schema, the board,
+  __main__.py             python -m cuprum
+  cli.py                  the command line, on Typer (see "Command line"); legacy.py: its forms of before the subcommands
+  agents.py               `list` (the board and what is inferred, as JSON) and `validate` (cuprum.toml: the schema, the board,
                           the power tree and what has no data); neither writes or migrates anything
   schema_doc.py           the key tables of AGENTS.md from the JSON Schema, plus where each value is found; a test fails when
                           they are out of date (`python -m cuprum.schema_doc AGENTS.md`)
   project.py              find .kicad_pro/.kicad_pcb/.kicad_sch in the folder; Project dataclass
-  store.py                BoardStore: the lock, the current run and one `State` (project, board, facts,
-                          netlist, inferred, cached board JSON, last results) replaced as a whole when a
-                          project is opened; `Busy` while a run is active
+  session.py              Session, the API of every client (see "Session"): the one `State` (project, board, facts, netlist,
+                          inferred, cached board JSON, last results), settings, runs (Job), results, the other actions
+  settings_patch.py       a partial change of cuprum.toml merged by name; what a person declared is kept from proposed ones
+  export.py               a run as JSON, CSV, SARIF 2.1.0 or JUnit
+  kicad.py                a running KiCad over its IPC API: show a finding, DRC markers (see "KiCad"); instances.py: the
+                          servers that are running; kicad_install.py: `plugin install`
   picker.py               recent list (~/.config/cuprum/recent.json), folder browsing, project search
   model/board.py          BoardModel and its parts (layers, tracks, vias, zones, pads, footprints): plain data in mm, the only
                           board the rest of the program sees; copper(net, layer) and mask_openings(layer), worked out once
@@ -72,8 +75,10 @@ cuprum/
   model/settings_file.py  cuprum.toml on disk: edits that keep comments and order (tomlkit), schema versions, migrations
   config.py               which file a project uses, load/save, merged();
                           config_validate.py: validation of declared values before saving (the schema, then the board)
-  server.py               stdlib ThreadingHTTPServer (no web framework); re-exports BoardStore
-  runner.py               one run: plan, engine, results; RunState runs it in a thread for the server
+  api/                    mcp.py (the MCP server, see "MCP server"), http.py (FastAPI on uvicorn: routes into Session calls),
+                          security.py (who may talk to it),
+                          models.py (the shapes of the OpenAPI)
+  runner.py               one run: plan, engine, results
   engine/                 what is kept between runs and how the rest is worked out (see "Engine"): registry.py (inputs, artifacts),
                           keys.py, codec.py, store.py, graph.py (plan), executor.py, pool.py (worker processes), limits.py
   fab_rules.py            fab limits by via / PTH pad and by the copper weight of each layer, as .kicad_dru rules
@@ -132,22 +137,48 @@ pad shapes, rotations, sides and kinds of via: the copper of each net and layer 
 
 ## Snapshots
 
-`cuprum.sh <project> --snapshot board.cuprum` writes what Cuprum reads from a project (board model and netlist, no paths) to a zip:
+`cuprum.sh snapshot <project> -o board.cuprum` writes what Cuprum reads from a project (board model and netlist, no paths) to a zip:
 `snapshot.json` (format version), `model.json`, `geometry.bin` (WKB) and `netlist.json`. Opening that file works like opening a project, with no
 KiCad installed; the declared values are read from the `cuprum.toml` next to it, which is not inside. The checks that work on the KiCad files
 (DRC, ERC, fab rules, SPICE, kicad-happy) have the need `kicad_files` and are skipped with that reason. The same board always gives the same file.
 
-## API (server.py)
+## API (api/)
 
-Every request is checked first: `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else, or none: 403), an `Origin` header must be
-`http://` plus one of those (`null` too: 403), and a POST or PUT with a body must be `application/json` (415; an invalid or negative
-`Content-Length`: 400). A request refused before its body is read closes the connection. A POST without a body needs no content type.
+`http.py` is a FastAPI application on uvicorn (h11, one socket bound by `make_server` before it runs, port 8765 or the next free of 20);
+it serves the files of `web/` and the API. It holds one `Session` and no logic of its own.
+
+**Who may talk to it** (`security.py`, an ASGI middleware around the whole application, checked before the body is read):
+
+1. `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (anything else: 403; an HTTP/1.1 request without it: 400).
+2. An `Origin` header must be `http://` plus one of those (`null` too: 403).
+3. Everything but `GET`/`HEAD` of `/`, `/static/*` and `/api/hello` (see "KiCad") needs the **session token**: the cookie, or `Authorization: token <token>`; else
+   401. That covers every `/api` address, `/openapi.json` and any unknown one. A token is compared in constant time.
+4. A POST, PUT or DELETE with a body (a `Content-Length` above 0 or a `Transfer-Encoding`) must be `application/json` (415; an invalid
+   `Content-Length`: 400). A POST without a body needs no content type.
+
+The token is random in each process (`secrets.token_urlsafe(32)`), or `CUPRUM_TOKEN` (at least 8 of letters, digits, `. _ ~ -`; empty counts as
+unset) to keep the same address. It is shown once, in the address printed at start (`Cuprum: http://127.0.0.1:8765/?token=...`), which is also
+what the browser is opened with; there is no access log. `GET /?token=<token>` answers 303 to `/` with the cookie `cuprum_token_<port>`
+(`HttpOnly; SameSite=Strict; Path=/`, gone when the browser closes), so the token leaves the address bar; a wrong one is 401. The port is in the
+name because browsers share the cookies of a host between ports: two instances do not log each other out. The page opened without the cookie says
+where the address is.
+
+Limits: the address with the token is an argument of the browser's process while it starts, which other users of the computer can list; and
+the browser sends the cookie to whatever else listens on 127.0.0.1 (another port is the same site), which the `Origin` rule keeps from acting
+through the browser.
+
+**OpenAPI** at `/openapi.json` (no documentation pages: theirs load scripts from a CDN). Routes return what `Session` gives, the board and
+the newest results as the bytes serialised already (the board also gzipped): the models of `models.py` only document them, so nothing is validated
+or copied on the way, and `tests/test_api.py` validates real answers against them, unknown keys forbidden. The body of `PUT /api/config` is the
+schema of `cuprum.toml` (`model/settings.py`) plus `base_revision`; the events of a run are `ProgressEvent`, `CheckEvent` and `DoneEvent`. The
+operation ids are the names of the functions. Errors are `{error}` (`{errors: [{path, message}]}` for invalid settings); every answer has
+`Cache-Control: no-store`.
 
 A run works on the `State` and the declared values it started with and holds no lock, so the forms read and save meanwhile. What is saved during a
 run counts for the next one.
 
 Run ids: a run is named `YYYYmmdd-HHMMSS-mmm` (`runner.new_run_id`: milliseconds, never repeated and always after the previous one in the
-process, skipping a name already taken). `RunState.id` is created once, passed to `run_all` and is the id in the results, the file name
+process, skipping a name already taken). `Job.id` is created once, passed to `run_all` and is the id in the results, the file name
 and the SSE events. Older names without milliseconds still sort before newer ones and show the same date in History.
 
 Cancelling: the worker processes are terminated (and killed if they are still there after 0.7 s), which takes under a second wherever they are.
@@ -177,6 +208,9 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; body `{mode: "quick"}` (optional) leaves out the slow checks; 400 when nothing is selected; 409 while one is active |
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
+| GET | `/api/watch` | run on save: `{enabled, mode, run_id, running, board, error}`; `run_id` is the last run of the project, started by anyone, and `board` changes when the board was read again |
+| PUT | `/api/watch` | body `{enabled, mode: "quick" \| "full"}` (quick by default): turns run on save on or off, returns the same |
+| POST | `/api/bug-report` | body `{board: bool}` (false by default): the bug report zip as a download; 409 for `board` without a project |
 | GET | `/api/results` | the runs kept, newest first: `[{id, version, project, started, elapsed_s, mode, counts}]` |
 | GET | `/api/results/<id>` | a whole run in one JSON, maps included (`latest` is the newest one, here and below); 404 when there is none |
 | GET | `/api/results/<id>/summary` | the run without findings (`n_findings: {severity: n}` in each row) nor pictures |
@@ -185,10 +219,120 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`<id>/report.html`, built when missing or older than its `summary.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
-Bind to 127.0.0.1 only. Boards are loaded in the loader/runner thread, never in
-request handlers directly (handlers read cached data). Without a loaded project every project
-endpoint answers 409 `{error: "No project loaded"}`. The loaded project is one `State` object
-(`store.py`) swapped under the lock; `POST /api/open` is refused (409) while a run is active.
+Bind to 127.0.0.1 only. Routes that call `Session` run in threads; the events of a run are
+streamed by the event loop, which looks for new ones every 50 ms (`Job.since`), so a waiting client holds no thread. Without a loaded project every project
+endpoint answers 409 `{error: "No project loaded"}`. The server holds one `Session` (below) and no logic of its own;
+`POST /api/open` is refused (409) while a run is active.
+
+## Session (session.py)
+
+The entry point of the command line, the web server and the MCP server; no HTTP in it. `Session()` is empty;
+`Session.open(path, load=True)` takes a folder, `.kicad_pro`, `.kicad_pcb` or snapshot (`load=False` reads the board only when
+something needs it, so `list`, `validate` and `snapshot` do not). The loaded project is one `State` object swapped under
+`lock`; `toml_lock` covers writes of `cuprum.toml` and the start of a run, and no lock is held while a run works.
+
+| Call | What it does |
+|---|---|
+| `open_project(path, load, remember)`, `load()`, `reload()`, `reload_if_changed(wait)` | the project; `remember` adds it to the recent list |
+| `info()`, `project_info()`, `board_json(compressed)`, `board_payload()` | `info`: project, board summary and what the selected checks lack |
+| `settings()`, `inference()` | `SettingsView(values, path, revision)`: merged values with provenance |
+| `update_settings(body, base_rev)` | replaces the declared values (the web PUT): `Invalid`, `Conflict` |
+| `patch_settings(patch, base_rev, proposed)` | changes only what the patch names (below) |
+| `accept(finding_id, reason, base_rev, run)` | writes or updates an `[[accept]]` for an error or warning of a run |
+| `select(only, skip)`, `set_selection(ids)` | ids of `--only` / `--skip`; save `[run] checks` |
+| `plan(selection, mode)` | `Plan(checks, missing, estimated_s, untimed)`, times from the last runs; never waits for a run |
+| `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `since(i)` (without waiting), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
+| `watch(mode, selection, jobs, run_now, on_run, on_error)`, `unwatch()`, `watch_status()` | run on save (below) |
+| `results(run)`, `history()`, `latest_json()` | `Results`: `summary()`, `read()`, `findings(filter, offset, limit)`, `map_png(id)`, `export(fmt)`, `folder`, `report_path` |
+| `maps(run)`, `map_picture(id, run)` | the maps of a run with their scale; one as a PNG over the board (`report_static.map_picture`) |
+| `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
+| `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
+| `bug_report(path, board)` | the zip of "Logs and bug reports" |
+| `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
+| `kicad_status()`, `show_in_kicad(id, run)`, `mark_in_kicad(run)`, `clear_kicad_markers()` | "KiCad (kicad.py, kicad_plugin/)" |
+
+**Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
+name, `[[currents]]` by `name` (`{name, remove: true}` removes a case), `copper_um` by layer; `None` removes a key or an entry.
+With `proposed=True` every written value that can be marked is listed in `proposed`, and a change or removal of a value a
+person declared raises `Refused`, naming each, with nothing written. The person also declares in symbol fields (`Cuprum_P`,
+`Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink` of a part, `Cuprum_R` of a link): a proposed patch cannot write over those
+from the file either. A value written equal to the declared one stays as it
+is; with `proposed=False` that confirms it. In a case, `name`, `net` and `scenario` cannot be marked: they may be changed by a
+proposed patch only when all the case could mark is marked. Only the errors the patch introduces refuse it.
+
+**Exports** (`export.py`): `json` is the run without pictures; `csv` one row per finding (text a spreadsheet would read as a
+formula gets an apostrophe); `sarif` 2.1.0 with a rule per check, levels error / warning / note, the board file as location (relative to the root of its
+git repository, else its name),
+the finding id in `partialFingerprints["cuprumFindingId/v1"]` and accepted findings as suppressed; `junit` a test case per
+check, `fail` a failure, `skipped` and `notrun` skipped.
+
+## Run on save (watch.py)
+
+A `Watcher` thread of the `Session` looks at the files of the project by path every 0.3 s: the `.kicad_pcb` (or the snapshot) and
+every schematic sheet reached from the root one (`schematic.sheet_files`, sub-folders included; autosaves and locks are not sheets).
+Polling needs no dependency, works through the mounts of a container and sees a save that renames a temporary file over the old
+one. A change counts when the files have been still for 1 s, the board exists and the hash of their content is not the one of
+the last run asked for, so a save without changes runs nothing. One run at a time: while one is active (also one the person
+started) a single flag remembers that another is owed, so only the last state is run. `cuprum.toml`, `cuprum-results/` and the
+other files Cuprum writes are not watched, so it cannot trigger itself; neither are `.kicad_pro` and `.kicad_dru`. The run is an
+ordinary `Session.run` in quick mode unless said otherwise; the engine cache keeps what did not change. Opening another project
+turns it off.
+
+The Run tab has the box and the mode; while it is on, the page asks `/api/watch` every second, follows a run it did not start
+through its events, and reads the board again when it changed. `run --watch` runs once and then after every save until Ctrl-C
+(exit 0); a machine format needs `-o`, written again by each run. The same file list decides when the schematic is inferred
+again (`_stamp`).
+
+## KiCad (kicad.py, kicad_plugin/)
+
+`kicad.connect(pcb)` asks each socket a KiCad may listen on (`KICAD_API_SOCKET`, `kicad/api*.sock` in the temporary folder
+and in the flatpak's; `CUPRUM_KICAD_SOCKET` replaces them) which board it has open, and takes the one with the project's.
+A snapshot or a container (`CUPRUM_BIND`) has none. Calls are serialised by `Session.kicad_lock`.
+
+A finding selects, in order: the footprints it names (`where.refs`, `data.components`); else the copper within 1 mm of its
+point, the nearest of each of its nets, on its layer for tracks (nets may be named among the refs, as in clearance); else
+all tracks, vias and pads of its nets. Then `zoomFitSelection`. With nothing to select, the selection is left alone and the
+message gives the coordinates. `GET /api/kicad` says whether the board is reachable, and only then the Run tab shows "Show
+in KiCad" on the findings that name a place; `POST /api/kicad/show {id, run}` does it (409 with the reason when it cannot).
+
+**DRC markers** (`mark`): the errors and warnings of a run that have a place on the board (accepted ones and notes are not
+put), errors first and at most 100 (each is an undo step), with `Cuprum <check>: <message>` as text, the position of the
+finding (else of the first object it selects) and up to 4 of those objects. The markers put before are deleted, the new
+ids kept in the Session, and the DRC dialog is opened; one that was already open shows them when reopened. KiCad does not
+write markers in the board file, but the editor counts the board as changed. "Run DRC" replaces them, and after a restart of
+Cuprum they can only be removed in KiCad ("Delete All Markers"). The Run tab has "Mark in KiCad" and "Clear marks" when
+the board is reachable; `POST /api/kicad/markers {run}` and `DELETE /api/kicad/markers` do it.
+
+`kicad_plugin/` (`plugin.json`, `check_with_cuprum.py`, icons, `requirements.txt`) is copied by `cuprum plugin install`
+(`kicad_install.py`) to `<documents>/kicad/10.0/plugins/com.github.santiagofr1.cuprum` (`~/.local/share/kicad/10.0/plugins`
+on Linux, `KICAD_DOCUMENTS_HOME` honoured) with `cuprum.json`: the Python and folder of this Cuprum. The button saves the board
+through the API (the board only: the schematic must be saved in its editor) and starts `cuprum open --reuse <pcb>` detached;
+it waits up to 8 s to report on stderr, which KiCad shows, a Cuprum that could not start.
+
+`instances.py`: every `cuprum open` outside a container writes `run/<pid>-<port>.json` in the data folder (folder 0700, file
+0600: port, token, key) and removes it when it ends. `find(project)` drops files of dead processes, asks each server to
+prove the key on `/api/hello` (public, tells only the proof and the version), then reads its `/api/state` with the token,
+never through a proxy; a server of another version or with another project open is not used.
+
+## Logs and bug reports (log.py, bug_report.py)
+
+Each process started through the command line (web server, `run`, `mcp`, ...) writes `logs/<date>-<pid>.log` in the data folder:
+`CUPRUM_DATA_DIR`, else `$XDG_DATA_HOME/cuprum` (`~/.local/share/cuprum`), `%LOCALAPPDATA%\Cuprum` on Windows,
+`~/Library/Application Support/Cuprum` on macOS; with `--docker`, the folder of the recent projects. A file rotates at 1 MB (two
+older kept) and the last ten sessions are kept. It holds the version and system, the command and its exit code, the boards read,
+each run with the status and time of its checks, the requests that change something or fail (never the query) and the
+tracebacks. The `cuprum` logger does not propagate, so nothing goes to the terminal or to the MCP protocol.
+
+Lines are redacted as they are written (`log.redact`): the session token, e-mail addresses, the user's login and full name, the
+computer's name, the folder of each project opened (`<project>`) and Cuprum's own (`<cuprum>`); of any other path in a home
+folder, under `/media`, `/mnt`, `/srv`, `/data`, `/projects`, `/Volumes` or on a Windows drive only the file name stays (from
+`site-packages` on for a library).
+Names of nets, parts and project files are part of the board and stay.
+
+`cuprum bug-report [PROJECT] [-o FILE] [--board]`, `POST /api/bug-report` and `Session.bug_report` zip `README.txt`,
+`versions.txt` (Cuprum, Python, kicad-cli, ngspice, every Python package), `system.txt`, the logs of the last five sessions,
+the project's `cuprum.toml`, redacted again, and only on request `board.cuprum` (the snapshot: the design, unredacted).
+`tests/conftest.py` points `CUPRUM_DATA_DIR` at a temporary folder.
 
 ## Engine
 
@@ -244,14 +388,56 @@ python, requirements in their own layer, code in `/opt/cuprum`, user 1000, entry
 - `CUPRUM_ROOTS`: folders (os.pathsep separated) the container shares. `roots.py`: browse, search, `/api/open` and the project of the
   command line must resolve (symlinks, `..`) inside one of them, else 403 "Outside the folders shared with the container"; browse without
   a folder starts at the first root and offers no parent above a root. Unset: no limit.
+- `CUPRUM_TOKEN`: the session token (see "API"), random when unset or empty.
 - `CUPRUM_COMMIT`: the commit shown in the report (the image label `cuprum.commit` too).
 
-`cuprum.sh --docker [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
+`cuprum.sh --docker [command] [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
 tree), mounts at the same absolute path as on the host `$CUPRUM_PROJECTS` (when the project is inside it or none is given) or else the
 parent of the project folder (the folder itself when that parent is `$HOME` or `/`; `$HOME` and `/` are never mounted), keeps recent projects
 in `~/.config/cuprum-docker`, and runs with `--user $(id -u):$(id -g) --cap-drop ALL --no-new-privileges --memory ${CUPRUM_MEMORY:-6g}`,
-publishing `127.0.0.1:<port>` only (none with `--run`). `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
-for the `test` service any value will do). MCP over stdio from the container is future work (#21).
+publishing `127.0.0.1:<port>` only (only for the web interface). `run -o FILE` is written by the script from what the container
+prints, so FILE may be anywhere; `snapshot` and `report` write in the container, so their file must be inside the mounted folder. For the server it makes the token (or takes `CUPRUM_TOKEN`), passes it
+in the environment and opens the browser with it; the container prints the address. `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
+for the `test` service any value will do). `cuprum.sh --docker mcp` runs the MCP server with `docker run -i` (no terminal, no
+port).
+
+## Command line (cli.py, legacy.py)
+
+`cli.py` is a Typer application with one subcommand per action: `open`, `run`, `snapshot`, `report`, `resistance`, `list`,
+`validate`, `import-kipi`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
+`@app.command` (`plugin` will be a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
+a command or `--help`, the arguments go to `legacy.py`, the argparse parser of the single-command forms (`cuprum [PROJECT]
+[--run|--snapshot FILE|--list|...]`), which calls the same actions. So a folder called like a command must be given as `./run` or
+`cuprum open run`.
+
+`run` prints `[PASS|WARN|FAIL|INFO|SKIP|NRUN] Group · Title — summary` per check, then where the results are. With `--format
+json|sarif|junit` it prints the export of the run (see "Session") and the folders go to stderr; while it works, file descriptor 1
+points to stderr (`only_document`), so nothing a library or a program writes gets into the document. `-o` writes it to a file.
+`report` writes the report when it is missing and prints its path, or copies it with `-o`. There is no PDF: it would need a
+browser engine or a heavy library.
+
+`run --watch` is described in "Run on save".
+
+Exit codes: 0; 1 a check that ran fails (`--fail-on warn`: or warns), or `validate` / `import-kipi` find errors; 2 wrong usage or
+the command could not be carried out; 130 interrupted. The old forms keep their own: 1 for any of these (2 for what argparse
+refuses).
+
+## MCP server (api/mcp.py)
+
+`cuprum mcp [PROJECT]`: the official `mcp` SDK (2.x, `MCPServer`) over stdio. One `Session` per server, and every tool is a few calls
+to it: `open_project`, `get_settings` (by section, name and source), `propose_current`, `set_settings`
+(`patch_settings(proposed=True)`), `run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance`.
+
+- **Short answers.** JSON text, no structured duplicate. Lists come in pages (`total`, `offset`, `items`, `next_offset`) cut at
+  12000 characters, strings at 300 and lists inside an item at 40. Values are `[value, source]`, with the why only when a name
+  narrows the rows to five or fewer. Maps are sent only as a PNG over the board (`Session.map_picture`) with their scale.
+- **stdout.** While serving, the SDK moves the protocol to a private descriptor and points 1 at stderr and 0 at the null device;
+  the workers and `kicad-cli` inherit that. After serving, `serve()` leaves 1 on stderr, so text Python still had buffered
+  cannot follow the protocol. The CLI imports and opens the project under `only_document`.
+- **Runs.** `run_checks` reads the events of the `Job` five times a second and reports progress (checks done of those selected,
+  repeated at least every 10 s). A cancelled call, or the end of stdin, cancels the job.
+- **Writes.** Proposed only (see "Patches"); no tool accepts a finding, that is the person's call; `set_settings` takes the revision `get_settings` gave. In a
+  container `open_project` keeps to `CUPRUM_ROOTS`.
 
 ## Project picker (web/picker.js)
 
@@ -527,7 +713,7 @@ effective = nominal x (1 - accuracy) - copper on the supply - copper on the retu
 
 ## Import of a KiPI setup (kipi.py)
 
-`--import-kipi FILE` reads `<board>.kipi-setup.yml` (`format_version` 2 or lower, written against KiPI 1.0.3, the format
+`import-kipi` reads `<board>.kipi-setup.yml` (`format_version` 2 or lower, written against KiPI 1.0.3, the format
 its `AGENTS.md` and `PISetup.from_dict` define) with `yaml.safe_load`; no KiPI code is used. A pin reference with an empty
 `pins` list is every pad of the part on that net.
 
@@ -556,7 +742,7 @@ probes, packages, Coupled Noise; mesh, via, AC and report settings, stackup, tem
 Every value written is added to the `proposed` list of its table and followed by `# from KiPI`. A value the file already
 has is never changed (a different one is reported). A whole table is left alone when the file has one of that name on
 other pads, a source or load of another name on some of the same supply pads, or a link with `enabled = false`. Running
-it again writes nothing. The result is then checked as `--validate` does; a value KiPI does not have (a load without
+it again writes nothing. The result is then checked as `validate` does; a value KiPI does not have (a load without
 ground pins) stays missing and is reported there.
 
 ## Inference (infer.py)
@@ -805,7 +991,7 @@ mean voltage there; swapping them changes it a little when the two pads differ. 
 copper, ends on different nets or whose copper overlaps, and ends the copper does not join. Its maps (current density, ending at the 99th
 percentile so that the corners of a pad do not hide the rest, and voltage) go to the page and nowhere else: nothing is written.
 
-`--resistance END END` prints the value; in the web it is the "Resistance" button over the board (`web/resistance.js`): the two ends are
+`cuprum resistance PROJECT END END` prints the value; in the web it is the "Resistance" button over the board (`web/resistance.js`): the two ends are
 clicked (a pad, or a point of the copper) or typed, the map is drawn over the board in place of the one of the results, and Clear,
 Close, or reading the board again remove it.
 
@@ -825,17 +1011,16 @@ Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {
 (`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
 and have no colour bar; the viewer mounts the string with `setOverlay`.
 `runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check.
-`--run` prints `[PASS|WARN|FAIL|INFO|SKIP|NRUN] Group · Title — summary` per check and exits 1 on any FAIL of a check that ran.
-It runs the stored selection; `--only a,b` replaces it and `--skip a,b` removes from it (or from `--only`), where each token
-is a group name (any case) or a check id. An unknown token (the error lists the valid ones), nothing left to run, or
-either option without `--run` exits 1. The command line never writes the toml.
+Which checks run: the stored selection; `--only a,b` replaces it and `--skip a,b` removes from it (or from `--only`), where
+each token is a group name (any case) or a check id. An unknown token (the error lists the valid ones) or nothing left to run is
+an error. `run` never writes the toml.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`) followed by the rules `cuprum/fab_rules.py` builds for the board, written over the project's own `.kicad_dru` in a temporary copy of the project.
 The Run tab lists the findings of each group by severity; clicking one calls `viewer.showFinding`. Maps (current density,
 potential, temperature) are overlay images with a colour bar, one selector per case and layer.
 
 ## Report
 
-`cuprum/report.py` builds the `report.html` of every run (also `--run`) and serves it on `GET /api/report`: one file with
+`cuprum/report.py` builds the `report.html` of every run (also `cuprum run`) and serves it on `GET /api/report`: one file with
 inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
 its own function scope, and `groups.js`, shared with the Run tab, the same way; then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
 requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.

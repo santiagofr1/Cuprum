@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from boards_common import copy_into, load_env
+from boards_common import save_settings, copy_into, load_env
 from cuprum import corners
 from cuprum.checks import Check, Finding, Result, all_checks
 from cuprum.config import load_toml, toml_text
@@ -85,7 +85,7 @@ def test_workers_do_both(load, tmp_path, monkeypatch):
 
 def test_toml_and_form(load, tmp_path):
     from cuprum.project import find_project
-    from cuprum.store import BoardStore
+    from cuprum.session import Session
     path = tmp_path / "x.toml"
     path.write_text(CORNERS)
     d = load_toml(path)
@@ -93,16 +93,15 @@ def test_toml_and_form(load, tmp_path):
     assert load_toml(path).corners == d.corners == {"copper_tolerance_pct": 10, "ambient_max_c": 60, "current_factor": 1.5, "resistivity_factor": 1.1}
     path.write_text('[corners]\ncurrent_factor = 0.5\ncopper_tolerance_pct = "x"\nother = 1\n')
     assert load_toml(path).corners == {}
-    store = BoardStore(find_project(copy_into(tmp_path, "Load", TOML)))
-    store.load()
-    merged = store.config_json()
+    store = Session.open(find_project(copy_into(tmp_path, "Load", TOML)))
+    merged = store.settings().to_dict()
     assert merged["corners"]["current_factor"] == {"value": 1, "source": "default", "why": "no worst case declared"}
     assert merged["corners"]["ambient_max_c"]["value"] == merged["environment"]["ambient_c"]["value"]
     declared = json.loads(json.dumps(merged["declared"]))
-    out, errors = store.put_config(dict(declared, corners={"current_factor": 1.2}))
+    out, errors = save_settings(store, dict(declared, corners={"current_factor": 1.2}))
     assert not errors and out["corners"]["current_factor"] == {"value": 1.2, "source": "declared", "why": "declared in cuprum.toml"}
     for bad in ({"current_factor": 0.9}, {"copper_tolerance_pct": 60}, {"resistivity_factor": "1"}, {"other": 1}):
-        _out, errors = store.put_config(dict(declared, corners=bad))
+        _out, errors = save_settings(store, dict(declared, corners=bad))
         assert [e["path"] for e in errors] == [f"corners.{next(iter(bad))}"]
     assert set(corners.FIELDS) == set(merged["corners"])
 

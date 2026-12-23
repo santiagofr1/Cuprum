@@ -12,6 +12,7 @@ from phase5_common import SHOTS, copy_load
 
 from cuprum.checks import all_checks, integrity
 from cuprum.project import Project, find_project
+from server_common import login
 
 need_cli = pytest.mark.skipif(not shutil.which("kicad-cli"), reason="kicad-cli not found")
 
@@ -49,9 +50,8 @@ def load_folder(root):
 
 
 def load(folder):
-    from cuprum.server import BoardStore
-    store = BoardStore(find_project(folder))
-    store.load()
+    from cuprum.session import Session
+    store = Session.open(find_project(folder))
     return store
 
 
@@ -148,8 +148,9 @@ MADE = [{"severity": "warning", "message": "made up: only on the schematic", "wh
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum import report
-    from cuprum.runner import latest, run_all
-    from cuprum.server import make_server
+    from cuprum.results import latest
+    from cuprum.runner import run_all
+    from cuprum.api.http import make_server
     folder = load_folder(tmp_path_factory.mktemp("erc_ui"))
     store = load(folder)
     results = run_all(store.project, store.state.run_input(), selected=["integrity.erc"])
@@ -158,7 +159,7 @@ def app(tmp_path_factory):
     put_run(store.project, results, results["id"])
     store.state.results = latest(store.project)
     page = folder.parent / "report.html"
-    page.write_text(report.build("Load", json.loads(text), json.loads(store.json_bytes), context(store).merged), encoding="utf-8")
+    page.write_text(report.build("Load", json.loads(text), json.loads(store.state.json_bytes), context(store).merged), encoding="utf-8")
     srv = make_server(store, 8910)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", page.as_uri()
@@ -182,7 +183,7 @@ def open_page(browser, url):
     pg.errors = []
     pg.on("pageerror", lambda e: pg.errors.append(str(e)))
     pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
-    pg.goto(url)
+    pg.goto(login(url) if url.startswith("http") else url)
     return pg
 
 

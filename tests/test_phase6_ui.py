@@ -4,6 +4,7 @@ import threading
 import pytest
 
 from phase5_common import SHOTS, copy_load, TOML5
+from server_common import login
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -11,12 +12,12 @@ sync_api = pytest.importorskip("playwright.sync_api")
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum.project import find_project
-    from cuprum.server import BoardStore, make_server
+    from cuprum.api.http import make_server
+    from cuprum.session import Session
     folder = tmp_path_factory.mktemp("ui6") / "Load"
     copy_load(folder)
     (folder / "cuprum.toml").write_text(TOML5)
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8886)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", folder, store
@@ -43,7 +44,7 @@ def page(app, browser_ctx):
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
     pg.errors = errors
-    pg.goto(app[0])
+    pg.goto(login(app[0]))
     pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
     return pg
 

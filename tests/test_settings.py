@@ -7,10 +7,13 @@ from pathlib import Path
 import pytest
 from mini_board import write_mini
 
+from boards_common import save_settings
 from cuprum import config
 from cuprum.model import settings, settings_file
 from cuprum.project import find_project
-from cuprum.server import BoardStore, make_server
+from cuprum.api.http import make_server
+from cuprum.session import Session
+from server_common import login
 
 BOARD_FILES = sorted((Path(__file__).parent / "boards").glob("*/cuprum.toml"))
 
@@ -297,14 +300,13 @@ def test_multiline_values_are_not_taken_for_headers(tmp_path):
 
 def test_proposed_round_trip_and_provenance(tmp_path):
     project = find_project(write_mini(tmp_path / "Mini"))
-    store = BoardStore(project)
-    store.load()
-    net = next(n for n in store.facts["nets"] if n)
+    store = Session.open(project)
+    net = next(n for n in store.state.facts["nets"] if n)
     path = project.dir / "cuprum.toml"
     path.write_text(f'[environment]\nambient_c = 40  # agent\nproposed = ["ambient_c"]\n\n'
                     f'[corners]\ncurrent_factor = 2\nproposed = ["current_factor"]\n\n'
                     f'[nets."{net}"]\nv_max = 9\nkind = "power"\nproposed = ["v_max"]\n')
-    m = store.config_json()
+    m = store.settings().to_dict()
     assert m["toml_revision"] == config.toml_revision(project) and "schema = 1" in path.read_text()   # of the migrated file
     row = next(n for n in m["nets"] if n["name"] == net)
     assert (row["v_max"]["source"], row["kind"]["source"], row["v_max"]["value"]) == ("proposed", "declared", 9)
@@ -314,14 +316,14 @@ def test_proposed_round_trip_and_provenance(tmp_path):
 
     body = dict(m["declared"], base_revision=m["toml_revision"])           # saving as it came keeps every mark
     before = path.read_text()
-    out, errors = store.put_config(body)
+    out, errors = save_settings(store, body)
     assert not errors and path.read_text() == before
 
     body = json.loads(json.dumps(out["declared"]))
     del body["environment"]["proposed"]                                    # confirmed without changing it
     body["nets"][net]["v_max"] = 10                                        # changed
     del body["nets"][net]["proposed"]
-    out, errors = store.put_config(body)
+    out, errors = save_settings(store, body)
     text = path.read_text()
     assert not errors and out["environment"]["ambient_c"]["source"] == "declared" and "# agent" in text
     assert tomllib.loads(text)["corners"]["proposed"] == ["current_factor"] and "proposed" not in tomllib.loads(text)["environment"]
@@ -371,8 +373,7 @@ def test_web_shows_confirms_and_keeps_proposed_values(tmp_path, monkeypatch):
     path = project.dir / "cuprum.toml"
     path.write_text('[environment]\nambient_c = 40\ncopper_rise_c = 15\nfab = "pcbway"\n'
                     'proposed = ["ambient_c", "copper_rise_c", "fab"]\n')
-    store = BoardStore(project)
-    store.load()
+    store = Session.open(project)
     srv = make_server(store, 8897)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
@@ -382,7 +383,7 @@ def test_web_shows_confirms_and_keeps_proposed_values(tmp_path, monkeypatch):
             except Exception:
                 browser = pw.chromium.launch(headless=True)
             page = browser.new_page(viewport={"width": 1500, "height": 900})
-            page.goto(f"http://127.0.0.1:{srv.server_address[1]}")
+            page.goto(login(f"http://127.0.0.1:{srv.server_address[1]}"))
             page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
             page.locator("#tabs button", has_text="Environment").click()
             ring = lambda key: page.locator(f".ring[data-path='environment.{key}']")

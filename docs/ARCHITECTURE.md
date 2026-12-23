@@ -215,17 +215,21 @@ The single entry point for every client. No HTTP in it.
 s = Session.open(path)                 # folder, .kicad_pro, .kicad_pcb or .cuprum snapshot
 s.info()                               # project, board summary, what is missing
 s.settings() -> SettingsView           # merged values with provenance + revision
-s.update_settings(patch, base_rev)     # raises Conflict when the file changed
+s.update_settings(body, base_rev)      # the whole declared values; raises Conflict when the file changed
+s.patch_settings(patch, base_rev, proposed=False)   # only what it names; proposed never overwrites a person
 s.plan(selection=None, mode="full")    # checks, missing data, estimated time
-job = s.run(selection=None, mode="full", corner=None)
+job = s.run(selection=None, mode="full", jobs=None)   # one at a time
 job.events()                           # progress, check, done
-job.cancel()
+job.cancel(); job.wait()
 r = s.results("latest")
-r.summary(); r.findings(filter, page); r.map_png(map_id); r.export("sarif")
+r.summary(); r.findings(filter, offset, limit); r.map_png(map_id); r.export("sarif")
 s.accept(finding_id, reason)
 s.compare(run_a, run_b)                # new, fixed, still
 s.snapshot(path)
+s.kicad_status(); s.show_in_kicad(finding_id); s.mark_in_kicad(run); s.clear_kicad_markers()
 ```
+
+The corners of §6 are read from the settings, so `run` takes none. [DESIGN.md](DESIGN.md), "Session", lists every call.
 
 ## 9. Clients
 
@@ -235,7 +239,8 @@ s.snapshot(path)
   generates its TypeScript client.
 - Run events over Server-Sent Events.
 - Security: bind to 127.0.0.1, allowed `Host` only, `Origin` checked, JSON content type required on
-  writes, and a random **session token** in the URL the browser opens (as Jupyter does).
+  writes, and a random **session token** in the URL the browser opens (as Jupyter does), kept after that in a
+  cookie per port; other clients send it in `Authorization`. `CUPRUM_TOKEN` fixes it (containers).
 
 ### MCP (`cuprum/api/mcp.py`)
 
@@ -248,19 +253,26 @@ s.snapshot(path)
 
 ```
 cuprum open [PROJECT]
-cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|json|sarif|junit] [--fail-on warn|fail]
+cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|json|sarif|junit] [-o FILE] [--fail-on warn|fail] [--watch]
 cuprum snapshot PROJECT -o board.cuprum
-cuprum report PROJECT [--pdf]
-cuprum mcp
-cuprum plugin install
+cuprum report PROJECT [-o FILE]
+cuprum resistance|list|validate|import-kipi PROJECT ...
+cuprum mcp [PROJECT]
+cuprum bug-report [PROJECT] [-o FILE] [--board]
+cuprum plugin install [--dir FOLDER]
 ```
+
+- Exit codes: 0; 1 problems found; 2 wrong usage or it could not be done.
+- No `report --pdf`: print the HTML report from a browser.
 
 ### KiCad plugin (`kicad_plugin/`)
 
-- KiCad IPC API plugin (`kicad-python`): a "Check with Cuprum" button in the PCB editor that saves,
-  opens or reuses a session for the project and opens the browser.
-- Cross-probing: "Show in KiCad" on a finding selects and zooms to its objects in the editor.
-- The plugin only launches and cross-probes; it never computes.
+- KiCad IPC API plugin (`kicad-python`): a "Check with Cuprum" button in the PCB editor that saves the
+  board, opens or reuses a session for the project and opens the browser. It only launches.
+- Cross-probing is done by the server (`cuprum/kicad.py`), so it works however Cuprum was started:
+  "Show in KiCad" on a finding selects and zooms to its objects in the editor that has that board open,
+  and "Mark in KiCad" puts the errors and warnings of the run in its DRC markers (D21).
+- A running server is found through a file only its user can read ([DECISIONS.md](DECISIONS.md), D20).
 
 ### Running in Docker
 
@@ -273,7 +285,8 @@ cuprum plugin install
 - The project picker only shows mounted folders when running in a container.
 - `./cuprum.sh --docker [PROJECT]` builds or pulls the image, mounts and maps host paths.
 - MCP: `docker run -i --rm … cuprum mcp` over stdio.
-- The KiCad plugin stays native (it talks to the host's KiCad) and launches or reaches the container.
+- The KiCad plugin needs Cuprum running natively: a container cannot reach the socket of the host's KiCad, so there
+  `plugin install` refuses and "Show in KiCad" is not offered.
 
 ## 10. Frontend (`frontend/` → `cuprum/web/dist/`)
 
@@ -358,10 +371,12 @@ cuprum/
   solvers/      linear.py  dc.py  sections.py  thermal.py  thermal_board.py
   engine/       registry.py  graph.py  cache.py  executor.py  context.py
   checks/       one module per group (check ids do not change)
-  results/      store.py  findings.py  history.py  export.py
+  results/      store.py  findings.py  history.py
+  export.py     settings_patch.py
   report/       build.py
   api/          http.py  mcp.py
   session.py
+  kicad.py  instances.py  kicad_install.py
   cli.py
   web/dist/     built frontend (committed)
 frontend/       Svelte + TypeScript sources

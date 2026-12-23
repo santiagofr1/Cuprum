@@ -227,11 +227,12 @@ def test_api_report(tmp_path, subset):
     import threading
     import urllib.error
     import urllib.request
-    from cuprum.runner import latest, run_all
-    from cuprum.server import BoardStore, make_server
+    from cuprum.results import latest
+    from cuprum.runner import run_all
+    from cuprum.api.http import make_server
+    from cuprum.session import Session
     project, inp, _ = make_env(tmp_path, TOML5)
-    store = BoardStore(project)
-    store.load()
+    store = Session.open(project)
     srv = make_server(store, 8895)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"

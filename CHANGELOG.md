@@ -2,8 +2,35 @@
 
 ## Unreleased
 
+### Changed
+
+- The command line has subcommands: `open`, `run`, `snapshot`, `report`, `resistance`, `list`, `validate` and `import-kipi`
+  (`cuprum run PROJECT` instead of `cuprum PROJECT --run`). The old forms still work, with the same exit codes. The new ones
+  exit with 2 when the command cannot be carried out, apart from 1 for problems found. New requirement: Typer.
+- The server asks for a session token: open the address it prints at start (`http://127.0.0.1:8765/?token=...`), which the
+  browser it opens already has. Scripts send `Authorization: token <token>`; `CUPRUM_TOKEN` keeps the same one across starts.
+- The server is FastAPI on uvicorn (new requirements) and publishes its OpenAPI at `/openapi.json`. Its addresses and answers
+  are as before.
+
 ### Added
 
+- KiCad plugin: a "Check with Cuprum" button in the PCB editor saves the board and opens Cuprum on the project, using the
+  one already running for it. Install it with `cuprum plugin install` and enable the KiCad API. New requirement: kicad-python.
+- "Show in KiCad" on a finding selects its parts or copper in the PCB editor and zooms to them.
+- "Mark in KiCad" puts the errors and warnings of a run in KiCad's DRC markers, to go to each from its DRC dialog.
+- `open --reuse` shows the Cuprum that already has the project open instead of starting another.
+- A log of every session in Cuprum's data folder, and `cuprum bug-report` (or "Report a bug" in the page): a zip with the logs,
+  versions, system and `cuprum.toml`, without the session token, names or folders of the person; the board only when asked.
+- Run on save: a box in the Run tab (and `run --watch` on the command line) runs the checks again every time the board or a
+  schematic sheet is saved with changes, in quick mode unless Full is chosen; the page shows the new results by itself.
+- A saved change in a sheet kept in a sub-folder is now read again.
+- `cuprum mcp`: an MCP server over stdio for agents such as Claude Code, native or in the image (`--docker mcp`). It opens a
+  board, shows what is missing and the source of every value, writes settings marked as proposed, runs the checks with progress
+  and cancelling, and pages through findings, maps and run comparisons. New requirement: mcp.
+- A proposed change no longer overrides a value given in a `Cuprum_*` symbol field.
+- `run --format json|sarif|junit` (`-o FILE`) and `--fail-on warn|fail`, for CI; SARIF paths are relative to the repository,
+  so GitHub code scanning shows the findings.
+- `report PROJECT [-o FILE]`: the report of the last run.
 - `--import-kipi FILE`: the sources, regulators, loads and series links of a KiPI setup (`<board>.kipi-setup.yml`) go
   into `cuprum.toml`, marked as proposed; what is already declared is kept, and what has no equivalent is listed.
 - `AGENTS.md`: how an agent fills `cuprum.toml`, key by key. `--list` prints the nets, pads and inferred values as JSON,

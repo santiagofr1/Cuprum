@@ -16,7 +16,23 @@
   <span id="status"></span>
   <button id="open-project" type="button">Open project</button>
   <button id="reload" type="button">Reload</button>
+  <button id="bug-report" type="button">Report a bug</button>
 </header>
+<dialog id="bug-dialog" aria-labelledby="bug-title">
+  <form method="dialog">
+    <h2 id="bug-title">Report a bug</h2>
+    <p>Downloads a zip to attach to an <a href="https://github.com/santiagofr1/Cuprum/issues" target="_blank" rel="noreferrer">issue</a>:
+      the logs of the last sessions, the versions of Cuprum, KiCad and the libraries, the operating system and cuprum.toml.
+      Look through it first: names of nets, parts and files of the project can appear in it.</p>
+    <label class="inline"><input type="checkbox" id="bug-board"> Include the board snapshot</label>
+    <p id="bug-warning" class="bug-warning">The snapshot holds your design: the whole board and its netlist. Include it only if you can publish it.</p>
+    <p id="bug-error" class="bug-warning" hidden></p>
+    <div class="bug-buttons">
+      <button id="bug-cancel" type="button">Close</button>
+      <button id="bug-download" type="button" class="primary">Download</button>
+    </div>
+  </form>
+</dialog>
 <main>
   <section id="board-area">
     <div id="viewer"></div>

@@ -1,16 +1,38 @@
 """With `pytest -n N` (pytest-xdist) each worker keeps to its share of the cores: the numeric libraries would otherwise start
 one thread per core in every worker."""
+import atexit
 import os
+import shutil
+import tempfile
+import urllib.request
 
 import pytest
+
+from server_common import AUTH, TOKEN
+
+# The image sets it (the server inside a container): tests run as a native install unless they set it themselves
+os.environ.pop("CUPRUM_BIND", None)
 
 if os.environ.get("PYTEST_XDIST_WORKER"):
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(name, str(max(1, (os.cpu_count() or 1) // workers)))
 
+# Logs never go to the data folder of the person who runs the tests (programs the tests start inherit this).
+os.environ["CUPRUM_DATA_DIR"] = tempfile.mkdtemp(prefix="cuprum-test-data-")
+atexit.register(shutil.rmtree, os.environ["CUPRUM_DATA_DIR"], True)
+
+# Never talk to a KiCad the person has open; test_kicad.py gives its own.
+os.environ["CUPRUM_KICAD_SOCKET"] = "ipc:///nonexistent/kicad/api.sock"
+
 # Runs stay in the process of the test, which may have replaced a check; test_engine.py asks for workers where it wants them.
 os.environ["CUPRUM_JOBS"] = "1"
+
+# The servers of the tests share one token, which urlopen sends; browsers get it from server_common.login().
+os.environ["CUPRUM_TOKEN"] = TOKEN
+_opener = urllib.request.build_opener()
+_opener.addheaders += list(AUTH.items())
+urllib.request.install_opener(_opener)
 
 # Whole runs on Load, browsers and the reference tools: `pytest -m "not slow"` leaves them out.
 SLOW = {"test_engine_runs", "test_erc", "test_group_views", "test_heatsinks", "test_interface", "test_phase3", "test_phase5", "test_phase5_ui", "test_phase6",

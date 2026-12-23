@@ -34,15 +34,21 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ## Usage
 
 ```
-./cuprum.sh                       # opens the browser on a project picker
-./cuprum.sh <project folder>      # or a .kicad_pro / .kicad_pcb: opens that project directly
-./cuprum.sh <project> --run       # headless: run the selected checks, write the report, exit code 1 on errors
-./cuprum.sh <project> --run --only current,thermal    # only these groups or check ids
-./cuprum.sh <project> --run --skip emc,integrity.erc  # all selected checks but these
-./cuprum.sh <project> --run --quick   # only the checks that take no time, without the solvers and kicad-cli
-./cuprum.sh <project> --snapshot board.cuprum         # save what Cuprum reads in one file
-./cuprum.sh <project> --resistance J1.1 R2.2          # resistance of the copper between two pads or points of a net
-./cuprum.sh <project> --import-kipi board.kipi-setup.yml   # power tree of a KiPI setup into cuprum.toml, as proposed values
+./cuprum.sh                                  # opens the browser on a project picker
+./cuprum.sh open <project>                   # a project folder, .kicad_pro, .kicad_pcb or .cuprum file
+./cuprum.sh run <project>                    # headless: run the selected checks and write the report
+./cuprum.sh run <project> --only current,thermal        # only these groups or check ids
+./cuprum.sh run <project> --skip emc,integrity.erc      # all selected checks but these
+./cuprum.sh run <project> --mode quick       # only the checks that take no time, without the solvers and kicad-cli
+./cuprum.sh run <project> --format sarif -o cuprum.sarif    # or json, junit
+./cuprum.sh run <project> --watch            # run again after every save (quick mode; --mode full for everything)
+./cuprum.sh report <project> -o report.html  # the report of the last run
+./cuprum.sh snapshot <project> -o board.cuprum          # save what Cuprum reads in one file
+./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
+./cuprum.sh list <project>                   # nets, pads, parts and inferred values as JSON
+./cuprum.sh validate <project>               # check cuprum.toml
+./cuprum.sh bug-report <project>             # zip of logs, versions and cuprum.toml to attach to an issue
+./cuprum.sh import-kipi <project> board.kipi-setup.yml  # power tree of a KiPI setup into cuprum.toml, as proposed values
 ```
 
 The "Resistance" button over the board does the same by clicking the two ends, and draws the current on the board.
@@ -51,13 +57,84 @@ A `.cuprum` file opens like a project, without KiCad: use it to share a board or
 values you declared are not inside.
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
-`http://127.0.0.1:8765` (`--port`, `--no-browser`). The picker searches for projects, lists
-the recent ones and browses folders. `--run` prints one line per check
-(`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`) and exits with 1 when any check that ran fails, so it works in CI. It runs the checks
-selected in `cuprum.toml` (all by default); `--only` replaces that selection and `--skip` removes from it, without
-changing the file.
+`http://127.0.0.1:8765` (`open --port`, `--no-browser`). Cuprum prints that address with a session token
+(`/?token=...`): open it, once per browser, if the page was not opened for you; without it nothing is served. The picker searches for projects, lists
+the recent ones and browses folders.
 
-An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and `--list` and `--validate`.
+### Reporting a bug
+
+"Report a bug" in the page, or `cuprum bug-report [project]`, writes a zip with the logs of the last five sessions, the
+versions of Cuprum, KiCad and the Python packages, the operating system and `cuprum.toml`. The session token, e-mail addresses,
+your user and computer names and your folders are taken out of those files; look through them anyway, since names of nets,
+parts and files of the project can appear. `--board` (a box in the page) adds the board snapshot, **which holds your design**.
+
+The logs are in `~/.local/share/cuprum/logs` (Windows: `%LOCALAPPDATA%\Cuprum\logs`; macOS:
+`~/Library/Application Support/Cuprum/logs`), one per session, the last ten kept. `CUPRUM_DATA_DIR` moves that folder.
+
+### From KiCad
+
+```
+./cuprum.sh plugin install
+```
+
+Then, in KiCad 10: Preferences > Plugins, tick "Enable KiCad API" (with a Python interpreter set), and restart KiCad. The
+first start prepares the plugin's environment, which needs the network. In the PCB editor, "Check with Cuprum" (top toolbar)
+saves the board and opens Cuprum on the project; save the schematic yourself. While the board is open in KiCad, each finding
+of the Run tab with a place has "Show in KiCad", which selects its parts or copper and zooms to them (KiCad's window does not
+come to the front by itself). "Mark in KiCad" (Run tab) puts the errors and warnings of the run in the DRC dialog of KiCad
+(Inspect > Design Rules Checker; reopen it if it was open), where clicking one goes to it. They are not saved with the board,
+"Run DRC" replaces them, and KiCad counts the board as changed. KiCad 10 cannot load a report file, so this is the way in. Cuprum keeps running in the background and the button uses it again; it ends with your session,
+or kill the `cuprum open` process. KiCad and Cuprum must run on the same computer, natively: with `--docker` neither the button
+nor "Show in KiCad" work.
+
+### Scripts and CI
+
+`run` prints one line per check (`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`). It runs the checks selected in `cuprum.toml` (all by
+default); `--only` replaces that selection and `--skip` removes from it, without changing the file. With `--format json`,
+`sarif` or `junit` only that document goes to stdout (`-o FILE` writes it to a file). SARIF paths are relative to the root of
+the git repository, so GitHub code scanning can show the findings on a pull request:
+
+```
+./cuprum.sh run hardware/board --format sarif -o cuprum.sarif    # then upload it with github/codeql-action/upload-sarif
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | nothing to report |
+| 1 | `run`: a check that ran fails (with `--fail-on warn`, or warns); `validate`, `import-kipi`: `cuprum.toml` has errors |
+| 2 | wrong usage, or it could not be done: no such project, a board that cannot be read, a file that cannot be written |
+
+`--pdf` is not offered: a PDF needs a browser engine or a heavy library. Open the report and print it to PDF. The older
+forms (`./cuprum.sh <project> --run`, `--snapshot FILE`, `--list`, ...) still work, and exit with 1 for any problem.
+
+### Claude Code (MCP)
+
+`cuprum mcp [PROJECT]` serves [MCP](https://modelcontextprotocol.io) over stdin and stdout, so an agent can open a board, see what
+is missing and where each value comes from, fill `cuprum.toml`, run the checks and read the findings, maps and report a
+little at a time. Register it once, with the absolute path of this folder:
+
+```
+claude mcp add cuprum -- /path/to/Cuprum/cuprum.sh mcp
+```
+
+Without KiCad on the machine, run it in the image (`docker run -i`); only the folder of your projects is shared:
+
+```
+claude mcp add cuprum -e CUPRUM_PROJECTS=/path/to/projects -- /path/to/Cuprum/cuprum.sh --docker mcp
+```
+
+or without the script, once `cuprum:local` is built (`docker compose build cuprum`):
+
+```
+claude mcp add cuprum -- docker run -i --rm --init --user 1000:1000 --memory 6g -e CUPRUM_ROOTS=/path/to/projects \
+    -v /path/to/projects:/path/to/projects cuprum:local mcp
+```
+
+Put your own `id -u`:`id -g` in `--user`, and mount the projects at the same path as outside, so that the paths you give the agent
+are the same. What the agent writes is marked as **proposed** until you confirm it; it cannot change a value you declared
+(in `cuprum.toml` or in a `Cuprum_*` symbol field), and it cannot accept findings.
+
+An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and the `list` and `validate` commands.
 
 ## Docker
 
@@ -68,8 +145,10 @@ without privileges, listens on `127.0.0.1` only and is limited to 6 GB of memory
 next to the project as usual. Without bash (Windows, macOS):
 
 ```
-CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open http://127.0.0.1:8765
+CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open the address it prints, token included
 ```
+
+Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address across starts.
 
 ## Workflow
 
@@ -85,7 +164,8 @@ CUPRUM_PROJECTS=/path/to/projects docker compose up cuprum    # then open http:/
    board to add or remove them.
 4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
    last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
-   missing and still report what they can.
+   missing and still report what they can. With "Run on save" ticked, saving the board or the schematic in KiCad runs
+   them again (Quick by default) and the page shows the new results by itself.
 5. **Read** one group of checks at a time: the buttons above the results (Overview, Integrity, Current, Voltage,
    Thermal, ...) carry the worst status of each group. A group view opens with a summary in plain words and why anything
    did not run, loads its map on the board (temperature, current density, potential, hot loop) and lists its findings;

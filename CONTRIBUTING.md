@@ -49,5 +49,5 @@ Cuprum is GPL-3.0; contributions are accepted under the same license.
 
 - Every input value carries its provenance; nothing is guessed silently.
 - Millimetres, KiCad orientation, `.` as decimal separator.
-- The server binds to 127.0.0.1 only.
+- The server binds to 127.0.0.1 only, and nothing but the files of the page is served without the session token.
 - No personal data, local paths or private board names in the repository, tests or screenshots.

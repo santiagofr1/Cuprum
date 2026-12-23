@@ -7,6 +7,7 @@ import pytest
 
 from boards_common import put_run
 from phase5_common import SHOTS, copy_load, TOML5
+from server_common import login
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -25,12 +26,12 @@ def stored_results():
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     from cuprum.project import find_project
-    from cuprum.server import BoardStore, make_server
+    from cuprum.api.http import make_server
+    from cuprum.session import Session
     folder = tmp_path_factory.mktemp("interface") / "Load"
     copy_load(folder)
     put_run(find_project(folder), stored_results())
-    store = BoardStore(find_project(folder))
-    store.load()
+    store = Session.open(find_project(folder))
     srv = make_server(store, 8890)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", folder
@@ -58,7 +59,7 @@ def page(app, browser):
     errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
-    pg.goto(app[0])
+    pg.goto(login(app[0]))
     ready(pg)
     yield pg
     ctx.close()
@@ -128,10 +129,9 @@ def test_layer_panel(page, app):
     from cuprum import report
     from cuprum.board_json import board_to_json
     from cuprum.config import merged
-    from cuprum.server import BoardStore
+    from cuprum.session import Session
     from cuprum.project import find_project
-    store = BoardStore(find_project(app[1]))
-    store.load()
+    store = Session.open(find_project(app[1]))
     st = store.state
     page_file = app[1].parent / "report.html"
     page_file.write_text(report.build("Load", stored_results(), board_to_json(st.project, st.board),

@@ -10,7 +10,8 @@ from boards_common import copy_board
 from cuprum import resistance
 from cuprum.__main__ import main
 from cuprum.model.board import BoardModel, Footprint, Layer, Pad, Track, Via
-from cuprum.server import BoardStore, make_server
+from cuprum.api.http import make_server
+from cuprum.session import Session
 from cuprum.solvers import dc
 from test_server_safety import JSON, raw
 
@@ -96,7 +97,7 @@ def test_maps():
 def served(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     folder = copy_board(tmp_path, "strip")
-    store = BoardStore()
+    store = Session()
     srv = make_server(store, 8930)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield store, srv.server_address[1], folder
@@ -112,7 +113,7 @@ def post(port, body, **kw):
 def test_endpoint(served):
     store, port, folder = served
     assert post(port, {"a": "J1.1", "b": "J2.1"})[0] == 409                  # nothing is open
-    store.open_path(str(folder))
+    store.open_project(str(folder))
     toml = (folder / "cuprum.toml").read_bytes()
     with store.lock, store.toml_lock:                                        # it needs neither lock
         status, got = post(port, {"a": "J1.1", "b": "J2.1"})

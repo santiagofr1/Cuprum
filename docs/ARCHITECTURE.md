@@ -258,7 +258,7 @@ cuprum report PROJECT [-o FILE]
 cuprum resistance|list|validate|import-kipi PROJECT ...
 cuprum mcp [PROJECT]
 cuprum bug-report [PROJECT] [-o FILE] [--board]
-cuprum plugin install    # to come (#72)
+cuprum plugin install [--dir FOLDER]
 ```
 
 - Exit codes: 0; 1 problems found; 2 wrong usage or it could not be done.
@@ -266,10 +266,11 @@ cuprum plugin install    # to come (#72)
 
 ### KiCad plugin (`kicad_plugin/`)
 
-- KiCad IPC API plugin (`kicad-python`): a "Check with Cuprum" button in the PCB editor that saves,
-  opens or reuses a session for the project and opens the browser.
-- Cross-probing: "Show in KiCad" on a finding selects and zooms to its objects in the editor.
-- The plugin only launches and cross-probes; it never computes.
+- KiCad IPC API plugin (`kicad-python`): a "Check with Cuprum" button in the PCB editor that saves the
+  board, opens or reuses a session for the project and opens the browser. It only launches.
+- Cross-probing is done by the server (`cuprum/kicad.py`), so it works however Cuprum was started:
+  "Show in KiCad" on a finding selects and zooms to its objects in the editor that has that board open.
+- A running server is found through a file only its user can read ([DECISIONS.md](DECISIONS.md), D20).
 
 ### Running in Docker
 
@@ -282,7 +283,8 @@ cuprum plugin install    # to come (#72)
 - The project picker only shows mounted folders when running in a container.
 - `./cuprum.sh --docker [PROJECT]` builds or pulls the image, mounts and maps host paths.
 - MCP: `docker run -i --rm … cuprum mcp` over stdio.
-- The KiCad plugin stays native (it talks to the host's KiCad) and launches or reaches the container.
+- The KiCad plugin needs Cuprum running natively: a container cannot reach the socket of the host's KiCad, so there
+  `plugin install` refuses and "Show in KiCad" is not offered.
 
 ## 10. Frontend (`frontend/` → `cuprum/web/dist/`)
 
@@ -372,6 +374,7 @@ cuprum/
   report/       build.py
   api/          http.py  mcp.py
   session.py
+  kicad.py  instances.py  kicad_install.py
   cli.py
   web/dist/     built frontend (committed)
 frontend/       Svelte + TypeScript sources

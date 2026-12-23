@@ -5,6 +5,7 @@ import json
 import logging
 import mimetypes
 import os
+import secrets
 import socket
 import tempfile
 import threading
@@ -20,13 +21,14 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
-from .. import __version__, bug_report, picker
+from .. import __version__, bug_report, instances, picker
 from .. import log as session_log
+from ..kicad import KiCadError
 from ..model.settings import json_schema
 from ..project import ProjectError
 from ..roots import OutsideRoots
 from ..session import KEEPALIVE_S, Busy, Conflict, Invalid, NoResults
-from ..version import git_commit
+from ..version import git_commit, version_line
 from . import models as m
 from .security import Guard, cookie_name, session_token
 
@@ -78,8 +80,9 @@ def _takes(name, required=True):
     return {"requestBody": {"required": required, "content": {"application/json": {"schema": {"$ref": REF + name}}}}}
 
 
-def create_app(session, token, port, stopping=lambda: False):
-    """The application for `session`, served on 127.0.0.1:`port`. `stopping()`: the server is closing."""
+def create_app(session, token, port, stopping=lambda: False, key=None):
+    """The application for `session`, served on 127.0.0.1:`port`. `stopping()`: the server is closing.
+    `key`: what /api/hello proves to hold (instances.py)."""
     app = FastAPI(title="Cuprum", version=__version__, docs_url=None, redoc_url=None,     # no pages that load from a CDN
                   redirect_slashes=False, generate_unique_id_function=lambda route: route.name)
     app.add_middleware(Guard, token=token, port=port)
@@ -109,6 +112,10 @@ def create_app(session, token, port, stopping=lambda: False):
     @app.exception_handler(picker.PickerError)
     def picker_error(request, e):
         return error(e.status, str(e))
+
+    @app.exception_handler(KiCadError)
+    def kicad_error(request, e):
+        return error(409, str(e))
 
     # ---- the interface ----
     def static(rel):
@@ -146,6 +153,12 @@ def create_app(session, token, port, stopping=lambda: False):
                 return error(400, f"Could not make the report: {e}")
             data = file.read_bytes()
         return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/hello", include_in_schema=False)
+    def hello(nonce: str = ""):
+        if not key:
+            return error(404, "not found")
+        return reply({"proof": instances.proof(key, nonce[:128]), "version": version_line()})
 
     # ---- projects ----
     @app.get("/api/state", responses=_gives(m.AppState))
@@ -348,6 +361,23 @@ def create_app(session, token, port, stopping=lambda: False):
             headers["Content-Disposition"] = f'attachment; filename="{session.project.name}-cuprum-report.html"'
         return Response(text.encode(), media_type="text/html", headers=headers)
 
+    # ---- KiCad ----
+    @app.get("/api/kicad", dependencies=project, responses=_gives(m.KiCadStatus, 409))
+    def get_kicad():
+        return reply(session.kicad_status())
+
+    @app.post("/api/kicad/show", dependencies=project, responses=_gives(m.KiCadShown, 400, 404, 409),
+              openapi_extra=_takes("KiCadShowRequest"))
+    def show_in_kicad(body: bytes = Depends(raw_body)):
+        raw = _parsed(body) or {}
+        finding, run = raw.get("id"), raw.get("run", "latest")
+        if not isinstance(finding, str) or not isinstance(run, str):
+            return error(400, 'The body must be {"id": finding id, "run": run id}')
+        try:
+            return reply(session.show_in_kicad(finding, run))
+        except Invalid as e:
+            return error(400, str(e))
+
     app.openapi = lambda: _openapi(app, port)
     return app
 
@@ -425,7 +455,8 @@ class Server:
     def __init__(self, session, sock, token):
         self.socket, self.token = sock, token
         self.server_address = sock.getsockname()
-        self.app = create_app(session, token, self.server_address[1], lambda: self._uvicorn.should_exit)
+        self.key = secrets.token_hex(32)
+        self.app = create_app(session, token, self.server_address[1], lambda: self._uvicorn.should_exit, self.key)
         # no access log: an address may carry the token
         self._uvicorn = uvicorn.Server(uvicorn.Config(
             self.app, http="h11", ws="none", loop="asyncio", lifespan="off", log_config=None, access_log=False,

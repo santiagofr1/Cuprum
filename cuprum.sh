@@ -12,6 +12,10 @@ for a in "$@"; do
 done
 if [ "$use_docker" = 1 ]; then
   set -- "${args[@]+"${args[@]}"}"
+  if [ "${1:-}" = plugin ]; then
+    echo "Cuprum: the KiCad plugin runs Cuprum natively: ./cuprum.sh plugin install, without --docker" >&2
+    exit 2
+  fi
   command -v docker >/dev/null 2>&1 || { echo "Cuprum: docker not found." >&2; exit 1; }
   split=()
   for a in "$@"; do                                                  # --opt=value and -oFILE as two words

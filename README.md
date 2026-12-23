@@ -71,6 +71,20 @@ parts and files of the project can appear. `--board` (a box in the page) adds th
 The logs are in `~/.local/share/cuprum/logs` (Windows: `%LOCALAPPDATA%\Cuprum\logs`; macOS:
 `~/Library/Application Support/Cuprum/logs`), one per session, the last ten kept. `CUPRUM_DATA_DIR` moves that folder.
 
+### From KiCad
+
+```
+./cuprum.sh plugin install
+```
+
+Then, in KiCad 10: Preferences > Plugins, tick "Enable KiCad API" (with a Python interpreter set), and restart KiCad. The
+first start prepares the plugin's environment, which needs the network. In the PCB editor, "Check with Cuprum" (top toolbar)
+saves the board and opens Cuprum on the project; save the schematic yourself. While the board is open in KiCad, each finding
+of the Run tab with a place has "Show in KiCad", which selects its parts or copper and zooms to them (KiCad's window does not
+come to the front by itself). Cuprum keeps running in the background and the button uses it again; it ends with your session,
+or kill the `cuprum open` process. KiCad and Cuprum must run on the same computer, natively: with `--docker` neither the button
+nor "Show in KiCad" work.
+
 ### Scripts and CI
 
 `run` prints one line per check (`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`). It runs the checks selected in `cuprum.toml` (all by

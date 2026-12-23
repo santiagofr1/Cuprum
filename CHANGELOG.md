@@ -14,6 +14,10 @@
 
 ### Added
 
+- KiCad plugin: a "Check with Cuprum" button in the PCB editor saves the board and opens Cuprum on the project, using the
+  one already running for it. Install it with `cuprum plugin install` and enable the KiCad API. New requirement: kicad-python.
+- "Show in KiCad" on a finding selects its parts or copper in the PCB editor and zooms to them.
+- `open --reuse` shows the Cuprum that already has the project open instead of starting another.
 - A log of every session in Cuprum's data folder, and `cuprum bug-report` (or "Report a bug" in the page): a zip with the logs,
   versions, system and `cuprum.toml`, without the session token, names or folders of the person; the board only when asked.
 - Run on save: a box in the Run tab (and `run --watch` on the command line) runs the checks again every time the board or a

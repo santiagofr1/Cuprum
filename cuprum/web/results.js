@@ -46,6 +46,9 @@ const STRINGS = {
   quick: "Quick",
   full: "Full",
   watchError: "Could not set run on save",
+  show: "Show in KiCad",
+  shown: (n) => `Selected ${n} ${n === 1 ? "object" : "objects"} in KiCad`,
+  kicadError: "KiCad",
   loc: (f) => [f.layer, f.net].filter(Boolean).join(" · "),
 };
 const STATUS = ["fail", "warn", "pass", "info", "skipped", "notrun"];
@@ -59,7 +62,14 @@ const watchOff = () => ({ enabled: false, mode: "quick", run_id: null, board: nu
 const S = { plan: null, results: null, running: false, runId: null, cancelling: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
   overlay: null, opacity: 0.8,                                  // overlay: the map chosen in this view; null = its default
   open: new Set(), pending: [], saving: Promise.resolve(),      // pending: selection changes not yet confirmed by the server
+  kicad: false,                                                 // the board is open in a KiCad: findings can be shown there
   watch: watchOff() };                                          // run_id: the last run seen; board: the one on screen
+
+// does the finding name anything on the board
+const hasPlace = (f) => {
+  const w = f.where || {}, d = f.data || {};
+  return !!((w.refs || []).length || w.net || (d.components || []).length || (d.nets || []).length || typeof w.x === "number");
+};
 
 export class Results {
   constructor({ viewer, form, goTab, onBoardChanged }) {
@@ -82,7 +92,7 @@ export class Results {
   // forget the previous project's results
   reset() {
     Object.assign(S, { plan: null, results: null, running: false, runId: null, cancelling: false, rows: new Map(), order: [], message: "", view: OVERVIEW,
-      overlay: null, open: new Set(), pending: [], watch: watchOff() });
+      overlay: null, open: new Set(), pending: [], kicad: false, watch: watchOff() });
     this._poll(false);                                // the server stopped watching when the project changed
     this.viewer.clearOverlay("results");
   }
@@ -177,6 +187,36 @@ export class Results {
       if (seq !== this.seq) return;                   // another tab or a newer render meanwhile
     }
     this._paint();
+    this._kicadStatus(seq);
+  }
+
+  // asked at each visit, without holding up the view; without a KiCad the page is as it always was
+  async _kicadStatus(seq) {
+    let available = false;
+    try {
+      const r = await fetch("/api/kicad");
+      if (r.ok) available = (await r.json()).available;
+    } catch (e) { /* the server is away */ }
+    if (available === S.kicad) return;
+    S.kicad = available;
+    if (seq === this.seq && this.body) this._paint();
+  }
+
+  async _kicad(url, options, done) {
+    try {
+      const r = await fetch(url, options);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      S.message = done(data);
+    } catch (e) {
+      S.message = `${STRINGS.kicadError}: ${e.message}`;
+    }
+    if (this.msg) this.msg.textContent = S.message;
+  }
+
+  showInKiCad(f) {
+    return this._kicad("/api/kicad/show", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: f.id, run: S.results.id }) }, (d) => STRINGS.shown(d.selected));
   }
 
   _paint() {
@@ -540,7 +580,8 @@ export class Results {
     if (this.viewer.schematicOnly(w)) tags.unshift(h("span", { class: "tag sch-only" }, STRINGS.schematicOnly));
     const row = h("div", { class: `finding sev-${f.severity}`, title: f.id ? `id ${f.id}` : "" }, h("span", { class: "dot" }),
       h("div", { class: "fbody" }, h("div", {}, f.new ? h("span", { class: "newtag" }, STRINGS.newTag) : null, f.message), w.layer || w.net ? h("div", { class: "muted small" }, STRINGS.loc(w)) : null,
-        h("div", { class: "tags" }, tags)));
+        h("div", { class: "tags" }, tags), S.kicad && f.id && hasPlace(f) ? h("button", { type: "button", class: "link kicad-show",
+          onclick: (e) => { e.stopPropagation(); this.focusFinding(f); this.showInKiCad(f); } }, STRINGS.show) : null));
     row.addEventListener("click", () => this.focusFinding(f));
     return row;
   }

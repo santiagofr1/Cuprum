@@ -19,6 +19,9 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
 os.environ["CUPRUM_DATA_DIR"] = tempfile.mkdtemp(prefix="cuprum-test-data-")
 atexit.register(shutil.rmtree, os.environ["CUPRUM_DATA_DIR"], True)
 
+# Never talk to a KiCad the person has open; test_kicad.py gives its own.
+os.environ["CUPRUM_KICAD_SOCKET"] = "ipc:///nonexistent/kicad/api.sock"
+
 # Runs stay in the process of the test, which may have replaced a check; test_engine.py asks for workers where it wants them.
 os.environ["CUPRUM_JOBS"] = "1"
 

@@ -145,3 +145,20 @@ protocol breaks the connection.
 is proposed: it does not override a value of the person, in `cuprum.toml` or in a `Cuprum_*` symbol field. `[[accept]]` has no
 `proposed` list, so no MCP tool accepts a finding: it would turn a fail into a pass without the person.
 **Why.** One behaviour for every client, and what an agent assumed never looks like what the person said.
+
+## D20 · KiCad over the IPC API: the server cross-probes, the plugin only launches (2026-12-23)
+
+**Context.** What KiCad 10.0.9 with kicad-python 0.9 offers, tried against a real editor: saving the board, reading
+footprints, tracks, vias and pads with their ids, selecting them (`AddToSelection`), running an editor action
+(`common.Control.zoomFitSelection`, through `RunAction`, which KiCad documents as unstable) and adding DRC markers
+(`InjectDrcError`). There is no command to move the view to a coordinate, none to bring the window to the front, nothing for
+the schematic editor, and markers cannot be listed back.
+**Decision.** The plugin (python runtime: KiCad makes its environment and installs kicad-python on first load) saves and runs
+`cuprum open --reuse`, with the Python `cuprum plugin install` wrote down. The server talks to KiCad itself, over the local
+socket, only to the editor whose open board is the project's: no secret passes between the two. To reuse a server, each
+writes `run/<pid>-<port>.json` (mode 0600) in the data folder with its token and a key; whoever listens on the port must
+prove it holds the key (`/api/hello`, an HMAC of a nonce) before the token is sent.
+**Why.** "Show in KiCad" also works when Cuprum was opened from a terminal. A file of a dead server must not hand the token to
+whoever took its port.
+**Left as it is.** A server started by the button stays until the session ends or it is killed. The browser gets the token in
+its arguments, as with `cuprum open` (D17).

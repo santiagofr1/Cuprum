@@ -18,7 +18,7 @@ from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, bug_report, export, kipi, picker, resistance, results, settings_patch
+from . import agents, bug_report, export, kicad, kipi, picker, resistance, results, settings_patch
 from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
@@ -274,6 +274,8 @@ class Session:
         self.lock = threading.RLock()
         self.report_lock = threading.Lock()
         self.toml_lock = threading.Lock()
+        self.kicad_lock = threading.Lock()      # one conversation with KiCad at a time
+        self.kicad_client = None                # tests replace it (see kicad.connect)
 
     @classmethod
     def open(cls, path, load=True):
@@ -648,6 +650,28 @@ class Session:
             png = self.results(run).map_png(map_id)
             found = dict(found, png_base64=base64.b64encode(png).decode())
         return report_static.map_picture(json.loads(st.json_bytes), found)
+
+    # ---- KiCad ----
+    def kicad_status(self):
+        """{available, reason}: is the board of this project open in a KiCad that can be reached?"""
+        project = self._need_project()
+        try:
+            with self.kicad_lock:
+                kicad.connect(project.pcb, self.kicad_client)
+        except kicad.KiCadError as e:
+            return {"available": False, "reason": str(e)}
+        return {"available": True, "reason": None}
+
+    def show_in_kicad(self, finding_id, run="latest"):
+        """Select the objects of a finding in KiCad and zoom to them: {selected}. Raises NoResults, Invalid (no such
+        finding) and kicad.KiCadError."""
+        found = next((f for f in self.results(run).findings()["findings"] if f.get("id") == finding_id), None)
+        if found is None:
+            raise Invalid([{"path": "id", "message": f"No finding {finding_id} in that run"}])
+        layers = {layer.name: layer.std for layer in self._need_state().board.layers}
+        with self.kicad_lock:
+            editor, board = kicad.connect(self.project.pcb, self.kicad_client)
+            return {"selected": kicad.show(editor, board, found, layers)}
 
     # ---- other actions ----
     def resistance(self, a, b, maps=True):

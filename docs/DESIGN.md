@@ -246,6 +246,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
 | `bug_report(path, board)` | the zip of "Logs and bug reports" |
 | `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
+| `kicad_status()`, `show_in_kicad(id, run)` | "KiCad (kicad.py, kicad_plugin/)" |
 
 **Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
 name, `[[currents]]` by `name` (`{name, remove: true}` removes a case), `copper_um` by layer; `None` removes a key or an entry.
@@ -278,6 +279,29 @@ The Run tab has the box and the mode; while it is on, the page asks `/api/watch`
 through its events, and reads the board again when it changed. `run --watch` runs once and then after every save until Ctrl-C
 (exit 0); a machine format needs `-o`, written again by each run. The same file list decides when the schematic is inferred
 again (`_stamp`).
+
+## KiCad (kicad.py, kicad_plugin/)
+
+`kicad.connect(pcb)` asks each socket a KiCad may listen on (`KICAD_API_SOCKET`, `kicad/api*.sock` in the temporary folder
+and in the flatpak's; `CUPRUM_KICAD_SOCKET` replaces them) which board it has open, and takes the one with the project's.
+A snapshot or a container (`CUPRUM_BIND`) has none. Calls are serialised by `Session.kicad_lock`.
+
+A finding selects, in order: the footprints it names (`where.refs`, `data.components`); else the copper within 1 mm of its
+point, the nearest of each of its nets, on its layer for tracks (nets may be named among the refs, as in clearance); else
+all tracks, vias and pads of its nets. Then `zoomFitSelection`. With nothing to select, the selection is left alone and the
+message gives the coordinates. `GET /api/kicad` says whether the board is reachable, and only then the Run tab shows "Show
+in KiCad" on the findings that name a place; `POST /api/kicad/show {id, run}` does it (409 with the reason when it cannot).
+
+`kicad_plugin/` (`plugin.json`, `check_with_cuprum.py`, icons, `requirements.txt`) is copied by `cuprum plugin install`
+(`kicad_install.py`) to `<documents>/kicad/10.0/plugins/com.github.santiagofr1.cuprum` (`~/.local/share/kicad/10.0/plugins`
+on Linux, `KICAD_DOCUMENTS_HOME` honoured) with `cuprum.json`: the Python and folder of this Cuprum. The button saves the board
+through the API (the board only: the schematic must be saved in its editor) and starts `cuprum open --reuse <pcb>` detached;
+it waits up to 8 s to report on stderr, which KiCad shows, a Cuprum that could not start.
+
+`instances.py`: every `cuprum open` outside a container writes `run/<pid>-<port>.json` in the data folder (folder 0700, file
+0600: port, token, key) and removes it when it ends. `find(project)` drops files of dead processes, asks each server to
+prove the key on `/api/hello` (public, tells only the proof and the version), then reads its `/api/state` with the token,
+never through a proxy; a server of another version or with another project open is not used.
 
 ## Logs and bug reports (log.py, bug_report.py)
 

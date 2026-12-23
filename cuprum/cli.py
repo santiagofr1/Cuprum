@@ -106,10 +106,18 @@ def _write(path, text):
         raise Failure(f"cannot write {path}: {e}") from None
 
 
-def serve(session, port=PORT, no_browser=False):
-    """The web interface, until Ctrl-C."""
-    from .api.http import make_server
+def serve(session, port=PORT, no_browser=False, reuse=False):
+    """The web interface, until Ctrl-C. With `reuse`, a server that already has the project open is used instead."""
+    from . import instances
     project = session.project
+    if reuse and project:
+        url = instances.find(project)
+        if url:
+            print(f"Cuprum is already open: {url}", flush=True)
+            if not no_browser:
+                webbrowser.open(url)
+            return OK
+    from .api.http import make_server
     if project:
         with _loading(session):
             session.open_project(project, remember=True)
@@ -119,10 +127,13 @@ def serve(session, port=PORT, no_browser=False):
         raise Failure(str(e)) from None
     print(f"Cuprum: {server.url}", flush=True)      # the only place the token is shown
     log.info("serving on port %d", server.server_address[1])
-    if not no_browser:
-        webbrowser.open(server.url)
+    findable = contextlib.nullcontext() if os.environ.get("CUPRUM_BIND") else \
+        instances.registered(server.server_address[1], server.token, server.key)        # nobody looks into a container
     try:
-        server.serve_forever()
+        with findable:
+            if not no_browser:
+                webbrowser.open(server.url)
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
@@ -343,9 +354,10 @@ def _with_project(action, project, *args):
 @app.command("open")
 def open_command(project: Annotated[Optional[str], typer.Argument(metavar="[PROJECT]", help="omit to pick one in the browser")] = None,
                  port: Annotated[int, typer.Option(help="if busy, the next 20 are tried")] = PORT,
-                 no_browser: Annotated[bool, typer.Option("--no-browser", help="do not open the browser")] = False):
+                 no_browser: Annotated[bool, typer.Option("--no-browser", help="do not open the browser")] = False,
+                 reuse: Annotated[bool, typer.Option("--reuse", help="if Cuprum already has PROJECT open, show that one")] = False):
     """Open the web interface."""
-    _with_project(serve, project, port, no_browser)
+    _with_project(serve, project, port, no_browser, reuse)
 
 
 @app.command("run")
@@ -413,6 +425,28 @@ def bug_report_command(project: Annotated[Optional[str], typer.Argument(metavar=
                        board: Annotated[bool, typer.Option("--board", help="add the board snapshot, which holds your design")] = False):
     """Zip the logs, versions and settings to attach to a bug report."""
     _do(lambda: make_bug_report(open_session(project), output, board))
+
+
+plugin = typer.Typer(help="The KiCad plugin: a \"Check with Cuprum\" button in the PCB editor.", add_completion=False,
+                     rich_markup_mode=None, no_args_is_help=True)
+app.add_typer(plugin, name="plugin")
+
+
+def install_plugin(folder=None):
+    from . import kicad_install
+    try:
+        path = kicad_install.install(folder)
+    except (OSError, ValueError) as e:
+        raise Failure(str(e)) from None
+    print(f"Plugin installed: {path}\n{kicad_install.NEXT}")
+    return OK
+
+
+@plugin.command("install")
+def plugin_install_command(folder: Annotated[Optional[str], typer.Option("--dir", metavar="FOLDER",
+                                             help="KiCad's plugins folder (default: that of KiCad 10 for this user)")] = None):
+    """Install it into KiCad, set to run this Cuprum."""
+    _do(install_plugin, folder)
 
 
 @app.command("mcp")

@@ -569,5 +569,20 @@ class Resistance(Model):
     maps: List[ResistanceMap]
 
 
+# ---- KiCad ----
+class KiCadStatus(Model):
+    available: bool                                 # the board of this project is open in a reachable KiCad
+    reason: Optional[str]                           # why not
+
+
+class KiCadShowRequest(Model):
+    id: str                                         # of a finding
+    run: str = "latest"
+
+
+class KiCadShown(Model):
+    selected: int
+
+
 # what no route names by itself: request bodies (read by hand, for the messages) and events
-EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, ProgressEvent, CheckEvent, DoneEvent)
+EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, ProgressEvent, CheckEvent, DoneEvent)

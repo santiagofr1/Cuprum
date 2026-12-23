@@ -2,7 +2,7 @@
 
 The server is on loopback, which other web pages open in the same browser and other users of the same computer can reach
 too. So: `Host` must be this server (a rebound DNS name is refused), an `Origin` must be this server, everything but the
-static files of the page needs the session token (cookie or `Authorization: token <t>`), and a body must be JSON.
+static files of the page (and /api/hello, which tells nothing of the project: instances.py) needs the session token (cookie or `Authorization: token <t>`), and a body must be JSON.
 """
 import hmac
 import json
@@ -81,7 +81,7 @@ class Guard:
                 if not self._matches(given[0]):
                     return await _refuse(send, 401, NO_TOKEN)
                 return await self._log_in(send, [(k, v) for k, v in query if k != "token"])
-        public = method in ("GET", "HEAD") and (path == "/" or path.startswith("/static/"))
+        public = method in ("GET", "HEAD") and (path in ("/", "/api/hello") or path.startswith("/static/"))
         if not public and not self._authorized(headers):
             return await _refuse(send, 401, NO_TOKEN)
 

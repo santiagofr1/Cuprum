@@ -77,5 +77,5 @@ def main(argv):
     try:
         return min(_run(args), 1)
     except cli.Failure as e:
-        print(f"Cuprum: {e}", file=sys.stderr)
+        cli.failed(e)
         return 1

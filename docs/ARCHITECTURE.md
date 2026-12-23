@@ -257,6 +257,7 @@ cuprum snapshot PROJECT -o board.cuprum
 cuprum report PROJECT [-o FILE]
 cuprum resistance|list|validate|import-kipi PROJECT ...
 cuprum mcp [PROJECT]
+cuprum bug-report [PROJECT] [-o FILE] [--board]
 cuprum plugin install    # to come (#72)
 ```
 

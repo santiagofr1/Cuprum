@@ -177,6 +177,8 @@ def test_docker_wrapper_reads_the_subcommands(tmp_path):
     got = docker(tmp_path, "run", "Mini", "--watch", "--format", "json", "-o", "Mini/w.json")[2]
     assert got == ["run", p, "--watch", "--format", "json", "-o", f"{p}/w.json"]       # written by each run, not at the end
 
+    got = docker(tmp_path, "bug-report", "Mini", "--board")[2]                           # in the mounted folder
+    assert got[:4] == ["bug-report", p, "--board", "-o"] and got[4].startswith(f"{tmp_path.resolve()}/work/cuprum-bug-report-")
     assert docker(tmp_path, "snapshot", "Mini", "-o", "Mini/m.cuprum")[2] == ["snapshot", p, "-o", f"{p}/m.cuprum"]
     assert docker(tmp_path, "resistance", "Mini", "J1.1", "J2.1")[2] == ["resistance", p, "J1.1", "J2.1"]
     assert docker(tmp_path, "import-kipi", "Mini", "Mini/a.yml")[2] == ["import-kipi", p, f"{p}/a.yml"]

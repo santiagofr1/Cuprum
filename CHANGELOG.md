@@ -14,6 +14,8 @@
 
 ### Added
 
+- A log of every session in Cuprum's data folder, and `cuprum bug-report` (or "Report a bug" in the page): a zip with the logs,
+  versions, system and `cuprum.toml`, without the session token, names or folders of the person; the board only when asked.
 - Run on save: a box in the Run tab (and `run --watch` on the command line) runs the checks again every time the board or a
   schematic sheet is saved with changes, in quick mode unless Full is chosen; the page shows the new results by itself.
 - A saved change in a sheet kept in a sub-folder is now read again.

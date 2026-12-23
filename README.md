@@ -47,6 +47,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
 ./cuprum.sh list <project>                   # nets, pads, parts and inferred values as JSON
 ./cuprum.sh validate <project>               # check cuprum.toml
+./cuprum.sh bug-report <project>             # zip of logs, versions and cuprum.toml to attach to an issue
 ./cuprum.sh import-kipi <project> board.kipi-setup.yml  # power tree of a KiPI setup into cuprum.toml, as proposed values
 ```
 
@@ -59,6 +60,16 @@ The first run creates a `.venv` and installs `requirements.txt`. The page opens 
 `http://127.0.0.1:8765` (`open --port`, `--no-browser`). Cuprum prints that address with a session token
 (`/?token=...`): open it, once per browser, if the page was not opened for you; without it nothing is served. The picker searches for projects, lists
 the recent ones and browses folders.
+
+### Reporting a bug
+
+"Report a bug" in the page, or `cuprum bug-report [project]`, writes a zip with the logs of the last five sessions, the
+versions of Cuprum, KiCad and the Python packages, the operating system and `cuprum.toml`. The session token, e-mail addresses,
+your user and computer names and your folders are taken out of those files; look through them anyway, since names of nets,
+parts and files of the project can appear. `--board` (a box in the page) adds the board snapshot, **which holds your design**.
+
+The logs are in `~/.local/share/cuprum/logs` (Windows: `%LOCALAPPDATA%\Cuprum\logs`; macOS:
+`~/Library/Application Support/Cuprum/logs`), one per session, the last ten kept. `CUPRUM_DATA_DIR` moves that folder.
 
 ### Scripts and CI
 

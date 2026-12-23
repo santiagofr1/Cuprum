@@ -1,6 +1,7 @@
 """One run: plans it, has the engine carry it out and saves the results."""
 import collections
 import json
+import logging
 import threading
 import time
 import traceback
@@ -31,6 +32,7 @@ STATUS_LABEL = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "info": "INFO", 
 NOT_SELECTED = "Not selected"
 NOT_QUICK = "Not part of the quick run"
 NOTHING_SELECTED = "No checks selected"
+log = logging.getLogger("cuprum.run")
 
 
 @dataclass
@@ -139,6 +141,8 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     ctx.cases()
 
     def add(check, res, elapsed=0.0, kept=False, took=None):
+        if res.data and res.data.get("traceback"):
+            log.error("check %s: %s\n%s", check.id, res.summary, res.data["traceback"])
         if check.id == first_current:
             sources = {c.name: source_of(c, "injections") for c in ctx.raw.declared.currents}
             res.findings += [Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", sources[name])])
@@ -212,6 +216,7 @@ def report_of(project, results, inp, config):
         board = json.loads(inp.board_json) if inp.board_json else board_to_json(project, inp.board)
         return report.build(project.name, results, board, config, store=store_of(project))
     except Exception:
+        log.exception("could not build the report")
         traceback.print_exc()
 
 

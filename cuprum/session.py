@@ -8,14 +8,18 @@ the declared values it started with, so settings can be read and saved meanwhile
 import base64
 import gzip
 import json
+import logging
+import os
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, export, kipi, picker, resistance, results, settings_patch
+from . import agents, bug_report, export, kipi, picker, resistance, results, settings_patch
+from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
 from .checks import all_checks, selection
@@ -26,7 +30,7 @@ from .infer import infer
 from .ingest import load_board
 from .ingest.snapshot import save as save_snapshot
 from .model.settings import TREE, declared_from_dict
-from .project import SNAPSHOT, Project, find_project
+from .project import SNAPSHOT, Project, ProjectError, find_project
 from .results import PROBLEM, REPORT, NoResults, results_dir, run_folder  # noqa: F401  (NoResults: part of the API)
 from .runner import NOTHING_SELECTED, RunInput, check_plan, new_run_id, run_all, store_of
 from .schematic import _stamp, load_netlist, parse_value
@@ -35,6 +39,7 @@ from .watch import INTERVAL_S, SETTLE_S, Watcher
 
 MODES = ("full", "quick")
 KEEPALIVE_S = 15
+log = logging.getLogger("cuprum.session")
 CONFLICT = "cuprum.toml changed outside this page. Reload it to see the changes; what you have not saved is lost."
 
 
@@ -74,12 +79,15 @@ class State:
     @classmethod
     def load(cls, project, cache=False):
         """`cache`: keep what was read in the results folder even when there is none yet."""
-        mtime = project.pcb.stat().st_mtime
+        mtime, started = project.pcb.stat().st_mtime, time.monotonic()
+        session_log.private(project.dir)
         board = load_board(project.pcb, store_of(project, create=cache))
         raw = json.dumps(board_to_json(project, board), separators=(",", ":")).encode()
         st = cls(project, board, board_facts(board), raw, gzip.compress(raw, 5), mtime)
         st.reinfer()
         st.results = results.latest(project)
+        log.info("read %s in %.2f s: %d layers, %d nets", project.pcb.name, time.monotonic() - started,
+                 len(board.layer_names), len(board.nets))
         return st
 
     def reinfer(self):
@@ -155,6 +163,11 @@ class Job:
         threading.Thread(target=self._work, daemon=True).start()
 
     def _emit(self, kind, data):
+        if kind == "check" and data["status"] != "notrun":
+            log.info("check %s: %s in %.2f s%s", data["id"], data["status"], data["elapsed_s"], " (kept)" if data["kept"] else "")
+        elif kind == "done":
+            log.info("run %s ended%s", self.id, ": cancelled" if data.get("cancelled") else
+                     f" with an error" if data.get("error") else f" in {data.get('elapsed_s')} s: {data.get('counts')}")
         with self._cond:
             self._events.append((kind, data))
             if kind == "done":
@@ -173,6 +186,7 @@ class Job:
             self.result = run_all(st.project, st.run_input(), emit, self._cancel, self.selected, self.id, self.jobs, self.mode)
         except Exception as e:
             self.error = e
+            log.exception("run %s failed", self.id)
             self._emit("done", {"id": self.id, "error": str(e)})
         finally:
             if not self.finished:
@@ -293,10 +307,19 @@ class Session:
         """Make a project (a path or a Project) current and return it; `remember` puts it in the recent list.
         Raises ProjectError, Busy while a run is active, or what reading the board raises."""
         self._check_idle()
-        project = path if isinstance(path, Project) else find_project(path)
+        try:
+            project = path if isinstance(path, Project) else find_project(path)
+        except ProjectError:
+            session_log.private(os.path.abspath(path))     # the message names it
+            raise
+        session_log.private(project.dir)
         with self.lock:
             self._check_idle()
-            self.state = State.load(project) if load else None
+            try:
+                self.state = State.load(project) if load else None
+            except Exception:
+                log.exception("could not read %s", project.pcb.name)
+                raise
             self._project = project
         self.unwatch()              # run on save was asked for the project before
         if remember:
@@ -515,6 +538,7 @@ class Session:
             if not chosen:
                 raise ValueError(NOTHING_SELECTED)
             self.job = Job(self, chosen, mode, jobs)
+            log.info("run %s started: %s, %d checks", self.job.id, mode, len(chosen))
             self.job.start()
             return self.job
 
@@ -641,6 +665,13 @@ class Session:
         if not str(path).endswith(SNAPSHOT):
             raise ValueError(f"A snapshot file name ends in {SNAPSHOT}")
         save_snapshot(path, load_board(project.pcb), load_netlist(project))
+
+    def bug_report(self, path, board=False):
+        """Write the zip to attach to a bug report and return the names of what is in it. `board` adds the snapshot, which
+        holds the design; it needs a project."""
+        if board:
+            self._need_project()
+        return bug_report.write(path, self.project, self.snapshot if board else None)
 
     def list_board(self):
         """The nets with their pads, the parts and everything inferred (agents.list_project). Writes nothing."""

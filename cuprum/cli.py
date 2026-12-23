@@ -6,10 +6,12 @@ Exit codes: 0 done and nothing to report; 1 the board or cuprum.toml has problem
 that cannot be read, a file that cannot be written); 130 interrupted."""
 import contextlib
 import json
+import logging
 import os
 import queue
 import re
 import sys
+import time
 import webbrowser
 from enum import Enum
 from pathlib import Path
@@ -17,11 +19,13 @@ from typing import Annotated, List, Optional
 
 import typer
 
+from . import log as session_log
 from .project import SNAPSHOT, ProjectError
 from .version import version_line
 
 OK, FINDINGS, ERROR, INTERRUPTED = 0, 1, 2, 130
 PORT = 8765
+log = logging.getLogger("cuprum.cli")
 
 
 class Failure(Exception):
@@ -114,6 +118,7 @@ def serve(session, port=PORT, no_browser=False):
     except (ValueError, OSError) as e:  # CUPRUM_TOKEN, no free port
         raise Failure(str(e)) from None
     print(f"Cuprum: {server.url}", flush=True)      # the only place the token is shown
+    log.info("serving on port %d", server.server_address[1])
     if not no_browser:
         webbrowser.open(server.url)
     try:
@@ -279,6 +284,31 @@ def import_kipi(session, path):
     return FINDINGS if check["errors"] or check["power_tree_errors"] else OK
 
 
+def make_bug_report(session, output=None, board=False):
+    """The zip to attach to a bug report."""
+    from . import bug_report
+    if board and not session.project:
+        raise Failure("--board needs a PROJECT")
+    output = output or bug_report.file_name()
+    _writable(output)
+    try:
+        with only_document():
+            names = session.bug_report(output, board)
+    except Exception as e:
+        raise Failure(f"could not make the bug report: {e}") from None
+    print(f"Bug report: {output}")
+    print("".join(f"  {n}\n" for n in names), end="")
+    if board:
+        print(f"Warning: {bug_report.BOARD_WARNING}")
+    print(f"{bug_report.REVIEW}\nAttach it to an issue: {bug_report.ISSUES}")
+    return OK
+
+
+def failed(e):
+    log.error("%s", e)
+    print(f"Cuprum: {e}", file=sys.stderr)
+
+
 # ---------------------------------------------------------------- the subcommands
 HELP = """Checks a KiCad 10 project the way a bench test would.
 
@@ -299,7 +329,7 @@ def _do(action, *args):
     try:
         code = action(*args)
     except Failure as e:
-        print(f"Cuprum: {e}", file=sys.stderr)
+        failed(e)
         code = ERROR
     except KeyboardInterrupt:
         code = INTERRUPTED
@@ -377,6 +407,14 @@ def import_kipi_command(project: Project,
     _with_project(import_kipi, project, setup)
 
 
+@app.command("bug-report")
+def bug_report_command(project: Annotated[Optional[str], typer.Argument(metavar="[PROJECT]", help="adds its cuprum.toml")] = None,
+                       output: Output = None,
+                       board: Annotated[bool, typer.Option("--board", help="add the board snapshot, which holds your design")] = False):
+    """Zip the logs, versions and settings to attach to a bug report."""
+    _do(lambda: make_bug_report(open_session(project), output, board))
+
+
 @app.command("mcp")
 def mcp_command(project: Annotated[Optional[str], typer.Argument(metavar="[PROJECT]", help="open it at start; "
                                    "without it the client calls open_project")] = None):
@@ -400,6 +438,30 @@ def _root(version: Annotated[bool, typer.Option("--version", help="show the vers
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else [str(a) for a in argv]
     argv = [" " + a if re.match(r"-[\d.]+,", a) else a for a in argv]      # a point with a negative x is not an option
+    session_log.start()
+    log.info("command: cuprum %s", " ".join(_logged(a) for a in argv))
+    started = time.monotonic()
+    try:
+        code = _main(argv)
+    except SystemExit as e:                                               # argparse of the old forms
+        log.info("exit %s", e.code)
+        raise
+    except Exception:
+        log.exception("unexpected error")
+        raise
+    log.info("exit %s after %.2f s", code, time.monotonic() - started)
+    return code
+
+
+def _logged(arg):
+    """An argument as the log keeps it: a path only by the name of the file."""
+    option, eq, value = arg.partition("=") if arg.startswith("--") else ("", "", arg)
+    if "/" in value or os.sep in value or os.path.exists(value):
+        value = ".../" + Path(value).resolve().name
+    return option + eq + value
+
+
+def _main(argv):
     command = typer.main.get_command(app)
     if argv and (argv[0] in command.commands or argv[0] in ("-h", "--help")):
         try:

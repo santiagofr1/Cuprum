@@ -1,6 +1,9 @@
 """With `pytest -n N` (pytest-xdist) each worker keeps to its share of the cores: the numeric libraries would otherwise start
 one thread per core in every worker."""
+import atexit
 import os
+import shutil
+import tempfile
 import urllib.request
 
 import pytest
@@ -11,6 +14,10 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(name, str(max(1, (os.cpu_count() or 1) // workers)))
+
+# Logs never go to the data folder of the person who runs the tests (programs the tests start inherit this).
+os.environ["CUPRUM_DATA_DIR"] = tempfile.mkdtemp(prefix="cuprum-test-data-")
+atexit.register(shutil.rmtree, os.environ["CUPRUM_DATA_DIR"], True)
 
 # Runs stay in the process of the test, which may have replaced a check; test_engine.py asks for workers where it wants them.
 os.environ["CUPRUM_JOBS"] = "1"

@@ -2,9 +2,11 @@
 uvicorn). Bound to 127.0.0.1 only; security.py says who may talk to it."""
 import asyncio
 import json
+import logging
 import mimetypes
 import os
 import socket
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -18,7 +20,8 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
-from .. import __version__, picker
+from .. import __version__, bug_report, picker
+from .. import log as session_log
 from ..model.settings import json_schema
 from ..project import ProjectError
 from ..roots import OutsideRoots
@@ -30,6 +33,7 @@ from .security import Guard, cookie_name, session_token
 WEB = (Path(__file__).parent.parent / "web").resolve()
 POLL_S = 0.05                       # how often a stream of events looks for new ones
 REF = "#/components/schemas/"
+log = logging.getLogger("cuprum.web")
 mimetypes.add_type("text/javascript", ".js")
 
 
@@ -79,6 +83,8 @@ def create_app(session, token, port, stopping=lambda: False):
     app = FastAPI(title="Cuprum", version=__version__, docs_url=None, redoc_url=None,     # no pages that load from a CDN
                   redirect_slashes=False, generate_unique_id_function=lambda route: route.name)
     app.add_middleware(Guard, token=token, port=port)
+    app.add_middleware(Logged)                          # outside Guard: what it refuses is noted too
+    session_log.secret(token)
 
     def loaded():
         if session.state is None:
@@ -121,6 +127,25 @@ def create_app(session, token, port, stopping=lambda: False):
     @app.get("/static/{rel:path}", include_in_schema=False)
     def static_file(rel: str):
         return static(rel)
+
+    @app.post("/api/bug-report", response_class=Response, openapi_extra=_takes("BugReportRequest", required=False),
+              responses=_gives(None, 400, 409, description="The zip to attach to a bug report", content={"application/zip": {}}))
+    def make_bug_report(body: bytes = Depends(raw_body)):
+        raw = _parsed(body)
+        if raw is None or not isinstance(raw.get("board", False), bool):
+            return error(400, 'The body must be {"board": true or false}')
+        if raw.get("board") and session.project is None:
+            return error(409, "No project loaded")
+        name = bug_report.file_name()
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / name
+            try:
+                session.bug_report(file, raw.get("board", False))
+            except Exception as e:
+                log.exception("bug report")
+                return error(400, f"Could not make the report: {e}")
+            data = file.read_bytes()
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     # ---- projects ----
     @app.get("/api/state", responses=_gives(m.AppState))
@@ -325,6 +350,30 @@ def create_app(session, token, port, stopping=lambda: False):
 
     app.openapi = lambda: _openapi(app, port)
     return app
+
+
+class Logged:
+    """Notes what changes something or fails: method, path (never the query, which may carry the token), status and time."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        method, path, started, status = scope["method"], scope["path"], time.monotonic(), []
+
+        async def noted(message):
+            if message["type"] == "http.response.start":
+                status.append(message["status"])
+            await send(message)
+        try:
+            await self.app(scope, receive, noted)
+        except Exception:
+            log.exception("%s %s failed", method, path)
+            raise
+        if method not in ("GET", "HEAD") or status and status[0] >= 500:
+            log.info("%s %s: %s in %.2f s", method, path, status[0] if status else "no answer", time.monotonic() - started)
 
 
 async def _events(job, stopping):

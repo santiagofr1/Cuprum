@@ -34,7 +34,7 @@ if [ "$use_docker" = 1 ]; then
   cmd=""                                                             # the subcommand; none in the old forms
   case "${1:-}" in
     open) cmd="$1"; passed+=("$1"); shift ;;
-    run|snapshot|report|resistance|list|validate|import-kipi|mcp) cmd="$1"; run=1; passed+=("$1"); shift ;;
+    run|snapshot|report|resistance|list|validate|import-kipi|bug-report|mcp) cmd="$1"; run=1; passed+=("$1"); shift ;;
   esac
   for a in "$@"; do
     case "$prev" in
@@ -88,6 +88,11 @@ if [ "$use_docker" = 1 ]; then
     echo "Cuprum: give a project, or set CUPRUM_PROJECTS to the folder that holds your projects." >&2
     exit 1
   fi
+  if [ "$cmd" = bug-report ] && [ -z "$written" ]; then           # where the person is, if the container sees it
+    written="$(absolute "cuprum-bug-report-$(date +%Y%m%d-%H%M%S).zip")"
+    [[ "$written" == "$mount"/* ]] || written="$mount/$(basename -- "$written")"
+    set -- "$@" -o "$written"
+  fi
   if [ -n "$written" ] && [[ "$written" != "$mount"/* ]]; then
     echo "Cuprum: with --docker, write inside $mount: the container sees nothing else" >&2
     exit 2
@@ -132,6 +137,7 @@ if [ "$use_docker" = 1 ]; then
   fi
   docker_run=(docker run --rm --init "${tty[@]+"${tty[@]}"}" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
     --memory "${CUPRUM_MEMORY:-6g}" "${publish[@]+"${publish[@]}"}" -e CUPRUM_ROOTS="$mount" \
+    -e CUPRUM_DATA_DIR=/home/cuprum/.config/cuprum \
     -v "$mount:$mount" -v "$recents:/home/cuprum/.config/cuprum" cuprum:local "$@")
   [ -n "$output" ] || exec "${docker_run[@]}"
   document="$(mktemp)"

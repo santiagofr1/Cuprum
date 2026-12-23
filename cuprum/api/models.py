@@ -386,6 +386,10 @@ class WatchRequest(Model):
     mode: Mode = "quick"
 
 
+class BugReportRequest(Model):
+    board: bool = False                             # add the snapshot, which holds the design
+
+
 class Watch(Model):
     enabled: bool                                   # run on save is on
     mode: Mode
@@ -566,4 +570,4 @@ class Resistance(Model):
 
 
 # what no route names by itself: request bodies (read by hand, for the messages) and events
-EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, ResistanceRequest, ProgressEvent, CheckEvent, DoneEvent)
+EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, ProgressEvent, CheckEvent, DoneEvent)

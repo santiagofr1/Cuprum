@@ -207,6 +207,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
 | GET | `/api/watch` | run on save: `{enabled, mode, run_id, running, board, error}`; `run_id` is the last run of the project, started by anyone, and `board` changes when the board was read again |
 | PUT | `/api/watch` | body `{enabled, mode: "quick" \| "full"}` (quick by default): turns run on save on or off, returns the same |
+| POST | `/api/bug-report` | body `{board: bool}` (false by default): the bug report zip as a download; 409 for `board` without a project |
 | GET | `/api/results` | the runs kept, newest first: `[{id, version, project, started, elapsed_s, mode, counts}]` |
 | GET | `/api/results/<id>` | a whole run in one JSON, maps included (`latest` is the newest one, here and below); 404 when there is none |
 | GET | `/api/results/<id>/summary` | the run without findings (`n_findings: {severity: n}` in each row) nor pictures |
@@ -243,6 +244,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `maps(run)`, `map_picture(id, run)` | the maps of a run with their scale; one as a PNG over the board (`report_static.map_picture`) |
 | `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
 | `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
+| `bug_report(path, board)` | the zip of "Logs and bug reports" |
 | `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
 
 **Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
@@ -276,6 +278,26 @@ The Run tab has the box and the mode; while it is on, the page asks `/api/watch`
 through its events, and reads the board again when it changed. `run --watch` runs once and then after every save until Ctrl-C
 (exit 0); a machine format needs `-o`, written again by each run. The same file list decides when the schematic is inferred
 again (`_stamp`).
+
+## Logs and bug reports (log.py, bug_report.py)
+
+Each process started through the command line (web server, `run`, `mcp`, ...) writes `logs/<date>-<pid>.log` in the data folder:
+`CUPRUM_DATA_DIR`, else `$XDG_DATA_HOME/cuprum` (`~/.local/share/cuprum`), `%LOCALAPPDATA%\Cuprum` on Windows,
+`~/Library/Application Support/Cuprum` on macOS; with `--docker`, the folder of the recent projects. A file rotates at 1 MB (two
+older kept) and the last ten sessions are kept. It holds the version and system, the command and its exit code, the boards read,
+each run with the status and time of its checks, the requests that change something or fail (never the query) and the
+tracebacks. The `cuprum` logger does not propagate, so nothing goes to the terminal or to the MCP protocol.
+
+Lines are redacted as they are written (`log.redact`): the session token, e-mail addresses, the user's login and full name, the
+computer's name, the folder of each project opened (`<project>`) and Cuprum's own (`<cuprum>`); of any other path in a home
+folder, under `/media`, `/mnt`, `/srv`, `/data`, `/projects`, `/Volumes` or on a Windows drive only the file name stays (from
+`site-packages` on for a library).
+Names of nets, parts and project files are part of the board and stay.
+
+`cuprum bug-report [PROJECT] [-o FILE] [--board]`, `POST /api/bug-report` and `Session.bug_report` zip `README.txt`,
+`versions.txt` (Cuprum, Python, kicad-cli, ngspice, every Python package), `system.txt`, the logs of the last five sessions,
+the project's `cuprum.toml`, redacted again, and only on request `board.cuprum` (the snapshot: the design, unredacted).
+`tests/conftest.py` points `CUPRUM_DATA_DIR` at a temporary folder.
 
 ## Engine
 

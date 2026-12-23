@@ -95,7 +95,7 @@ describe("the run", () => {
   });
 
   it("maps the tabs of the classic form to those of Setup", () => {
-    expect([0, 1, 2, 3, null].map(setupTab)).toEqual([1, 2, 4, 3, null]);
+    expect([0, 1, 2, 3, null].map(setupTab)).toEqual([1, 2, 6, 3, null]);
   });
 });
 

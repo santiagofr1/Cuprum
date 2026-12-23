@@ -10,7 +10,7 @@
     why: "proposed by an agent or an accepted suggestion: change it, or confirm it and save",
   };
 
-  let { table, keys }: { table: Path; keys: string[] } = $props();
+  let { table, keys, tabindex }: { table: Path; keys: string[]; tabindex?: number } = $props();
 
   const marked = $derived(keys.filter((k) => isProposed(settings.draft, [...table, k])));
   const shown = (key: string) => {
@@ -29,6 +29,6 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="hidden-mark small" onclick={(e) => e.stopPropagation()}>
     <span class="mono">{key} {shown(key)}</span>
-    <ProvenanceChip source="proposed" why={STRINGS.why} label={key} onconfirm={() => unmark(settings.draft, [...table, key])} />
+    <ProvenanceChip source="proposed" why={STRINGS.why} label={key} {tabindex} onconfirm={() => unmark(settings.draft, [...table, key])} />
   </div>
 {/each}

@@ -194,6 +194,16 @@ export function unsetPath(draft: Draft, path: Path): void {
   if (parent) delete parent[path[path.length - 1]];
 }
 
+/** Back to what a path held, with the proposed mark it had. */
+export function restore(draft: Draft, path: Path, value: unknown, proposed: boolean): void {
+  if (value === undefined) unsetPath(draft, path);
+  else setPath(draft, path, value);
+  if (!proposed || isProposed(draft, path)) return;
+  const { table, key } = markAt(path);
+  const t = getPath(draft, table) as Table | undefined;
+  if (t) t.proposed = [...(t.proposed ?? []), key];
+}
+
 /** "Confirm" of one field: no longer proposed, and a value only the server has is now declared. */
 export function confirmValue(draft: Draft, path: Path, state: State): void {
   if (isProposed(draft, path)) unmark(draft, path);
@@ -245,6 +255,7 @@ export const P = {
   net: (n: string, k: string) => `nets."${n}".${k}`,
   part: (r: string, k: string) => `parts.${r}.${k}`,
   heatsink: (n: string, k: string) => `heatsinks.${n}.${k}`,
+  load: (n: string, k: string) => `loads.${n}.${k}`,
   cur: (i: number, rest = "") => `currents[${i}]${rest}`,
   inj: (i: number, j: number, rest = "") => `currents[${i}].injections[${j}]${rest}`,
 };

@@ -518,7 +518,7 @@ missing, Review has the worst status of the checks).
   `BugReportDialog`. Below 900 px the steps become a row, the inspector drops below the board and the layer panel starts closed.
 - `window.cuprum.viewer` is the drawing, for the browser tests.
 - Setup (`src/settings/`, `src/components/settings/`): the power tree (below) and the forms of `web/form*.js` in tabs
-  (Environment, Nets, Parts, Currents) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of those forms without DOM
+  (Environment, Nets, Parts, Loads, Heatsinks, Currents) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of those forms without DOM
   (unit tested): the body of `PUT /api/config` is the same, key by key, and `tests/test_ui_new_setup.py` compares the files
   both interfaces write. `store.svelte.ts` holds what the server said, the draft, the errors by path and the unsaved state;
   an unsaved draft survives a board reload, and opening another project or closing the tab asks first. `Field.svelte` takes
@@ -526,6 +526,14 @@ missing, Review has the worst status of the checks).
   schemas of `openapi.json` (`scripts/gen-schema.mjs`); labels are in the components. `ProvenanceChip.svelte` says the
   source in words, with the why in a tooltip (hover and focus) and a Confirm button on proposed and inferred values.
   `ResistanceTool.svelte` is among the board tools.
+- Tables (#91): Nets, Parts, Loads and Heatsinks are `DataGrid.svelte` (no grid library), an ARIA grid with one tab stop.
+  `grid.ts`, without DOM and unit tested, holds the selection, the tab-separated text, what each kind of cell accepts
+  (numbers with `.` and the limits of `schema.json`, choices, booleans, pads of one net, a current or `scenario=amps`
+  pairs), sort and filter. `GridCell.svelte` writes to the same draft as the forms; a refused text is kept in
+  `settings.cellErrors` (shown in the cell, until it is fixed, undone or the settings are read again) and the draft keeps
+  its value, so a save writes that value. Rows move only when the filter, the sort or the list of rows changes. In a cell,
+  Enter or F2 edits, Space reaches its buttons, Delete empties the selection and Ctrl+Enter confirms it. Loads are added
+  and removed in the Power tree.
 - Power tree (default tab, `PowerTreeTab.svelte`, Svelte Flow bundled into `app.js` and `app.css`): four columns, Sources,
   Regulators, Series links, Loads. `treeLayout.ts` places the blocks (children in the order of their parents, no dragging);
   `tree.ts` says which blocks there are (those of `POST /api/tree`, the declared entries it lacks and the inferred regulators

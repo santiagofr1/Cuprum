@@ -42,7 +42,7 @@ export const STATUSES = ["fail", "warn", "pass", "info", "skipped", "notrun"] as
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
 
 /** The tabs of the classic form a need names, as tabs of Setup: Environment, Nets, Currents, Parts. */
-const SETUP_TAB = [1, 2, 4, 3];
+const SETUP_TAB = [1, 2, 6, 3];
 export const setupTab = (classic: number | null | undefined): number | null =>
   classic === null || classic === undefined ? null : (SETUP_TAB[classic] ?? null);
 

@@ -38,14 +38,14 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
 
 ### 1 · Setup
 
-- Tabs: **Power tree** (default), **Parts**, **Nets**, **Environment**, **Stackup**.
+- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**.
 - **Power tree**: four columns, Sources → Regulators → Series links → Loads. A block shows its name,
   one line of values and its provenance chip. Clicking it rings its pins on the board and fills the
   inspector with every field (value, chip, why) and the actions **Confirm values** and
   **Show in KiCad**. Regulators show their computed input current.
 - **What is missing**: in the inspector under the selection, each missing value with the checks it
   unlocks ("Fan current (J2): unlocks Thermal map and DC drop on +12V"). The step nav shows the count.
-- **Parts, Nets, Environment**: spreadsheet-style tables (#91), one row per item, a chip per value;
+- **Parts, Nets, Loads, Heatsinks**: spreadsheet-style tables (#91), one row per item, a chip per value;
   pasting a range from a spreadsheet fills cells.
 - **Stackup**: cross-section to scale, copper exaggerated, every layer with thickness, material, εr,
   conductivity and provenance; "Use the board's stackup" unticked turns it into a what-if (#44, #94).

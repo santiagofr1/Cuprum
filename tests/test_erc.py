@@ -201,7 +201,7 @@ def shown(page):
 
 
 def clear_by_clicking_away(page):
-    page.locator("#viewer .view-tools button", has_text="Fit").click()       # Fit, then the corner below the board
+    page.get_by_role("button", name="Fit", exact=True).click()       # Fit, then the corner below the board
     box = page.locator("#viewer svg").bounding_box()
     page.mouse.click(box["x"] + 4, box["y"] + box["height"] - 4)
 
@@ -234,10 +234,10 @@ def exercise(page, rows, shot):
 
 @need_cli
 def test_erc_findings_in_the_app(browser, app):
+    from ui_new_common import group, ready
     page = open_page(browser, app[0])
-    page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=90000)
-    page.locator("#tabs button", has_text="Run").click()
-    page.click("#view-nav button[data-view='Integrity']")
+    ready(page)
+    group(page, "Integrity")
     page.wait_for_selector("#findings .finding")
     exercise(page, page.locator("#findings .finding"), "cuprum_erc_finding.png")
     page.close()

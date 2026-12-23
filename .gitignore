@@ -6,3 +6,4 @@ cuprum-results/
 .claude-flow/
 *.kicad_prl
 frontend/node_modules/
+visual-diff/

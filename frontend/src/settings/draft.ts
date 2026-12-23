@@ -1,5 +1,4 @@
-// The settings being edited: the structure of cuprum.toml, and what the forms do with it. A port of web/form.js: the
-// body of PUT /api/config must be the same, key by key.
+// The settings being edited: the structure of cuprum.toml, what the forms do with it and the body of PUT /api/config.
 import type { components } from "../api/schema";
 import type { WhatIf } from "../stackup/logic";
 

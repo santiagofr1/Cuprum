@@ -47,7 +47,7 @@ def app(tmp_path_factory):
         page.errors = []
         page.on("pageerror", lambda e: page.errors.append(str(e)))
         page.on("console", lambda m: page.errors.append(m.text) if m.type == "error" else None)
-        page.goto(base + "/new")
+        page.goto(base + "/")
         page.wait_for_selector("#add-source")
         yield page, folder / "cuprum.toml"
         browser.close()

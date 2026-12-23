@@ -53,7 +53,7 @@ def app(tmp_path_factory):
 
 
 def open_review(page, base):
-    page.goto(base + "/new")
+    page.goto(base + "/")
     page.wait_for_function("window.cuprum && window.cuprum.viewer.board", timeout=90000)
     page.locator(".work > nav button", has_text="Review").click()
     page.locator(".review-list #groups button[data-group='Voltage']").click()

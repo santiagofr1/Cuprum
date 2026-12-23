@@ -37,7 +37,7 @@ def app(tmp_path_factory):
         page.on("pageerror", lambda e: page.errors.append(str(e)))
         page.on("console", lambda m: page.errors.append(m.text) if m.type in ("error", "warning")
                 and not ("Failed to load resource" in m.text and "400" in m.text) else None)
-        page.goto(base + "/new")
+        page.goto(base + "/")
         page.wait_for_selector("#add-source")
         SHOTS.mkdir(parents=True, exist_ok=True)
         yield page, toml

@@ -133,7 +133,8 @@ Exit: web, CLI, MCP and plugin share `Session`; no logic lives in a client.
 
 The screens follow [UI.md](UI.md).
 
-Exit: the old `cuprum/web/*.js` and `report.js` are deleted.
+Exit: the old `cuprum/web/*.js` and `report.js` are deleted. Closed (#78): the interface is served at `/` and the report
+is built from its components.
 
 ## F6 · New checks
 

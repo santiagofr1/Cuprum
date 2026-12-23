@@ -1,6 +1,7 @@
-"""Self-contained HTML report: the viewer drawing code, the board and the results inline, no external requests."""
+"""The self-contained HTML report of a run (#10): the built page of frontend/src/report.html (script, styles and fonts
+inside) with the data of the run in it. It works from file:// and loads nothing."""
+import html
 import json
-import re
 from datetime import datetime
 from pathlib import Path
 
@@ -10,25 +11,17 @@ from .engine.store import MISS
 from .report_static import static_maps
 from .version import git_commit
 
-WEB = Path(__file__).parent / "web"
-SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py",       # what the page is built from
-           *(WEB / n for n in ("report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"))]
-
-
-def viewer_script():
-    """viewer.js, viewer_panel.js and groups.js as plain script: imports removed, each file in its own function scope."""
-    groups = re.sub(r"^export ", "", (WEB / "groups.js").read_text(), flags=re.M)
-    panel = re.sub(r"^export ", "", (WEB / "viewer_panel.js").read_text(), flags=re.M)
-    viewer = re.sub(r"^import .*\n", "", (WEB / "viewer.js").read_text(), flags=re.M)
-    viewer = re.sub(r"^export ", "", viewer, flags=re.M)
-    viewer = viewer.replace('"http://www.w3.org/2000/svg"', '"http:" + "//www.w3.org/2000/svg"')  # SVG namespace, not a request
-    return (f"const {{ buildPanel }} = (() => {{\n{panel}\nreturn {{ buildPanel }};\n}})();\n"
-            f"const {{ Viewer }} = (() => {{\n{viewer}\nreturn {{ Viewer, layerColor }};\n}})();\n"
-            f"const {{ balanceTable, budgetTable, groupSummary, powerTree, thermalTable }} = (() => {{\n{groups}\nreturn {{ balanceTable, budgetTable, groupSummary, powerTree, thermalTable }};\n}})();\n")
+DIST = Path(__file__).parent / "web" / "dist"
+TEMPLATE = DIST / "report.html"
+LICENSES = DIST / "THIRD-PARTY-LICENSES.txt"  # of the libraries and fonts the page carries: their terms ask for it
+# a report older than one of these was made by an older Cuprum
+SOURCES = [Path(__file__), Path(__file__).parent / "report_static.py", TEMPLATE, LICENSES]
+MARKER = "<!--cuprum-data-->"
 
 
 def _json(obj):
-    return json.dumps(obj, separators=(",", ":"), default=str).replace("</", "<\\/").replace("://", ":\\/\\/")
+    """JSON that is safe inside a <script> block: no "<", so no closing tag and no comment can start in it."""
+    return json.dumps(obj, separators=(",", ":"), default=str).replace("<", "\\u003c")
 
 
 def stale(path, results_path):
@@ -51,14 +44,42 @@ def _static(board, results, store):
 
 
 def build(project_name, results, board, config, commit=None, store=None):
-    """The report as one HTML string. `board` is the board JSON dict, `results` the results dict, `config` the merged config."""
-    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(), "version": __version__,
-            "static": _static(board, results, store)}
-    css = (WEB / "app.css").read_text() + "\n" + (WEB / "report.css").read_text()
-    data = "".join(f'<script type="application/json" id="{i}-data">{_json(o)}</script>\n'
-                   for i, o in (("board", board), ("results", results), ("config", config), ("meta", meta)))
-    return (f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Cuprum report · {project_name}</title>\n<style>\n{css}\n</style></head>\n"
-            f'<body class="report"><div id="report"></div>\n{data}'
-            f"<script>\n{viewer_script()}\n{(WEB / 'report.js').read_text()}\n</script></body></html>\n")
+    """HTML text of the report: `results` as written to results.json, `board` = geometry.board_to_json(), `config` the merged inputs."""
+    meta = {"project": project_name, "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "commit": commit or git_commit(),
+            "version": __version__, "static": _static(board, results, store)}
+    data = "\n".join(f'<script type="application/json" id="{name}-data">{_json(obj)}</script>'
+                     for name, obj in (("board", board), ("results", results), ("config", config), ("meta", meta)))
+    notices = LICENSES.read_text(encoding="utf-8").replace("</", "<\\/")
+    page = TEMPLATE.read_text(encoding="utf-8")
+    page = page.replace("<title>Cuprum report</title>", f"<title>Cuprum report · {html.escape(project_name)}</title>", 1)
+    # the marker is after the script of the page, which holds no copy of it
+    return page.replace(MARKER, f'{data}\n<script type="text/plain" id="licenses">\n{notices}</script>', 1)
+
+
+class NoBrowser(RuntimeError):
+    """A PDF needs Playwright and a browser."""
+
+
+def write_pdf(text, path):
+    """Print the report `text` to the PDF `path` with headless Chrome or Playwright's Chromium."""
+    how = "pip install playwright && playwright install chromium, or open the report and print it from a browser"
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        raise NoBrowser(f"a PDF needs Playwright: {how}") from None
+    with sync_playwright() as pw:
+        try:
+            try:
+                browser = pw.chromium.launch(channel="chrome")
+            except Error:
+                browser = pw.chromium.launch()
+        except Error as e:
+            raise NoBrowser(f"Playwright could not start a browser ({str(e).splitlines()[0]}): {how}") from None
+        try:
+            page = browser.new_page()
+            page.set_content(text, wait_until="load")
+            page.wait_for_selector("#r-main")
+            page.pdf(path=str(path), format="A4", print_background=True,
+                     margin={"top": "10mm", "bottom": "10mm", "left": "10mm", "right": "10mm"})
+        finally:
+            browser.close()

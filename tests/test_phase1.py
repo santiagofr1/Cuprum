@@ -114,7 +114,7 @@ def test_server_board(server):
 
 def test_server_static_and_errors(server):
     assert _get(server + "/").status == 200
-    r = _get(server + "/static/viewer.js")
+    r = _get(server + "/static/dist/app.js")
     assert r.status == 200 and "javascript" in r.headers["Content-Type"]
     assert _get(server + "/static/../api/http.py").status in (403, 404)
     assert _get(server + "/nope").status == 404

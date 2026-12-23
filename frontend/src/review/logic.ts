@@ -1,5 +1,5 @@
 // The Review step without the DOM: groups and their status, the findings in order with their numbers, filters, the
-// estimate of a run and the map a group opens with. A port of web/results.js and web/groups.js.
+// estimate of a run and the map a group opens with.
 import type { components } from "../api/schema";
 
 type Schemas = components["schemas"];
@@ -41,10 +41,10 @@ export const allFilters = (): Filters => ({ severity: { error: true, warning: tr
 export const STATUSES = ["fail", "warn", "pass", "info", "skipped", "notrun"] as const;
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
 
-/** The tabs of the classic form a need names, as tabs of Setup: Environment, Nets, Currents, Parts. */
+/** The tab a need names (0 Environment, 1 Nets, 2 Currents, 3 Parts) as a tab of Setup. */
 const SETUP_TAB = [1, 2, 6, 3];
-export const setupTab = (classic: number | null | undefined): number | null =>
-  classic === null || classic === undefined ? null : (SETUP_TAB[classic] ?? null);
+export const setupTab = (tab: number | null | undefined): number | null =>
+  tab === null || tab === undefined ? null : (SETUP_TAB[tab] ?? null);
 
 export const groupsOf = (checks: { group: string }[]): string[] => [...new Set(checks.map((c) => c.group))];
 
@@ -104,13 +104,14 @@ export function numbered(rows: Row[]): Numbered[] {
   return [...rows].sort((a, b) => rank(a) - rank(b))
     .flatMap((check) => [...check.findings]
       .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
-      .map((finding) => ({ check, finding })))
+      // runs written before findings had ids: the lists are keyed by them
+      .map((finding, i) => ({ check, finding: finding.id ? finding : { ...finding, id: `${check.id}#${i}` } })))
     .map((x, i) => ({ n: i + 1, ...x }));
 }
 
 /** Why a finding is accepted: from the run, or from an [[accept]] written since. */
 export function acceptedReason(f: Finding, accepted: Record<string, unknown>[] = []): string | null {
-  const inRun = (f.data as { accepted?: unknown }).accepted;
+  const inRun = (f.data as { accepted?: unknown } | undefined)?.accepted;
   if (typeof inRun === "string") return inRun;
   const entry = accepted.find((a) => String(a.id) === f.id && a.reason);
   return entry ? String(entry.reason) : null;

@@ -1,0 +1,103 @@
+/* The report: a page that scrolls, the checks in a column and the board beside it (app.css has the rest). */
+html, body.report, body.report #report { height: auto; }
+#r-head { padding: 18px 24px 8px; border-bottom: 1px solid var(--line); }
+#r-head h1 { font-size: 22px; margin-bottom: 4px; }
+#r-head .meta { font-size: 13px; }
+.counts-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 8px 0; font-size: 12px; }
+.report .badge { font-size: 11px; font-weight: 400; border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; color: var(--muted); }
+.report .badge.fail { color: var(--fail); }
+.report .badge.warn { color: var(--warn); }
+.report .badge.pass { color: var(--pass); }
+.report .badge.info { color: var(--info); }
+.report button.badge { min-height: 28px; background: none; }
+.report button.badge[aria-pressed="false"] { opacity: .35; text-decoration: line-through; }
+.report .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-right: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.report .tag.src-declared { color: var(--prov-declared); }
+.report .tag.src-inferred { color: var(--prov-inferred); }
+.report .tag.src-proposed { color: var(--prov-proposed); border-style: dashed; }
+.report .tag.src-field { color: var(--prov-field); }
+.report .tag.src-missing { color: var(--prov-missing); }
+.report .tag.src-what-if { color: var(--whatif); }
+#r-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 24px; border-bottom: 1px solid var(--line); }
+#r-grid { display: flex; align-items: flex-start; }
+#r-main { flex: 1; min-width: 0; max-width: 980px; padding: 8px 24px 60px; overflow-wrap: anywhere; }
+#r-main h2 { font-size: 18px; margin: 14px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+#r-board { flex: none; width: 46vw; height: 100vh; position: sticky; top: 0; overflow: hidden; border-left: 1px solid var(--line); }
+
+/* disclosure blocks: a chevron drawn with borders on every summary */
+#r-main summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: var(--target); padding: 6px 8px;
+  list-style: none; cursor: pointer; border-radius: 4px; }
+#r-main summary::-webkit-details-marker { display: none; }
+#r-main summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px 0 1px; border: solid var(--muted);
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+#r-main details[open] > summary::before { transform: rotate(45deg); }
+#r-main summary:hover { background: var(--panel-2); }
+#r-main summary:focus-visible { outline-offset: -2px; }
+.group-block { margin-bottom: 8px; }
+.group-block > summary { background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
+.gname { font-weight: 600; margin-right: auto; }
+.gbody { margin: 0 0 8px 12px; padding: 0 8px; }
+.group-sum { padding-top: 6px; font-size: 13px; }
+#r-main .check-block { margin-left: 12px; border-bottom: 1px solid var(--line); scroll-margin-top: 8px; }
+#r-main .check-block > summary { flex-wrap: nowrap; align-items: flex-start; }
+.chead { flex: 1; min-width: 0; }
+.report .title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; font-weight: 600; }
+.nfind { font-weight: 400; margin-left: auto; white-space: nowrap; }
+.chead .summary { font-size: 12px; }
+.cbody { padding: 4px 8px 12px 30px; font-size: 13px; }
+#r-main .section { margin-top: 22px; }
+.section > summary { font-size: 16px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.section > summary .muted, .input-group > summary .muted { font-size: 12px; font-weight: 400; }
+.nr-row { padding: 8px 8px 8px 22px; border-bottom: 1px solid var(--line); scroll-margin-top: 8px; }
+.reason { margin: 2px 0 0 26px; font-size: 12px; }
+.input-group { font-size: 13px; }
+table.inputs { width: 100%; border-collapse: collapse; font-size: 12px; }
+.inputs :is(td, th) { text-align: left; vertical-align: top; padding: 4px 8px; border-top: 1px solid var(--line); }
+.inputs th { color: var(--muted); font-weight: 500; overflow-wrap: normal; }
+pre { overflow: auto; max-height: 240px; font: 11px var(--mono); white-space: pre; }
+.findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.findings li { display: flex; align-items: flex-start; gap: 8px; }
+.findings li > button { flex: 1; min-width: 0; }
+.tags { display: block; }
+.show-all { margin-top: 8px; }
+.map-box { margin: 4px 0 8px; }
+.map-box select { max-width: 100%; min-height: var(--target); padding: 4px 8px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+@media screen { .filtered, .findings li.more { display: none !important; } }
+figure.static { display: none; margin: 6px 0; }
+figure.static img { display: block; width: 100%; max-width: 640px; }
+figure.thumb { flex: none; width: 160px; margin: 0; cursor: pointer; }
+figure.thumb svg { display: block; width: 160px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+figure.thumb figcaption { font-size: 11px; color: var(--muted); }
+.thumb-board { fill: #1d2229; }
+.thumb-pad { fill: var(--pad); }
+.thumb-via { fill: var(--via); }
+.thumb-hole { fill: var(--bg); }
+.thumb-mark { fill: none; stroke: var(--info); stroke-width: .3; }
+.thumb-mark.sev-error { stroke: var(--fail); }
+.thumb-mark.sev-warning { stroke: var(--warn); }
+@media (max-width: 600px) {
+  .findings li { flex-wrap: wrap; }
+  .findings li > button { flex-basis: 100%; }
+  figure.thumb { margin-left: 20px; }
+}
+@media (max-width: 900px) {
+  #r-grid { flex-direction: column; align-items: stretch; }
+  #r-main { max-width: none; padding: 8px 12px 32px; }
+  #r-board { position: relative; width: 100%; height: 55vh; border-left: 0; border-top: 1px solid var(--line); }
+}
+@media print {
+  :root { color-scheme: light; --bg: #fff; --panel: #fff; --panel-2: #f3f3f3; --line: #ccc; --text: #111; --muted: #555;
+    --fail: #b3261e; --warn: #8a5a00; --pass: #1b6e45; --info: #1f5c99; --prov-declared: #1b6e45; --prov-inferred: #8a5a00;
+    --prov-proposed: #5b3fa8; --prov-field: #1f5c99; --prov-default: #555; --prov-missing: #b3261e; }
+  #r-board, #r-toolbar, .map-box select, .map-box .colorbar, .show-all { display: none !important; }
+  .report button.badge[aria-pressed="false"] { opacity: 1; text-decoration: none; }
+  #r-main { max-width: none; padding: 0 8px; }
+  figure.static { display: block; break-inside: avoid; }
+  .findings li, #thermal-parts tbody tr { break-inside: avoid; }
+  .report .finding { cursor: default; }
+  #r-main .check-block { break-inside: avoid-page; }
+  #r-main summary::before { display: none; }
+  details::details-content { content-visibility: visible; }
+  #r-main pre { background: #f6f6f6; max-height: none; white-space: pre-wrap; }
+}

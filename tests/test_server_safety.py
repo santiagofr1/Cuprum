@@ -119,7 +119,7 @@ def test_refused_request_closes_the_connection(served):
 def test_page_and_static_still_work(served):
     _store, port, _folder = served
     assert raw(port, "GET", "/")[0] == 200
-    assert raw(port, "GET", "/static/viewer.js")[0] == 200
+    assert raw(port, "GET", "/static/dist/app.js")[0] == 200
     assert raw(port, "HEAD", "/")[0] == 200
 
 
@@ -264,6 +264,7 @@ def test_file_created_or_deleted_in_between_is_a_change(loaded):
 @pytest.fixture
 def browser_page(loaded):
     sync_api = pytest.importorskip("playwright.sync_api")
+    from ui_new_common import ready
     _store, port, _folder = loaded
     with sync_api.sync_playwright() as pw:
         try:
@@ -272,24 +273,27 @@ def browser_page(loaded):
             browser = pw.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1500, "height": 900})
         page.goto(login(f"http://127.0.0.1:{port}"))
-        page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
+        ready(page, 60000)
         yield page
         browser.close()
 
 
 def test_browser_shows_the_conflict_and_reload_clears_it(loaded, browser_page):
+    from ui_new_common import tab
     _store, _port, folder = loaded
     page = browser_page
-    page.evaluate("window.cuprum.form.setDeclared(['environment', 'ambient_c'], 40)")
+    tab(page, "Environment")
+    ambient = page.locator("[data-path='environment.ambient_c'] input")
+    ambient.fill("40")
     (folder / "cuprum.toml").write_text("[environment]\nambient_c = 55\n")
     page.click("#save")
     page.wait_for_selector("#conflict-reload")
     assert "changed outside this page" in page.inner_text("#form-status")
-    assert page.evaluate("window.cuprum.form.draft.environment.ambient_c") == 40            # the draft stays
+    assert ambient.input_value() == "40"                                       # the draft stays
     assert "ambient_c = 55" in (folder / "cuprum.toml").read_text()
     page.click("#conflict-reload")
-    page.wait_for_function("window.cuprum.form.draft.environment.ambient_c === 55")
-    assert page.locator("#conflict-reload").count() == 0 or not page.locator("#conflict-reload").is_visible()
+    page.wait_for_function("document.querySelector(\"[data-path='environment.ambient_c'] input\").value === '55'")
+    assert page.locator("#conflict-reload").count() == 0
 
 
 # ---------------------------------------------------------------- #24 cancel a run
@@ -428,9 +432,10 @@ def test_cancel_inside_conjugate_gradients():
 
 
 def test_browser_cancel_button(slow, browser_page):
+    from ui_new_common import step
     page = browser_page
     slow.state.mode = "quick"
-    page.locator("#tabs button", has_text="Run").click()
+    step(page, "Review")
     page.click("#run-btn")
     page.wait_for_selector("#report-open")                                          # a first result to keep
     first = page.evaluate("fetch('/api/results/latest').then(r => r.json()).then(j => j.id)")
@@ -449,8 +454,9 @@ def test_browser_cancel_button(slow, browser_page):
 
 def test_cancel_takes_a_click_while_progress_arrives(slow, browser_page):
     """A hand holds the button about 100 ms; messages come every 50 ms and must not replace the button meanwhile."""
+    from ui_new_common import step
     page = browser_page
-    page.locator("#tabs button", has_text="Run").click()
+    step(page, "Review")
     page.click("#run-btn")
     page.wait_for_selector("#cancel-btn:not([disabled])")
     assert slow.state.started.wait(5)

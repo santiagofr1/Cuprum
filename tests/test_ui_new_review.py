@@ -38,7 +38,7 @@ def app(tmp_path_factory):
         page.errors = []
         page.on("pageerror", lambda e: page.errors.append(str(e)))
         page.on("console", lambda m: page.errors.append(m.text) if m.type in ("error", "warning") else None)
-        page.goto(base + "/new")
+        page.goto(base + "/")
         page.wait_for_function("window.cuprum && window.cuprum.viewer.board", timeout=90000)
         page.wait_for_selector("#checks-btn:has-text('of')")
         SHOTS.mkdir(parents=True, exist_ok=True)

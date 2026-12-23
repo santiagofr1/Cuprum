@@ -10,6 +10,7 @@ from cuprum.project import find_project  # noqa: E402
 from cuprum.api.http import make_server  # noqa: E402
 from cuprum.session import Session  # noqa: E402
 from server_common import login
+from ui_new_common import ready  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +31,7 @@ def page(tmp_path_factory):
         pg.errors = []
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
         pg.goto(login(f"http://127.0.0.1:{srv.server_address[1]}"))
-        pg.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
+        ready(pg)
         yield pg
         browser.close()
     srv.shutdown()
@@ -60,7 +61,7 @@ def test_two_clicks_measure_and_clear(page):
     page.screenshot(path=str(SHOTS / "cuprum_resistance.png"))
     page.select_option("#res-map", "potential")
     assert drawn(page) == (1, 2)
-    assert "mV" in page.inner_text(".res-panel .cb-ends")
+    assert "mV" in page.inner_text(".res-panel .ends")
     page.click("#res-clear")
     assert drawn(page) == (0, 0)
     assert page.input_value("#res-a") == page.input_value("#res-b") == ""

@@ -45,17 +45,16 @@ def browser():
 
 @pytest.fixture(scope="module")
 def projects(tmp_path_factory):
-    """A tmp HOME with two copies of Load (new and classic) and kelvin."""
+    """A tmp HOME with a copy of Load (under new/) and one of kelvin."""
     home = tmp_path_factory.mktemp("home")
     mp = pytest.MonkeyPatch()
     mp.setenv("HOME", str(home))
     folders = {}
-    for key, name in (("new", "Load"), ("classic", "Load"), ("kelvin", "kelvin")):
+    for key, name in (("new", "Load"), ("kelvin", "kelvin")):
         (home / key).mkdir()
         folders[key] = copy_into(home / key, name)
         (folders[key] / "cuprum.toml").unlink(missing_ok=True)
-    for key in ("new", "classic"):
-        (folders[key] / "cuprum.toml").write_text(SEED, encoding="utf-8")
+    (folders["new"] / "cuprum.toml").write_text(SEED, encoding="utf-8")
     yield folders
     mp.undo()
 
@@ -76,7 +75,7 @@ def open_page(browser, base, path):
 @pytest.fixture(scope="module")
 def app(browser, projects):
     srv, base = serve(projects["new"], 9010)
-    pg = open_page(browser, base, "/new")
+    pg = open_page(browser, base, "/")
     pg.wait_for_selector("#add-source")
     pg.get_by_role("tab", name="Environment").click()
     pg.wait_for_selector("#tab-body .row")
@@ -382,7 +381,7 @@ def test_screens_and_narrow_window(app):
 def test_resistance_tool(browser, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     srv, base = serve(copy_into(tmp_path, "strip"), 9020)
-    page = open_page(browser, base, "/new")
+    page = open_page(browser, base, "/")
     try:
         page.wait_for_selector("#res-open")
         page.click("#res-open")
@@ -406,9 +405,9 @@ def test_resistance_tool(browser, tmp_path, monkeypatch):
         srv.server_close()
 
 
-# ---- the two interfaces write the same file ----
-def same_edits(page, show):
-    """The same work in either interface; `show` opens a tab."""
+# ---- a whole session of edits writes this file ----
+def many_edits(page, show):
+    """Work on every tab; `show` opens one."""
     def confirm_all():
         page.click("#confirm-all")
 
@@ -447,24 +446,27 @@ def same_edits(page, show):
     save(page)
 
 
-def test_same_file_as_the_classic_interface(app, browser, projects):
+def test_edits_in_every_tab_write_the_file(app):
     page, toml, _ = app
     toml.write_text(SEED, encoding="utf-8")
     tab(page, "Environment")
     page.click("#reload")
     page.wait_for_function("document.querySelector('[data-path=\"environment.ambient_c\"] input').value === '30'")
-    srv, base = serve(projects["classic"], 9030)
-    classic = open_page(browser, base, "/")
-    try:
-        classic.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
-        same_edits(classic, lambda name: classic.locator("#tabs button", has_text=name).click())
-        same_edits(page, lambda name: tab(page, name))
-        other = projects["classic"] / "cuprum.toml"
-        assert json.dumps(saved(toml), indent=1) == json.dumps(saved(other), indent=1)
-        assert toml.read_text(encoding="utf-8") == other.read_text(encoding="utf-8")
-        assert saved(toml)["currents"] and saved(toml)["parts"]["Q1"]["soa"]
-        assert not page.errors, page.errors
-    finally:
-        classic.context.close()
-        srv.shutdown()
-        srv.server_close()
+    many_edits(page, lambda name: tab(page, name))
+    data = saved(toml)
+    assert data["environment"] == {"ambient_c": 40, "airflow": "forced", "air_speed_ms": 2, "copper_rise_c": 10,
+                                   "fab": "generic", "copper_um": {"B.Cu": 35, "F.Cu": 35}}
+    assert data["corners"] == {"copper_tolerance_pct": 0, "ambient_max_c": 60, "current_factor": 1, "resistivity_factor": 1}
+    nets = data["nets"]                                    # "Confirm all visible" wrote down what was proposed
+    assert len(nets) == 22 and nets["/V_Load"] == {"kind": "power", "v_max": 60} and nets["/SP1"] == {"kind": "power"}
+    assert nets["+12V"] == {"v_max": 12, "v_min": -1, "kind": "power"}
+    assert data["currents"] == [{"name": "Full load", "net": "/V_Load", "fault_amps": 0, "scenario": "full", "injections": [
+        {"pad": "J1.2", "amps": 14.5}, {"pad": "Q1.2", "amps": -7.25}, {"pad": "Q2.2", "amps": -7.25}]}]
+    plain = {"heatsink": False, "theta_jb": 0, "t_max_c": 125}
+    assert data["parts"].pop("Q1") == {"power_w": 3, "heatsink": True, "theta_jb": 0, "theta_jc": 0.5, "sink": "main",
+                                       "t_max_c": 125, "soa": [[10, 6]]}
+    assert data["parts"].pop("Q2") == dict(plain, heatsink=True)
+    assert sorted(data["parts"]) == ["D1", "D10", "D4", "D9", "L1", "R35", "R41", "R5", "U16", "U5"]
+    assert all(part == plain for part in data["parts"].values())
+    assert data["heatsinks"] == {"main": {"theta_sa": 1.2}}
+    assert not page.errors, page.errors

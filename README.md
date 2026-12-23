@@ -81,8 +81,8 @@ The logs are in `~/.local/share/cuprum/logs` (Windows: `%LOCALAPPDATA%\Cuprum\lo
 Then, in KiCad 10: Preferences > Plugins, tick "Enable KiCad API" (with a Python interpreter set), and restart KiCad. The
 first start prepares the plugin's environment, which needs the network. In the PCB editor, "Check with Cuprum" (top toolbar)
 saves the board and opens Cuprum on the project; save the schematic yourself. While the board is open in KiCad, each finding
-of the Run tab with a place has "Show in KiCad", which selects its parts or copper and zooms to them (KiCad's window does not
-come to the front by itself). "Mark in KiCad" (Run tab) puts the errors and warnings of the run in the DRC dialog of KiCad
+in Review with a place has "Show in KiCad", which selects its parts or copper and zooms to them (KiCad's window does not
+come to the front by itself). "Mark in KiCad" (Review) puts the errors and warnings of the run in the DRC dialog of KiCad
 (Inspect > Design Rules Checker; reopen it if it was open), where clicking one goes to it. They are not saved with the board,
 "Run DRC" replaces them, and KiCad counts the board as changed. KiCad 10 cannot load a report file, so this is the way in. Cuprum keeps running in the background and the button uses it again; it ends with your session,
 or kill the `cuprum open` process. KiCad and Cuprum must run on the same computer, natively: with `--docker` neither the button
@@ -154,29 +154,29 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
 ## Workflow
 
 1. **Open** the project. Cuprum loads the board and the schematic and infers what it can.
-2. **Check the inferred data** in the Environment, Nets and Parts tabs. Every value has a ring
-   showing where it came from: declared (green), symbol field (blue), inferred (yellow),
-   default (grey) or missing (red). Hover for the reason. For a part on a heatsink, enter θjc, θcs and the θsa of its
+2. **Check the inferred data** in Setup: Environment, Nets and Parts. Every value has a chip
+   saying where it came from: declared, schematic field, proposed, inferred, default or missing.
+   Hover or focus it for the reason. For a part on a heatsink, enter θjc, θcs and the θsa of its
    heatsink (parts can share one) to get its junction temperature.
-3. **Declare currents** in the Currents tab: create a case on a net and its likely pads come proposed (connectors and
-   regulator outputs as entries; MOSFETs, shunts, diodes and the like as exits; the other way round on ground), ringed
+3. **Declare currents** in Setup, Currents: create a case on a net and its likely pads come proposed (connectors and
+   regulator outputs as entries; MOSFETs, shunts, diodes and the like as exits; the other way round on ground), marked
    as inferred until you confirm or save. Type the total current: it is split in equal parts among the parts on each
    side, and every value stays editable. Tick other pads of the net in the list, or press "Pick pads" and click on the
    board to add or remove them.
-4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
-   last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
-   missing and still report what they can. With "Run on save" ticked, saving the board or the schematic in KiCad runs
-   them again (Quick by default) and the page shows the new results by itself.
-5. **Read** one group of checks at a time: the buttons above the results (Overview, Integrity, Current, Voltage,
-   Thermal, ...) carry the worst status of each group. A group view opens with a summary in plain words and why anything
-   did not run, loads its map on the board (temperature, current density, potential, hot loop) and lists its findings;
-   click one to jump to it on the board (ERC findings highlight the parts they name; the ones with nothing on the board
-   are tagged "schematic only"). Thermal also lists every part with its temperature, its limit and the margin between
-   them; click a part to find it.
-6. **Report**: "Open report" shows a single self-contained HTML file with a zoomable board,
+4. **Run** with the button of the top bar. All checks are ticked at first; untick what you do not need under "Checks" (each
+   shows how long it took last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack
+   data say what is missing and still report what they can. With "Run on save" ticked, saving the board or the schematic in
+   KiCad runs them again (Quick by default) and the page shows the new results by itself.
+5. **Review** one group of checks at a time: each group (Integrity, Current, Voltage, Thermal, ...) carries the worst status
+   of its checks. A group opens with a summary in plain words and why anything did not run, loads its map on the board
+   (temperature, current density, potential, hot loop) and lists its findings; click one to jump to it on the board (ERC
+   findings highlight the parts they name; the ones with nothing on the board are tagged "schematic only"). Thermal also
+   lists every part with its temperature, its limit and the margin between them; click a part to find it. **Compare** shows
+   what is new, fixed and still there against an earlier run.
+6. **Report**: "Report" shows a single self-contained HTML file with a zoomable board,
    the checks that ran as collapsible blocks with their findings under a summary of each group (and the part
    temperatures under Thermal), the ones that did not run with
-   the reason, and an appendix of all the inputs; "Save report" downloads it. It is also
+   the reason, and an appendix of all the inputs; "Download report" downloads it (and `cuprum report --pdf` writes a PDF, with Playwright installed). It is also
    written to `cuprum-results/<run>/report.html` after every run (see Results for folders with several projects).
 
 ## What the checks do
@@ -232,11 +232,11 @@ sink = "main"                # parts naming the same one share it; absent = its 
 [heatsinks.main]
 theta_sa = 0.4               # K/W to ambient with your airflow
 
-[run]                        # written by the boxes of the Run tab when not every check is selected
+[run]                        # written by the boxes under "Checks" when not every check is selected
 checks = ["integrity.drc", "current.density", "thermal.map"]
 ```
 
-The worst case (Environment tab):
+The worst case (Setup, Environment):
 
 ```toml
 [corners]

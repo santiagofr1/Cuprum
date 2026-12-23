@@ -1,4 +1,5 @@
-"""Headless browser check of the viewer and the form (needs `pip install -r requirements-dev.txt` and Google Chrome)."""
+"""Headless browser check of a whole session: picker, board, nets and parts, a current case, saving and a run (needs
+`pip install -r requirements-dev.txt` and Google Chrome)."""
 import json
 import threading
 import urllib.request
@@ -14,7 +15,7 @@ from cuprum.project import find_project  # noqa: E402
 from cuprum.api.http import make_server  # noqa: E402
 from cuprum.session import Session  # noqa: E402
 from server_common import login
-
+from ui_new_common import group, layer_box, ready, run, step, tab  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -59,7 +60,7 @@ def page(app):
 
 def wait_board(page, name):
     try:
-        page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config")
+        ready(page, 60000)
     except sync_api.TimeoutError:
         raise AssertionError(f"board did not load: {page.errors} {page.inner_text('#pk-error')!r}")
     assert page.evaluate("window.cuprum.viewer.board.project") == name
@@ -80,20 +81,16 @@ def view(page):
     return page.evaluate("({...window.cuprum.viewer.view, flipped: window.cuprum.viewer.flipped})")
 
 
-def tab(page, name):
-    page.locator("#tabs button", has_text=name).click()
-
-
 def test_picker_flow(page, app):
     page.wait_for_selector("#picker:not([hidden])")
     assert page.title() == "Cuprum"
-    page.wait_for_selector("#pk-recent .pk-row")
-    page.wait_for_selector("#pk-browse .pk-tag")
-    assert page.locator("#pk-recent .pk-row").count() == 2
-    assert page.locator("#pk-browse .pk-row .pk-tag").count() == 2  # kelvin and Load hold a project
+    page.wait_for_selector("#pk-recent .row")
+    page.wait_for_selector("#pk-browse .tag")
+    assert page.locator("#pk-recent .row").count() == 2
+    assert page.locator("#pk-browse .row .tag").count() == 2  # kelvin and Load hold a project
     page.fill("#pk-search", "kelvin")
-    page.wait_for_selector("#pk-results .pk-row")
-    assert page.locator("#pk-results .pk-row").count() == 1
+    page.wait_for_selector("#pk-results .row")
+    assert page.locator("#pk-results .row").count() == 1
     page.screenshot(path=str(SHOTS / "cuprum_f4_picker.png"))
     page.press("#pk-search", "Enter")
     page.wait_for_selector("#picker", state="hidden", timeout=60000)
@@ -103,11 +100,11 @@ def test_picker_flow(page, app):
     page.click("#open-project")
     page.wait_for_selector("#picker:not([hidden])")
     assert page.locator("#pk-close").is_visible()
-    page.locator('#pk-recent .pk-row[data-pro$="Load.kicad_pro"]').click()
+    page.locator('#pk-recent .row[data-pro$="Load.kicad_pro"]').click()
     page.wait_for_selector("#picker", state="hidden", timeout=60000)
     wait_board(page, "Load")
     assert page.title() == "Cuprum · Load"
-    assert page.locator("#tabs button").all_inner_texts() == ["Environment", "Nets", "Currents", "Parts", "Run"]
+    assert page.locator(".work > nav button").count() == 3 and page.get_by_role("tab").count() == 8
     assert not page.errors, page.errors
 
 
@@ -126,9 +123,9 @@ def test_viewer_interactions(page):
     page.mouse.wheel(0, -300)
     page.wait_for_timeout(100)
     assert view(page)["s"] > v1["s"]
-    page.locator(".layer-panel label", has_text="View from below").locator("input").check()
+    layer_box(page, "View from below").check()
     assert view(page)["flipped"] is True
-    page.locator(".layer-panel label", has_text="View from below").locator("input").uncheck()
+    layer_box(page, "View from below").uncheck()
     assert view(page)["flipped"] is False
     click_pad(page, "J1.2")
     net = page.evaluate("window.cuprum.viewer.selectedNet")
@@ -139,53 +136,55 @@ def test_viewer_interactions(page):
     assert page.locator("#viewer .hl path").count() == 0
 
 
-def test_redes_and_componentes(page):
+def test_nets_parts_and_environment(page):
     tab(page, "Nets")
     rows = page.locator("#tab-body tr.pick")
     n_filtered = rows.count()
-    page.locator("#tab-body label.inline input").uncheck()
-    assert page.locator("#tab-body tr.pick").count() > n_filtered
-    page.locator("#tab-body label.inline input").check()
-    page.locator("#tab-body input.filter").fill("v_load")
-    assert page.locator("#tab-body tr.pick").count() == 1
-    page.locator("#tab-body tr.pick").click()
+    page.get_by_label("power and analog only").uncheck()
+    assert rows.count() > n_filtered
+    page.get_by_label("power and analog only").check()
+    page.locator("input.filter").fill("v_load")
+    assert rows.count() == 1
+    rows.locator("td.name button.rowname").click()
     assert page.evaluate("window.cuprum.viewer.netName.get(window.cuprum.viewer.selectedNet)") == "/V_Load"
-    page.locator("#tab-body input.filter").fill("")
-    assert page.locator("#tab-body .ring.src-inferred").count() > 5
-    page.locator("#tab-body tr[data-net='+12V'] .ring").first.hover()
-    assert page.locator(".why-tip").is_visible()
+    page.locator("input.filter").fill("")
+    assert page.locator("#tab-body [data-source=inferred]").count() > 5
+    page.locator("#tab-body tr[data-net='+12V'] [data-source]").first.hover()
+    assert page.locator(".why-tip.open").is_visible()
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f2_nets.png"))
-    tab(page, "Nets")
-    page.screenshot(path=str(SHOTS / "cuprum_f4_nets.png"))
     tab(page, "Parts")
     assert page.locator("#tab-body tr[data-ref='R5']").count() == 1
-    page.locator("#tab-body tr[data-ref='R5'] td").first.click()
+    page.locator("#tab-body tr[data-ref='R5'] td.name button.rowname").click()
     assert page.locator("#viewer .fp-hl-rect").count() == 1
     page.screenshot(path=str(SHOTS / "cuprum_f2_componentes.png"))
+    page.locator("#viewer svg").click(position={"x": 5, "y": 300})          # away from the form: Escape is the board's
     page.keyboard.press("Escape")
     assert page.locator("#viewer .fp-hl-rect").count() == 0
     tab(page, "Environment")
-    assert page.locator("#tab-body input[type=number]").nth(1).is_disabled()
-    page.locator("#tab-body select").first.select_option("forced")
-    assert page.locator("#tab-body input[type=number]").nth(1).is_enabled()
+    speed = page.locator("[data-path='environment.air_speed_ms'] input")
+    airflow = page.locator("[data-path='environment.airflow'] select")
+    assert speed.is_disabled()
+    airflow.select_option("forced")
+    assert speed.is_enabled()
     page.screenshot(path=str(SHOTS / "cuprum_f2_entorno.png"))
-    page.locator("#tab-body select").first.select_option("natural")
+    airflow.select_option("natural")
 
 
 def test_current_case_and_save(page, app):
     tab(page, "Currents")
     page.click("#case-new")
-    page.fill("#tab-body input[type=text]", "Full load")
-    page.fill("#tab-body input[type=search]", "V_Load")
-    page.locator("#tab-body select.wide").select_option("/V_Load")
+    page.fill("#case-name", "Full load")
+    page.fill("#case-search", "V_Load")
+    page.locator(".panel-box select.wide").select_option("/V_Load")
+    page.locator(".panel-box select.wide option[value='/V_Load']").click()
     page.click("#case-create")
     assert page.locator(".case-item.sel").count() == 1
     # the pads of the net come proposed, marked as inferred
     rows = page.locator("table.inj tr")
-    assert rows.locator("td.name").all_inner_texts() == ["J1.2", "Q1.2", "Q2.2"]
+    assert rows.locator("button.rowname").all_inner_texts() == ["J1.2", "Q1.2", "Q2.2"]
     assert rows.locator("button.dir").all_inner_texts() == ["in", "out", "out"]
-    assert rows.locator(".ring.src-inferred").count() == 3
+    assert rows.locator("[data-source=inferred]").count() == 3
     page.click("#pick-pads")
     # a pad of another net is refused with a message
     click_pad(page, "J1.3")
@@ -194,7 +193,7 @@ def test_current_case_and_save(page, app):
     click_pad(page, "Q2.2")
     assert rows.count() == 2
     click_pad(page, "Q2.2")
-    assert rows.count() == 3 and rows.locator(".ring.src-inferred").count() == 2
+    assert rows.count() == 3 and rows.locator("[data-source=inferred]").count() == 2
     # one total, split among the exits
     page.fill("#case-total", "14.5")
     assert [rows.nth(k).locator("input").input_value() for k in range(3)] == ["14.5", "7.25", "7.25"]
@@ -205,7 +204,7 @@ def test_current_case_and_save(page, app):
     assert page.locator(".sum.ok").count() == 1
     rows.nth(3).locator("button.x").click()
     page.click("#confirm-all")
-    assert rows.locator(".ring.src-inferred").count() == 0
+    assert rows.locator("[data-source=inferred]").count() == 0
     if not page.locator("#pick-pads.on").count():
         page.click("#pick-pads")
     assert page.locator(".sum.ok").count() == 1 and page.inner_text(".sum").startswith("Sum: 0")
@@ -253,10 +252,10 @@ def test_current_case_and_save(page, app):
 
 def test_confirm_all_visible(page, app):
     tab(page, "Nets")
-    page.locator("#tab-body input.filter").fill("+12v")
+    page.locator("input.filter").fill("+12v")
     assert page.locator("#tab-body tr.pick").count() == 1
     page.click("#confirm-all")
-    assert page.locator("#tab-body tr.pick .ring.src-declared").count() == 2
+    assert page.locator("#tab-body tr.pick [data-source=declared]").count() == 2
     page.click("#save")
     page.wait_for_selector("#form-status.ok")
     data = tomllib.loads((app[1] / "cuprum.toml").read_text())
@@ -265,24 +264,25 @@ def test_confirm_all_visible(page, app):
     assert not page.errors, page.errors
 
 
-def test_run_tab(page, app):
-    tab(page, "Run")
-    page.wait_for_selector("#missing")
+def test_run_and_look_at_the_results(page, app):
+    step(page, "Review")
+    page.click("#checks-btn")
+    assert page.locator("#missing").count() == 1 and page.locator("#check-picker .check").count() >= 8
+    page.keyboard.press("Escape")
     page.click("#run-btn")
-    page.wait_for_selector("#check-rows .spin", timeout=10000)
+    page.wait_for_selector("#run-progress")
     assert page.locator("#run-btn").is_disabled()
-    page.wait_for_selector("#counts", timeout=180000)
+    page.wait_for_selector("#run-progress", state="detached", timeout=180000)
+    page.wait_for_selector("#counts")
     assert page.locator("#run-btn").is_enabled()
-    assert page.locator(".check-row").count() >= 8
-    assert page.locator(".check-row[data-status='running']").count() == 0
+    assert page.locator("#group-view .check[data-status='running']").count() == 0
     assert (app[1] / "cuprum-results" / "latest").exists()
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f3_resultados.png"))
-    page.screenshot(path=str(SHOTS / "cuprum_f4_run.png"))
-    page.click("#view-nav button[data-view='Current']")
-    finding = page.locator(".finding", has_text="allowed current").first
+    group(page, "Current")
+    finding = page.locator("#findings .finding", has_text="allowed current").first
     if finding.count() == 0:
-        finding = page.locator(".finding").first
+        finding = page.locator("#findings .finding").first
     before = view(page)["s"]
     finding.click()
     assert view(page)["s"] > before * 2
@@ -291,12 +291,13 @@ def test_run_tab(page, app):
     dens = next(o for o in options if o.startswith("Current density") and "B.Cu" in o)
     page.select_option("#map-select", label=dens)
     assert page.locator("#viewer [data-overlay='results'] image").count() == 1
-    assert page.locator("#colorbar .cb-grad").count() == 1
+    assert page.locator("#colorbar .grad").count() == 1
     page.evaluate("window.cuprum.viewer.fit()")
     page.screenshot(path=str(SHOTS / "cuprum_f3_densidad.png"))
-    page.click("#view-nav button[data-view='Voltage']")
-    pot = next(o for o in page.locator("#map-select option").all_inner_texts() if o.startswith("DC drop") and "B.Cu" in o)
+    group(page, "Voltage")
+    pot = next(o for o in page.locator("#map-select option").all_inner_texts()[1:] if "B.Cu" in o)
     page.select_option("#map-select", label=pot)
+    assert "mV" in page.inner_text("#colorbar")
     page.fill("#map-opacity", "60")
     page.screenshot(path=str(SHOTS / "cuprum_f3_potencial.png"))
     page.select_option("#map-select", label="No map")

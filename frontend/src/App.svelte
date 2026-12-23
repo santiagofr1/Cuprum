@@ -11,6 +11,7 @@
   import CompareList from "./components/compare/CompareList.svelte";
   import Inspector from "./components/Inspector.svelte";
   import LayerPanel from "./components/LayerPanel.svelte";
+  import ResistanceTool from "./components/ResistanceTool.svelte";
   import ProjectPicker from "./components/ProjectPicker.svelte";
   import FindingInspector from "./components/review/FindingInspector.svelte";
   import MapBar from "./components/review/MapBar.svelte";
@@ -275,7 +276,9 @@
         <div class={["boards", { split }]}>
           <div class="board">
             <BoardView {board} {keepView} bind:instance={drawing} />
-            <LayerPanel {drawing} />
+            <LayerPanel {drawing}>
+              {#if drawing}<ResistanceTool {drawing} />{/if}
+            </LayerPanel>
             {#if split}<span class="pane-name">{paneName("before")}</span>{/if}
           </div>
           {#if split}

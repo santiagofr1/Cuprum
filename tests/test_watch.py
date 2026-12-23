@@ -235,8 +235,8 @@ def test_watch_with_a_machine_format_needs_a_file(tmp_path, capsys):
     assert "needs -o" in capsys.readouterr().err
 
 
-# ---------------------------------------------------------------- the Run tab
-def test_the_run_tab_shows_the_runs_of_a_save(tmp_path):
+# ---------------------------------------------------------------- the page
+def test_the_page_shows_the_runs_of_a_save(tmp_path):
     sync = pytest.importorskip("playwright.sync_api")
     from server_common import login
     session = Session.open(copy_board(tmp_path, "strip"))
@@ -253,20 +253,18 @@ def test_the_run_tab_shows_the_runs_of_a_save(tmp_path):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(login(base))
-            page.wait_for_function("window.cuprum.viewer.board")
-            page.click("#tabs button:has-text('Run')")
+            page.wait_for_function("window.cuprum && window.cuprum.viewer.board")
             page.check("#watch-box")
             page.wait_for_function("document.querySelector('#watch-box')?.checked")
             until(lambda: session.watcher is not None)
             tracks = "Object.values(window.cuprum.viewer.board.copper).flat().map(c => c.d).join('').length"
             before = page.evaluate(tracks)
             edit(session.project.pcb)
-            page.wait_for_function("document.querySelector('#counts') !== null", timeout=60000)
+            page.wait_for_selector("#report-open", timeout=60000)
             page.wait_for_function(f"({tracks}) !== {before}", timeout=30000)
             assert session.job.finished
             page.reload()                                       # still on after opening the page again
-            page.wait_for_function("window.cuprum.viewer.board")
-            page.click("#tabs button:has-text('Run')")
+            page.wait_for_function("window.cuprum && window.cuprum.viewer.board")
             page.wait_for_selector("#watch-box:checked")
             page.uncheck("#watch-box")
             until(lambda: session.watcher is None)

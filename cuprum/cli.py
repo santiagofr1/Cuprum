@@ -236,8 +236,8 @@ def save_snapshot(session, path):
     return OK
 
 
-def build_report(session, output=None):
-    """The HTML report of the last run: its path, or a copy in `output`."""
+def build_report(session, output=None, pdf=False):
+    """The HTML report of the last run: its path, or a copy in `output`. With `pdf`, the report printed to a PDF."""
     from .results import NoResults
     _writable(output)
     try:
@@ -247,10 +247,17 @@ def build_report(session, output=None):
     with only_document():
         with _loading(session, "build the report of"):
             text = session.report()
-    if output:
-        _write(output, text)
-    elif not run.report_path.is_file():
+    if not output and not run.report_path.is_file():
         raise Failure("this run of an older version has no folder: give -o FILE")
+    if pdf:
+        from .report import NoBrowser, write_pdf
+        output = output or str(run.report_path.with_suffix(".pdf"))
+        try:
+            write_pdf(text, output)
+        except NoBrowser as e:
+            raise Failure(str(e)) from None
+    elif output:
+        _write(output, text)
     print(f"Report: {output or run.report_path}")
     return OK
 
@@ -409,9 +416,10 @@ def snapshot_command(project: Project,
 
 
 @app.command("report")
-def report_command(project: Project, output: Output = None):
-    """The HTML report of the last run (for a PDF, print it from a browser)."""
-    _with_project(build_report, project, output)
+def report_command(project: Project, output: Output = None,
+                   pdf: Annotated[bool, typer.Option("--pdf", help="print it to a PDF (needs Playwright), by default report.pdf beside it")] = False):
+    """The HTML report of the last run."""
+    _with_project(build_report, project, output, pdf)
 
 
 @app.command("export")

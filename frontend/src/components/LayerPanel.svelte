@@ -1,8 +1,8 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { BoardDrawing } from "../board/drawing";
   import type { Visibility } from "../board/types";
   import Icon from "./Icon.svelte";
-  import ResistanceTool from "./ResistanceTool.svelte";
 
   const STRINGS = {
     layers: "Layers",
@@ -16,7 +16,7 @@
   };
   const KINDS: (keyof Visibility)[] = ["pads", "vias", "footprints", "references", "overlays"];
 
-  let { drawing }: { drawing: BoardDrawing | null } = $props();
+  let { drawing, children }: { drawing: BoardDrawing | null; children?: Snippet } = $props();
 
   interface Snapshot {
     layers: { name: string; color: string; on: boolean }[];
@@ -40,9 +40,14 @@
     const d = drawing;
     if (!d) return;
     const sync = () => (shown = read(d));
+    // "view": a box ticked here, so that reading the board again is seen as a change
     d.addEventListener("board", sync);
+    d.addEventListener("view", sync);
     sync();
-    return () => d.removeEventListener("board", sync);
+    return () => {
+      d.removeEventListener("board", sync);
+      d.removeEventListener("view", sync);
+    };
   });
 
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked;
@@ -54,7 +59,7 @@
       <Icon name="layers" />{STRINGS.layers}
     </button>
     <button type="button" onclick={() => drawing.fit()}><Icon name="fit" />{STRINGS.fit}</button>
-    <ResistanceTool {drawing} />
+    {@render children?.()}
   </div>
   <div id="layer-panel" class="layer-panel" role="group" aria-label={STRINGS.layers} hidden={!expanded}>
     {#each shown.layers as layer (layer.name)}

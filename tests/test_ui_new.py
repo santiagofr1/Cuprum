@@ -1,4 +1,4 @@
-"""Headless browser check of the new interface at /new (frontend/, built into cuprum/web/dist); needs
+"""Headless browser check of the interface at "/" (frontend/, built into cuprum/web/dist); needs
 `pip install -r requirements-dev.txt` and Chrome or Playwright's Chromium."""
 import json
 import threading
@@ -53,7 +53,7 @@ def page(app):
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         pg.errors = errors
-        pg.goto(app[0] + "/new")
+        pg.goto(app[0] + "/")
         yield pg
         browser.close()
 

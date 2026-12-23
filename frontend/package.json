@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/licenses.mjs",
+    "build": "vite build && vite build -c vite.report.config.ts && node scripts/licenses.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.d.ts && node scripts/gen-schema.mjs"
@@ -22,6 +22,7 @@
     "svelte-check": "^4.8.2",
     "typescript": "~5.9",
     "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   }
 }

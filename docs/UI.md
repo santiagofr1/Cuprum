@@ -61,8 +61,8 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
 - Left column: the check **groups** with a status ring and label (Pass, 1 warn, 2 fail, 3 info),
   then the **findings** of the selected group, numbered.
 - Centre: the board with the group's map and numbered markers. Above it: map selector, colour scale
-  min and max, palette (Inferno, Viridis, Cividis), **Probe** and **Nominal | worst case** (split
-  view, synchronized). Under it: the legend with the scale and the limit.
+  min and max, palette (Inferno, Viridis, Cividis), **Probe** and **Split view** (any two maps, synchronized;
+  nominal against worst case is not offered: a run keeps only the worse of the two). Under it: the legend with the scale and the limit.
 - Inspector: severity, check name, the finding as a title and one paragraph in plain words,
   **Inputs used** with their chips, **Accept with reason** (a text box; saved in `cuprum.toml` with the
   finding's stable id), **Show in KiCad**, Previous / Next.

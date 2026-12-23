@@ -296,6 +296,7 @@ def test_routes(served):
 
 def test_the_page_offers_it_only_with_a_kicad(served):
     sync_api = pytest.importorskip("playwright.sync_api")
+    from ui_new_common import group, ready
     port, fake, _session = served
     with sync_api.sync_playwright() as pw:
         try:
@@ -306,26 +307,25 @@ def test_the_page_offers_it_only_with_a_kicad(served):
 
         def visit():
             page.goto(login(f"http://127.0.0.1:{port}"))
-            page.wait_for_function("window.cuprum && window.cuprum.viewer.board && window.cuprum.form.config", timeout=60000)
-            page.click("#tabs button:has-text('Run')")
+            ready(page, 60000)
             with page.expect_response("**/api/kicad"):
-                page.click("#view-nav button[data-view='Voltage']")
-            page.wait_for_selector("#findings .finding")
+                group(page, "Voltage")
+            page.locator("#findings .finding").first.click()
+            page.wait_for_selector("#finding-inspector")
 
         fake.error = ConnectionError("closed")
         visit()
-        assert page.locator(".kicad-show").count() == 0
+        assert page.locator("#kicad-show, #kicad-mark").count() == 0
         fake.error = None
         visit()
-        page.locator(".kicad-show").first.click()
-        page.wait_for_selector("#run-msg:has-text('Selected 2 objects in KiCad')")
+        page.click("#kicad-show")
+        page.wait_for_selector("#kicad-msg:has-text('Selected 2 objects in KiCad')")
         assert len(fake.board.selected) == 2
-        page.click("#view-nav button[data-view='overview'], #view-nav button:has-text('Overview')")
         page.click("#kicad-mark")
-        page.wait_for_selector("#run-msg:has-text('markers in KiCad')")
+        page.wait_for_selector("#kicad-msg:has-text('markers in KiCad')")
         assert fake.board.markers
         page.click("#kicad-unmark")
-        page.wait_for_selector("#run-msg:has-text('Markers removed')")
+        page.wait_for_selector("#kicad-msg:has-text('Markers removed')")
         assert not fake.board.markers
         browser.close()
 

@@ -8,7 +8,6 @@
     open: "Open project",
     reload: "Reload",
     bug: "Report a bug",
-    classic: "Classic interface",
   };
 
   let { version, commit, project, status, canReload, onopen, onreload, onbug, run }: {
@@ -33,7 +32,6 @@
   <button id="open-project" type="button" onclick={onopen}><Icon name="open" />{STRINGS.open}</button>
   <button id="reload" type="button" onclick={onreload} disabled={!canReload}><Icon name="reload" />{STRINGS.reload}</button>
   <button id="bug-report" type="button" onclick={onbug}><Icon name="bug" />{STRINGS.bug}</button>
-  <a class="button" href="/">{STRINGS.classic}</a>
   {@render run?.()}
 </header>
 

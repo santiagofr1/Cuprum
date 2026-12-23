@@ -1,7 +1,10 @@
-"""The collapsible HTML report (#10), driven with real mouse and keyboard input on a made-up run; the rebuild of a stale report."""
+"""The collapsible HTML report (#10, #78): the single-file build of the interface's components, opened from file:// and driven
+with real mouse and keyboard input on a made-up run; the rebuild of a stale report; the PDF."""
 import json
+import sys
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -71,9 +74,12 @@ def page(browser):
     errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    asked = []
+    pg.on("request", lambda r: asked.append(r.url))
     yield pg
     ctx.close()
     assert not errors, errors
+    assert not [u for u in asked if not u.startswith(("file:", "data:", "about:"))], asked      # it loads nothing
 
 
 def block(page, cid):
@@ -172,7 +178,7 @@ def test_show_all_findings(page, url):
     head(page, "integrity.drc").click()
     found = block(page, "integrity.drc").locator(".finding")
     assert found.count() == 25 and block(page, "integrity.drc").locator(".finding:visible").count() == 20
-    assert found.all_inner_texts()[0].startswith("error 0")                            # errors first
+    assert found.first.locator(".msg").inner_text() == "error 0"                        # errors first
     button = block(page, "integrity.drc").locator("button.show-all")
     assert button.inner_text() == "Show all 25"
     button.click()
@@ -288,7 +294,7 @@ def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
     path.write_text("OLD")
     os.utime(path, (now + 60, now + 60))
     assert store.report() == "OLD"
-    names = ["report.py", "report_static.py", "report.js", "report.css", "app.css", "viewer.js", "viewer_panel.js", "groups.js"]
+    names = ["report.py", "report_static.py", "report.html", "THIRD-PARTY-LICENSES.txt"]
     assert sorted(p.name for p in report.SOURCES) == sorted(names) and all(p.exists() for p in report.SOURCES)
     for i, name in enumerate(names):                       # each source in turn is the only file newer than the report
         copy = tmp_path / name
@@ -299,3 +305,35 @@ def test_stale_report_is_rebuilt(tmp_path, monkeypatch):
     monkeypatch.undo()
     os.utime(path, (2, 2))                                 # newer than the results, older than the code
     assert "Checks that ran" in store.report() and path.stat().st_mtime > 1000
+
+
+def test_what_if_and_hostile_text(page, tmp_path):
+    made = results()
+    made["what_if"] = {"copper_um": {"F.Cu": 70}, "dielectric_mm": {}, "changes": ["F.Cu 35 µm to 70 µm"]}
+    hostile = "</script><!--<script>window.pwned=1</script> see https://example.invalid/x"
+    made["checks"][0]["findings"][0]["message"] = hostile
+    path = tmp_path / "what-if.html"
+    path.write_text(report.build("<b>Made</b>", made, BOARD, CONFIG, commit="test"), encoding="utf-8")
+    page.goto(path.as_uri())
+    assert page.title() == "What-if · Cuprum report · <b>Made</b>"
+    banner = page.locator(".what-if-banner").inner_text()
+    assert "not of the board as it is" in banner and "F.Cu 35 µm to 70 µm" in banner
+    page.click("#r-expand")
+    assert page.locator(".finding .msg", has_text="window.pwned").inner_text() == hostile
+    assert page.evaluate("window.pwned === undefined")
+    assert "SIL OPEN FONT LICENSE" in page.locator("#licenses").text_content().upper()
+
+
+def test_pdf(tmp_path):
+    out = tmp_path / "r.pdf"
+    text = report.build("Made", results(), BOARD, CONFIG, commit="test")
+    with ThreadPoolExecutor() as other:  # the browser of the other tests holds this thread's event loop
+        other.submit(report.write_pdf, text, out).result()
+    assert out.read_bytes()[:4] == b"%PDF" and out.stat().st_size > 10000
+
+
+def test_pdf_without_playwright_says_what_to_do(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+    with pytest.raises(report.NoBrowser, match="pip install playwright"):
+        report.write_pdf("<p></p>", tmp_path / "r.pdf")
+    assert not (tmp_path / "r.pdf").exists()

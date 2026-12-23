@@ -144,7 +144,8 @@ export class ReviewStore {
     await this.refresh();
     const status = await api.getWatch().catch(() => null);
     if (!status || gen !== this.gen) return;
-    this.board = status.board;
+    // watched: the board drawn may be older than the one the server has now, so the first run that is followed reads it
+    this.board = status.enabled ? null : status.board;
     this.watchRun = status.run_id;
     if (status.enabled) {
       this.watch = { enabled: true, mode: status.mode };
@@ -200,6 +201,7 @@ export class ReviewStore {
     try {
       const status = await api.putWatch({ enabled, mode });
       if (gen !== this.gen) return;
+      if (status.enabled && !this.watch.enabled) this.board = null; // the first watched run reads the board again
       this.watch = { enabled: status.enabled, mode: status.mode };
       this.watchRun = status.run_id;
       this.message = "";

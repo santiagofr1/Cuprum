@@ -2,9 +2,10 @@
 // progress, run on save, and the selection shared by the lists, the board and the inspector.
 import * as api from "../api/client";
 import type { BoardDrawing } from "../board/drawing";
+import { sharedScale } from "../board/split";
 import { settings } from "../settings/store.svelte";
 import {
-  acceptedReason, allFilters, defaultMap, filtered, groupsOf, mapsOf, numbered, place, rowsOf, selectedIds, step,
+  acceptedReason, allFilters, defaultMap, filtered, groupsOf, mapsOf, numbered, partnerMap, place, rowsOf, selectedIds, step,
   type Change, type Filters, type PlannedCheck, type Row, type Run, type Status,
 } from "./logic";
 
@@ -50,6 +51,9 @@ export class ReviewStore {
   /** The map chosen; null is the default of the group, "" none. */
   map = $state<string | null>(null);
   opacity = $state(0.8);
+  split = $state(false);
+  /** The map of the second view; null is the partner of the first, "" none. */
+  map2 = $state<string | null>(null);
   /** Bumped to ask the inspector for the reason box. */
   reasonAsked = $state(0);
 
@@ -81,6 +85,11 @@ export class ReviewStore {
   maps = $derived(mapsOf(this.storedRows));
   chosenMap = $derived(this.map === "" ? null
     : (this.maps.find((o) => o.id === this.map) ?? defaultMap(this.current, this.maps)));
+  /** Any map of the run can be put beside the one of the group. */
+  allMaps = $derived(mapsOf(this.stored));
+  secondMap = $derived(!this.split || this.map2 === "" ? null
+    : (this.allMaps.find((o) => o.id === this.map2) ?? partnerMap(this.chosenMap, this.allMaps)));
+  scale = $derived(this.split ? sharedScale(this.chosenMap, this.secondMap) : null);
 
   reason(f: Parameters<typeof acceptedReason>[0]): string | null {
     return acceptedReason(f, this.accepted);
@@ -109,6 +118,8 @@ export class ReviewStore {
     this.selected = null;
     this.filters = allFilters();
     this.map = null;
+    this.split = false;
+    this.map2 = null;
     this.board = null;
     this.watchRun = null;
     this.watchError = null;

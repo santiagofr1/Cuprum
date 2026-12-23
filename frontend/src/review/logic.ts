@@ -226,5 +226,17 @@ export function defaultMap(group: string, maps: GroupMap[]): GroupMap | null {
   return kind.find((o) => o.case === first.case && o.layer === "F.Cu") ?? first;
 }
 
+/**
+ * The map to put beside `first` until another is chosen: the same quantity of the same case in another layer, else any
+ * other map of that quantity, else any other.
+ */
+export function partnerMap(first: GroupMap | null, maps: GroupMap[]): GroupMap | null {
+  if (!first) return null;
+  const quantity = (o: GroupMap) => o.id.split(":")[0];
+  const others = maps.filter((o) => o.id !== first.id);
+  const same = others.filter((o) => quantity(o) === quantity(first));
+  return same.find((o) => o.case === first.case) ?? same[0] ?? others[0] ?? first;
+}
+
 export const mapLabel = (o: GroupMap): string =>
   [o.check + (o.id.startsWith("selfheat") ? " (copper self-heating)" : ""), o.case, o.layer].filter(Boolean).join(" · ");

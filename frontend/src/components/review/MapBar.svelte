@@ -1,19 +1,32 @@
 <script lang="ts">
-  // Over the board in the Review step: which map it carries. It also puts the map and the numbered markers on it.
+  // Over the board in the Review step: which map it carries, and the one beside it in the split view. It also puts the
+  // maps and the numbered markers on both.
   import { untrack } from "svelte";
+  import { mapUrl, type Board } from "../../api/client";
   import type { BoardDrawing } from "../../board/drawing";
+  import { putMap, type Scale } from "../../board/split";
   import type { Marker } from "../../board/types";
-  import { mapLabel, place } from "../../review/logic";
+  import { mapLabel, place, type GroupMap } from "../../review/logic";
   import { review } from "../../review/store.svelte";
 
-  const STRINGS = { map: "Map", none: "No map", opacity: "Opacity" };
+  const STRINGS = {
+    map: "Map", left: "Map A", right: "Map B", none: "No map", opacity: "Opacity", split: "Split view",
+  };
 
-  let { drawing, board }: { drawing: BoardDrawing | null; board: unknown } = $props();
+  let { drawing, second, board }: { drawing: BoardDrawing | null; second: BoardDrawing | null; board: Board | null } = $props();
 
   const chosen = $derived(review.chosenMap);
+  const other = $derived(review.secondMap);
 
-  // put again only for another map or another run: the lists are rebuilt far more often than that
-  const key = $derived(chosen ? `${review.run?.id} ${chosen.id}` : "");
+  // put again only for another map, run or scale: the lists are rebuilt far more often than that
+  const keyOf = (o: GroupMap | null, scale: Scale | null) => (o ? `${review.run?.id} ${o.id} ${scale?.min} ${scale?.max}` : "");
+  const key = $derived(keyOf(chosen, review.scale));
+  const key2 = $derived(keyOf(other, review.scale));
+
+  function put(d: BoardDrawing, o: GroupMap) {
+    const scale = review.scale;
+    putMap(d, "results", o, scale ? mapUrl(review.run!.id, o.id, scale) : `data:image/png;base64,${o.png_base64}`, review.opacity);
+  }
 
   $effect(() => {
     const d = drawing;
@@ -21,34 +34,57 @@
     if (!key) return d.clearOverlay("results");
     untrack(() => {
       const o = chosen!;
+      put(d, o);
       if (o.kind === "svg") {
-        d.setOverlay("results", o.svg!, o.layer || null);
         const [x0, y0, x1, y1] = o.bbox;
         d.zoomTo((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) * 2.5 + 4);
-      } else d.setOverlay("results", { image: `data:image/png;base64,${o.png_base64}`, bbox: [...o.bbox] }, o.layer || null, review.opacity);
+      }
     });
   });
 
   $effect(() => {
-    if (chosen && chosen.kind !== "svg") drawing?.setOverlayOpacity("results", review.opacity);
+    const d = second;
+    if (!d) return;
+    if (!key2) return d.clearOverlay("results");
+    untrack(() => put(d, other!));
   });
 
   $effect(() => {
-    const d = drawing;
-    void board; // the parts of a board read again may have moved
-    if (!d?.board) return;
-    const parts = d.board.footprints;
+    if (chosen && chosen.kind !== "svg") drawing?.setOverlayOpacity("results", review.opacity);
+    if (other && other.kind !== "svg") second?.setOverlayOpacity("results", review.opacity);
+  });
+
+  // a drawing keeps them for a board yet to come
+  function markers(d: BoardDrawing) {
+    const parts = board!.footprints;
     d.setMarkers(review.visible.flatMap(({ n, finding }): Marker[] => {
       const at = place(finding, parts);
       return at ? [{ id: finding.id, n, severity: finding.severity, ...at }] : [];
     }), review.selected);
+  }
+
+  // the parts of a board read again may have moved
+  $effect(() => {
+    if (drawing && board) markers(drawing);
+  });
+
+  $effect(() => {
+    if (second && board) markers(second);
+  });
+
+  const click = (e: Event) => review.select((e as CustomEvent<{ id: string }>).detail.id);
+
+  $effect(() => {
+    const d = second;
+    if (!d) return;
+    d.addEventListener("marker-click", click);
+    return () => d.removeEventListener("marker-click", click);
   });
 
   // leaving the step: the board goes back to how Setup uses it
   $effect(() => {
     const d = drawing;
     if (!d) return;
-    const click = (e: Event) => review.select((e as CustomEvent<{ id: string }>).detail.id);
     const pad = () => (review.selected = null); // the inspector shows the pad's net instead
     d.addEventListener("marker-click", click);
     d.addEventListener("pad-click", pad);
@@ -65,24 +101,36 @@
 </script>
 
 <div class="mapbar">
-  <label class="pick">{STRINGS.map}
+  <label class="pick">{review.split ? STRINGS.left : STRINGS.map}
     <select id="map-select" value={chosen?.id ?? ""} disabled={!review.maps.length}
       onchange={(e) => (review.map = e.currentTarget.value)}>
       <option value="">{STRINGS.none}</option>
       {#each review.maps as o (o.id)}<option value={o.id}>{mapLabel(o)}</option>{/each}
     </select>
   </label>
+  {#if review.split}
+    <label class="pick">{STRINGS.right}
+      <select id="map-select-2" value={other?.id ?? ""} disabled={!review.allMaps.length}
+        onchange={(e) => (review.map2 = e.currentTarget.value)}>
+        <option value="">{STRINGS.none}</option>
+        {#each review.allMaps as o (o.id)}<option value={o.id}>{mapLabel(o)}</option>{/each}
+      </select>
+    </label>
+  {/if}
   <label>{STRINGS.opacity}
     <input type="range" id="map-opacity" min="10" max="100" value={Math.round(review.opacity * 100)}
-      disabled={!chosen || chosen.kind === "svg"} oninput={(e) => (review.opacity = +e.currentTarget.value / 100)} />
+      disabled={!(chosen && chosen.kind !== "svg") && !(other && other.kind !== "svg")}
+      oninput={(e) => (review.opacity = +e.currentTarget.value / 100)} />
   </label>
+  <button type="button" id="split-btn" aria-pressed={review.split} onclick={() => (review.split = !review.split)}>{STRINGS.split}</button>
 </div>
 
 <style>
-  .mapbar { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 4px 12px; background: var(--panel-2);
+  .mapbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 4px 12px; background: var(--panel-2);
     border-bottom: 1px solid var(--line); min-width: 0; }
   label { display: flex; align-items: center; gap: 8px; min-height: var(--target); min-width: 0; }
   .pick { flex: 1; min-width: 200px; }
   select { flex: 1; min-width: 0; min-height: var(--target); padding: 4px 8px; background: var(--bg); color: var(--text);
     border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 </style>

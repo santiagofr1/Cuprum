@@ -6,6 +6,9 @@
   import type { NetSelect, PadClick } from "./board/types";
   import BoardView from "./components/BoardView.svelte";
   import BugReportDialog from "./components/BugReportDialog.svelte";
+  import CompareBar from "./components/compare/CompareBar.svelte";
+  import CompareInspector from "./components/compare/CompareInspector.svelte";
+  import CompareList from "./components/compare/CompareList.svelte";
   import Inspector from "./components/Inspector.svelte";
   import LayerPanel from "./components/LayerPanel.svelte";
   import ProjectPicker from "./components/ProjectPicker.svelte";
@@ -14,10 +17,14 @@
   import MapLegend from "./components/review/MapLegend.svelte";
   import ReviewList from "./components/review/ReviewList.svelte";
   import RunBar from "./components/review/RunBar.svelte";
+  import SecondBoard from "./components/SecondBoard.svelte";
   import SetupPanel from "./components/settings/SetupPanel.svelte";
   import Steps, { type Step } from "./components/Steps.svelte";
   import TopBar from "./components/TopBar.svelte";
-  import { groupStatus } from "./review/logic";
+  import { sharedScale, withScale } from "./board/split";
+  import { runName } from "./compare/logic";
+  import { compare } from "./compare/store.svelte";
+  import { groupStatus, mapLabel, type GroupMap } from "./review/logic";
   import { review } from "./review/store.svelte";
   import { settings } from "./settings/store.svelte";
   import "./settings/setup.css";
@@ -28,8 +35,12 @@
     loadError: "Could not load the board",
     noProject: "No project open",
     stats: (b: api.Board) => `${b.layers.length} layers · ${b.pads.length} pads · ${b.vias.length} vias`,
-    classicStep: (step: Step) => `${step} is not in this interface yet: it is still in the classic interface.`,
-    classic: "Open the classic interface",
+    before: "A · Before",
+    now: "B · Now",
+    paneA: "A",
+    paneB: "B",
+    sharedScale: "Both views share one colour scale: the wider range of the two maps.",
+    ownScales: "Different quantities: each view has its own colour scale.",
     leave: "The settings have unsaved changes. Discard them?",
   };
 
@@ -43,6 +54,7 @@
   let step = $state<Step>("Setup");
   let pickerOpen = $state(false);
   let drawing = $state.raw<SvgBoard | null>(null);
+  let second = $state.raw<SvgBoard | null>(null);
   let net = $state<number | null>(null);
   let pad = $state.raw<api.Pad | null>(null);
   let bugDialog: BugReportDialog;
@@ -57,6 +69,7 @@
     const d: BoardDrawing = drawing;
     settings.drawing = d;
     review.drawing = d;
+    compare.drawing = d;
     const onNet = (e: CustomEvent<NetSelect>) => {
       net = e.detail.net;
       pad = null;
@@ -101,6 +114,47 @@
   $effect(() => {
     if (step === "Review" && board) untrack(() => void review.checkKicad());
   });
+
+  // the runs to compare, again after each one that ends
+  $effect(() => {
+    if (step !== "Compare" || !project) return;
+    void review.run?.id;
+    untrack(() => void compare.load());
+  });
+
+  const split = $derived(step === "Review" ? review.split : step === "Compare" && compare.split && !!compare.result);
+  const secondDrawing = $derived(split ? second : null);
+
+  // the maps under the two views, and the scales they are drawn with
+  const legend = $derived.by(() => {
+    let maps: (GroupMap | null)[];
+    let names: string[];
+    let scale = null;
+    if (step === "Review") {
+      maps = review.split ? [review.chosenMap, review.secondMap] : [review.chosenMap];
+      names = review.split ? [STRINGS.paneA, STRINGS.paneB] : [""];
+      scale = review.scale;
+    } else if (split) {
+      maps = [compare.beforeMaps, compare.afterMaps].map((all) => all.find((o) => o.id === compare.mapId) ?? null);
+      names = [STRINGS.before, STRINGS.now];
+      scale = sharedScale(maps[0], maps[1]);
+    } else return { bars: [], note: "" };
+    const all = maps.flatMap((o, i) => (o?.colorbar ? [{ title: names[i], bar: withScale(o.colorbar, scale) }] : []));
+    const two = all.length === 2;
+    return {
+      bars: two && scale ? [{ title: "", bar: all[0].bar }] : all,
+      note: !two ? "" : scale ? STRINGS.sharedScale : STRINGS.ownScales,
+    };
+  });
+
+  const paneName = (which: "before" | "after") => {
+    if (step === "Compare") {
+      const run = compare.result![which];
+      return `${which === "before" ? STRINGS.before : STRINGS.now} · ${runName(run)}`;
+    }
+    const o = which === "before" ? review.chosenMap : review.secondMap;
+    return `${which === "before" ? STRINGS.paneA : STRINGS.paneB}${o ? ` · ${mapLabel(o)}` : ""}`;
+  };
 
   const reviewStatus = $derived.by(() => {
     if (review.running) return "running";
@@ -168,6 +222,7 @@
     step = "Setup";
     settings.reset();
     review.reset();
+    compare.reset();
     show(data.board, false);
     void review.init();
   }
@@ -188,28 +243,35 @@
   <div class="body">
     <div class="work" inert={pickerOpen}>
       <Steps bind:step missing={settings.config ? settings.missing : null} review={reviewStatus} />
-      <main class={{ "setup-step": step === "Setup", tree: step === "Setup" && settings.tab === 0, "review-step": step === "Review" }}>
+      <main class={{ "setup-step": step === "Setup", tree: step === "Setup" && settings.tab === 0, "review-step": step === "Review",
+        "compare-step": step === "Compare" }}>
         {#if step === "Review"}
           <ReviewList {drawing} onsetup={toSetup} />
-          <MapBar {drawing} {board} />
+          <MapBar {drawing} second={secondDrawing} {board} />
+        {:else if step === "Compare"}
+          <CompareBar {drawing} second={secondDrawing} {board} />
         {/if}
-        <div class="board">
-          <BoardView {board} {keepView} bind:instance={drawing} />
-          <LayerPanel {drawing} />
+        <div class={["boards", { split }]}>
+          <div class="board">
+            <BoardView {board} {keepView} bind:instance={drawing} />
+            <LayerPanel {drawing} />
+            {#if split}<span class="pane-name">{paneName("before")}</span>{/if}
+          </div>
+          {#if split}
+            <SecondBoard primary={drawing} {board} label={paneName("after")} bind:instance={second} />
+          {/if}
         </div>
         {#if step === "Setup"}
           <SetupPanel {board} />
-        {:else if step === "Review"}
-          <MapLegend />
         {:else}
-          <section class="step" aria-labelledby="step-title">
-            <h1 id="step-title">{step}</h1>
-            <p>{STRINGS.classicStep(step)} <a href="/">{STRINGS.classic}</a></p>
-          </section>
+          <MapLegend bars={legend.bars} note={legend.note} />
+          {#if step === "Compare"}<CompareList />{/if}
         {/if}
       </main>
       {#if step === "Review" && review.finding}
         <FindingInspector />
+      {:else if step === "Compare" && compare.result}
+        <CompareInspector />
       {:else}
         <Inspector {board} {net} {pad} tree={step === "Setup" && settings.tab === 0 && settings.treeSel !== null} />
       {/if}
@@ -227,11 +289,12 @@
     grid-template-rows: minmax(0, 1fr); }
   .work > :global(nav) { border-right: 1px solid var(--line); }
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .board { flex: 1; position: relative; min-height: 0; }
-  .step { flex: none; border-top: 1px solid var(--line); background: var(--panel-2); padding: 10px 16px;
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-  .step h1 { font-size: 14px; font-weight: 600; }
-  .step p { color: var(--muted); }
+  .boards { flex: 1; display: flex; min-width: 0; min-height: 0; }
+  .boards > :global(.board) { flex: 1; position: relative; min-width: 0; min-height: 0; }
+  .boards > :global(.second) { border-left: 2px solid var(--line); }
+  .boards :global(.pane-name) { position: absolute; left: 8px; bottom: 8px; right: 8px; width: fit-content; max-width: calc(100% - 16px);
+    padding: 2px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 12px;
+    pointer-events: none; overflow-wrap: anywhere; }
   /* Setup: the forms need room, beside the board; below 1200 px under it */
   main.setup-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 46%); grid-template-rows: minmax(0, 1fr); }
   main > :global(.setup) { border-left: 1px solid var(--line); }
@@ -247,22 +310,31 @@
     grid-template-rows: auto minmax(0, 1fr) auto; }
   main.review-step > :global(.review-list) { grid-column: 1; grid-row: 1 / 4; }
   main.review-step > :global(.mapbar) { grid-column: 2; grid-row: 1; }
-  main.review-step > .board { grid-column: 2; grid-row: 2; }
+  main.review-step > .boards { grid-column: 2; grid-row: 2; }
   main.review-step > :global(#colorbar) { grid-column: 2; grid-row: 3; }
+  /* Compare: the runs over the board, the findings under it */
+  main.compare-step { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 3fr) auto minmax(0, 2fr); }
+  @media (max-width: 1199px) {
+    .boards.split { flex-direction: column; }
+    .boards.split > :global(.second) { border-left: 0; border-top: 2px solid var(--line); }
+  }
   /* narrow windows: the steps become a row and the inspector drops below the board */
   @media (max-width: 899px) {
     .body { overflow: auto; }
     .work { height: auto; min-height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; align-content: start; }
     .work > :global(nav) { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
     .work > :global(aside) { border-left: 0; border-top: 1px solid var(--line); }
-    .board { flex: none; height: 60vh; min-height: 320px; }
+    .boards { flex: none; height: 60vh; min-height: 320px; }
+    .boards.split { height: 100vh; }
+    main.compare-step { grid-template-rows: auto auto auto auto; }
+    main.compare-step > :global(.compare-list) { overflow: visible; }
     main.setup-step, main.setup-step.tree { grid-template-rows: 60vh auto; }
     main > :global(.setup #tab-body) { overflow: visible; }
-    main.review-step { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 60vh auto auto; }
+    main.review-step { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto; }
     main.review-step > :global(.review-list) { grid-column: 1; grid-row: 4; overflow: visible; border-right: 0;
       border-top: 1px solid var(--line); }
-    main.review-step > :global(.mapbar), main.review-step > .board, main.review-step > :global(#colorbar) { grid-column: 1; }
-    main.review-step > .board { grid-row: 2; height: auto; }
+    main.review-step > :global(.mapbar), main.review-step > .boards, main.review-step > :global(#colorbar) { grid-column: 1; }
+    main.review-step > .boards { grid-row: 2; }
     main.review-step > :global(#colorbar) { grid-row: 3; }
   }
 </style>

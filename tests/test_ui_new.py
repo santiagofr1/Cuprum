@@ -157,9 +157,8 @@ def test_reload_keeps_the_view(page):
 
 def test_steps_say_where_they_are(page):
     page.locator("nav button", has_text="Compare").click()
-    text = page.locator("section.step").inner_text()
-    assert "Compare" in text and "classic interface" in text
-    assert page.locator("section.step a").get_attribute("href") == "/"
+    assert page.locator("nav button[aria-current='step']").inner_text().endswith("Compare")
+    assert "there is none yet" in page.inner_text("#compare-empty")
 
 
 def test_bug_report_downloads_a_zip(page, tmp_path):

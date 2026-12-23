@@ -85,6 +85,14 @@ export const putConfig = (body: object) =>
 export const previewTree = (body: object) => json<Ok<"/api/tree", "post">>("/api/tree", post(body));
 export const runs = () => json<Ok<"/api/results", "get">>("/api/results");
 export const latestRun = () => json<Ok<"/api/results/latest", "get">>("/api/results/latest");
+export const compare = (before: string | null, after: string | null) =>
+  json<Ok<"/api/compare", "get">>(query("/api/compare", { before, after }));
+export const runSummary = (run: string) =>
+  json<Ok<"/api/results/{run_id}/summary", "get">>(`/api/results/${encodeURIComponent(run)}/summary`);
+/** The address of a map's picture; with `scale`, coloured over that range. */
+export const mapUrl = (run: string, map: string, scale: { min: number; max: number } | null = null) =>
+  query(`/api/results/${encodeURIComponent(run)}/maps/${encodeURIComponent(map)}`,
+    scale ? { min: String(scale.min), max: String(scale.max) } : {});
 export const resistance = (a: string, b: string) =>
   json<Ok<"/api/resistance", "post">>("/api/resistance", post({ a, b } satisfies Schemas["ResistanceRequest"]));
 export const checks = () => json<Ok<"/api/checks", "get">>("/api/checks");

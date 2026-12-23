@@ -141,13 +141,29 @@ def _matches(f, name, wanted):
     return f.get(name) == wanted
 
 
-def map_png(project, run_id, map_id):
+def map_png(project, run_id, map_id, scale=None):
+    """The picture of a map; `scale` = (lowest, highest) colours its values again over that range instead. A run that kept no
+    values gives the picture it has."""
     folder = run_folder(project, run_id)
     data = json.loads(_summary_file(folder).read_text(encoding="utf-8"))
     for o in (o for r in data["checks"] for o in r.get("overlays", [])
               if o["id"] == map_id and ("file" in o or "png_base64" in o)):
-        return base64.b64decode(o["png_base64"]) if "png_base64" in o else (folder / "maps" / f"{o['file']}.png").read_bytes()
+        if "png_base64" in o:
+            return base64.b64decode(o["png_base64"])
+        values = folder / "maps" / f"{o['file']}.npz"
+        if scale and o.get("colorbar") and values.is_file():
+            return _recolored(values, scale, o["colorbar"]["stops"])
+        return (folder / "maps" / f"{o['file']}.png").read_bytes()
     raise NoResults(f"no map {map_id} in run {folder.name}")
+
+
+def _recolored(values, scale, stops):
+    import numpy as np                      # not needed to only read results
+
+    from .checks.maps import colorize, png_base64
+    with np.load(values) as z:
+        v = z["values"]
+    return base64.b64decode(png_base64(colorize(v, np.isfinite(v), *scale, stops)))
 
 
 def read(project, run_id="latest", maps=True):

@@ -447,6 +447,217 @@
         "title": "ColorBar",
         "type": "object"
       },
+      "CompareCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "fixed": {
+            "title": "Fixed",
+            "type": "integer"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "still": {
+            "title": "Still",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "fixed",
+          "still"
+        ],
+        "title": "CompareCounts",
+        "type": "object"
+      },
+      "ComparedFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "new",
+              "fixed",
+              "still"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "where": {
+            "$ref": "#/components/schemas/Where"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "message",
+          "where",
+          "provenance",
+          "data",
+          "check",
+          "group",
+          "state"
+        ],
+        "title": "ComparedFinding",
+        "type": "object"
+      },
+      "ComparedValue": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "better": {
+            "enum": [
+              "lower",
+              "higher"
+            ],
+            "title": "Better",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "drop",
+              "temperature",
+              "loop",
+              "clearance"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "before",
+          "after",
+          "unit",
+          "better"
+        ],
+        "title": "ComparedValue",
+        "type": "object"
+      },
+      "Comparison": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/RunInfo"
+          },
+          "before": {
+            "$ref": "#/components/schemas/RunInfo"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CompareCounts"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "not_compared": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Compared",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedValue"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "findings",
+          "counts",
+          "values",
+          "not_compared"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
       "CopperPath": {
         "additionalProperties": false,
         "properties": {
@@ -4290,6 +4501,87 @@
         "summary": "Get Checks"
       }
     },
+    "/api/compare": {
+      "get": {
+        "description": "What is new, fixed and still there from run `before` to run `after`, by default the previous and the latest.",
+        "operationId": "get_comparison",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Before",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "After",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comparison"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Comparison"
+      }
+    },
     "/api/config": {
       "get": {
         "operationId": "get_config",
@@ -5515,6 +5807,7 @@
     },
     "/api/results/{run_id}/maps/{map_id}": {
       "get": {
+        "description": "With `min` and `max`, coloured over that range: two maps shown side by side share one scale.",
         "operationId": "get_map",
         "parameters": [
           {
@@ -5534,6 +5827,38 @@
               "title": "Map Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max"
+            }
           }
         ],
         "responses": {
@@ -5542,6 +5867,16 @@
               "image/png": {}
             },
             "description": "The map as a picture"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "401": {
             "content": {

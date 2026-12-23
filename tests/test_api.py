@@ -269,6 +269,11 @@ def test_answers_are_what_the_openapi_says(board, tmp_path, monkeypatch):
             from urllib.parse import quote
             status, png = raw(port, "GET", f"/api/results/{run_id}/maps/{quote(pictures[0], safe='')}")
             assert status == 200 and png.startswith(b"\x89PNG")
+            url = f"/api/results/{run_id}/maps/{quote(pictures[0], safe='')}"
+            status, other = raw(port, "GET", url + "?min=0&max=1e6")          # the same values over another scale
+            assert status == 200 and other.startswith(b"\x89PNG") and other != png
+            call(models.Error, "GET", url + "?min=0", status=400)
+            call(models.Error, "GET", url + "?min=0&max=inf", status=400)
         assert raw(port, "GET", "/api/report")[0] == 200 and run["checks"]
         if board == "strip":
             call(models.Resistance, "POST", "/api/resistance", {"a": "J1.1", "b": "J2.1"})
@@ -318,6 +323,35 @@ def test_the_tree_is_previewed_without_saving(tmp_path, monkeypatch):
         assert status == 400 and [e["path"] for e in out["errors"]] == ["loads.big.amps"]
         TypeAdapter(models.Errors).validate_python(out)
         assert toml.read_bytes() == before
+    finally:
+        stop(srv)
+
+
+def test_two_runs_are_compared(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = copy_board(tmp_path, "strip")
+    session = Session.open(folder)
+    srv, port = serve(session)
+
+    def call(model, path, status=200):
+        got, out = raw(port, "GET", path)
+        assert got == status, out[:500]
+        value = json.loads(out)
+        check(model, value)
+        return value
+    try:
+        session.run().wait(120)
+        first = session.results().id
+        call(models.Error, "/api/compare", 404)                             # one run is not enough
+        session.run().wait(120)
+        second = session.results().id
+        found = call(models.Comparison, "/api/compare")
+        assert (found["before"]["id"], found["after"]["id"]) == (first, second)
+        assert found["counts"]["new"] == 0 and found["counts"]["fixed"] == 0 and found["counts"]["still"] > 0
+        assert all(f["state"] == "still" and f["severity"] != "info" for f in found["findings"])
+        assert all(v["before"] == v["after"] for v in found["values"]) and found["values"]
+        assert call(models.Comparison, f"/api/compare?before={second}&after={first}")["before"]["id"] == second
+        call(models.Error, "/api/compare?before=20000101-000000", 404)
     finally:
         stop(srv)
 

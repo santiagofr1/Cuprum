@@ -103,8 +103,8 @@ claude mcp add cuprum -- docker run -i --rm --init --user 1000:1000 --memory 6g 
 ```
 
 Put your own `id -u`:`id -g` in `--user`, and mount the projects at the same path as outside, so that the paths you give the agent
-are the same. What the agent writes is marked as **proposed** until you confirm it, it cannot change a value you declared
-(in `cuprum.toml` or in a `Cuprum_*` symbol field), and a finding it accepts says so in its reason.
+are the same. What the agent writes is marked as **proposed** until you confirm it; it cannot change a value you declared
+(in `cuprum.toml` or in a `Cuprum_*` symbol field), and it cannot accept findings.
 
 An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and the `list` and `validate` commands.
 

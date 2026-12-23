@@ -232,7 +232,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `settings()`, `inference()` | `SettingsView(values, path, revision)`: merged values with provenance |
 | `update_settings(body, base_rev)` | replaces the declared values (the web PUT): `Invalid`, `Conflict` |
 | `patch_settings(patch, base_rev, proposed)` | changes only what the patch names (below) |
-| `accept(finding_id, reason, base_rev, run, proposed)` | writes or updates an `[[accept]]` for an error or warning of a run; `proposed` starts the reason with "proposed by an agent, not confirmed:" and leaves a person's entry alone (`Refused`) |
+| `accept(finding_id, reason, base_rev, run)` | writes or updates an `[[accept]]` for an error or warning of a run |
 | `select(only, skip)`, `set_selection(ids)` | ids of `--only` / `--skip`; save `[run] checks` |
 | `plan(selection, mode)` | `Plan(checks, missing, estimated_s, untimed)`, times from the last runs; never waits for a run |
 | `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `since(i)` (without waiting), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
@@ -347,8 +347,7 @@ refuses).
 
 `cuprum mcp [PROJECT]`: the official `mcp` SDK (2.x, `MCPServer`) over stdio. One `Session` per server, and every tool is a few calls
 to it: `open_project`, `get_settings` (by section, name and source), `propose_current`, `set_settings`
-(`patch_settings(proposed=True)`), `run_checks`, `get_findings`, `get_map`, `get_report`, `accept_finding`
-(`accept(proposed=True)`), `compare_runs`, `resistance`.
+(`patch_settings(proposed=True)`), `run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance`.
 
 - **Short answers.** JSON text, no structured duplicate. Lists come in pages (`total`, `offset`, `items`, `next_offset`) cut at
   12000 characters, strings at 300 and lists inside an item at 40. Values are `[value, source]`, with the why only when a name
@@ -358,7 +357,7 @@ to it: `open_project`, `get_settings` (by section, name and source), `propose_cu
   cannot follow the protocol. The CLI imports and opens the project under `only_document`.
 - **Runs.** `run_checks` reads the events of the `Job` five times a second and reports progress (checks done of those selected,
   repeated at least every 10 s). A cancelled call, or the end of stdin, cancels the job.
-- **Writes.** Proposed only (see "Patches"); `set_settings` and `accept_finding` take the revision `get_settings` gave. In a
+- **Writes.** Proposed only (see "Patches"); no tool accepts a finding, that is the person's call; `set_settings` takes the revision `get_settings` gave. In a
   container `open_project` keeps to `CUPRUM_ROOTS`.
 
 ## Project picker (web/picker.js)

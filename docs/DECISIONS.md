@@ -143,5 +143,5 @@ engine or a heavy library for something any browser already does with the HTML.
 protocol breaks the connection.
 **Decision.** The `mcp` SDK 2.x over stdio; tools only call `Session`; JSON text cut into pages, maps only as pictures. Every write
 is proposed: it does not override a value of the person, in `cuprum.toml` or in a `Cuprum_*` symbol field. `[[accept]]` has no
-`proposed` list, so an accepted finding says it in its reason.
+`proposed` list, so no MCP tool accepts a finding: it would turn a fail into a pass without the person.
 **Why.** One behaviour for every client, and what an agent assumed never looks like what the person said.

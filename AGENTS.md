@@ -28,8 +28,8 @@ The file holds only declared values: do not copy into it what `list` already say
 
 With the `cuprum` MCP server (`cuprum mcp`, see the README) the same work is done with tools: `open_project`, `get_settings`
 (every value as `[value, source]`), `propose_current`, `set_settings` (marks what it writes as proposed by itself),
-`run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance` and `accept_finding`. The rules above
-hold: `accept_finding` only when the user asks for it.
+`run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance`. The rules above
+hold. Accepting a finding is left to the person: no tool does it.
 
 ## Workflow
 

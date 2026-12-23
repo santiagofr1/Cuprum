@@ -34,7 +34,6 @@ from .settings_patch import Refused  # noqa: F401  (part of the API)
 
 MODES = ("full", "quick")
 KEEPALIVE_S = 15
-PROPOSED_REASON = "proposed by an agent, not confirmed: "
 CONFLICT = "cuprum.toml changed outside this page. Reload it to see the changes; what you have not saved is lost."
 
 
@@ -418,10 +417,9 @@ class Session:
             save_declared(st.project, declared)
         return self._view(st)
 
-    def accept(self, finding_id, reason, base_rev=None, run="latest", proposed=False):
+    def accept(self, finding_id, reason, base_rev=None, run="latest"):
         """Accept a finding of a run with a reason: an [[accept]] in cuprum.toml, the rest of the file as it was.
-        Returns the new revision. It counts from the next run on. With `proposed` the reason says it was an agent's, and
-        a finding a person accepted is left alone (Refused)."""
+        Returns the new revision. It counts from the next run on."""
         project = self._need_project()
         if not isinstance(reason, str) or not reason.strip():
             raise Invalid([{"path": "reason", "message": "A reason is needed"}])
@@ -433,12 +431,9 @@ class Session:
         with self.toml_lock:
             self._check_revision(base_rev)
             declared = load_declared(project)
-            entry = {"id": finding_id, "reason": (PROPOSED_REASON if proposed else "") + reason.strip()}
+            entry = {"id": finding_id, "reason": reason.strip()}
             same = [n for n, a in enumerate(declared.accepted) if str(a.get("id")) == finding_id]
             if same:
-                old = str(declared.accepted[same[0]].get("reason") or "")
-                if proposed and old and not old.startswith(PROPOSED_REASON):
-                    raise Refused([f"accept {finding_id}"])
                 declared.accepted[same[0]] = dict(declared.accepted[same[0]], **entry)
             else:
                 declared.accepted.append(entry)

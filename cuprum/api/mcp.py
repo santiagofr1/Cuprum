@@ -301,13 +301,6 @@ def build(session: Session) -> MCPServer:
         return {"run": run.id, "report": str(run.report_path)}
 
     @tool
-    def accept_finding(finding_id: str, reason: str, run: str = "latest", base_revision: Optional[str] = None):
-        """Accept a finding with a reason ([[accept]] in cuprum.toml); it counts from the next run on. Only when the
-        person asked for it: it is written as proposed by an agent."""
-        revision = session.accept(finding_id, reason, base_revision, run, proposed=True)
-        return {"accepted": finding_id, "revision": revision, "counts_from": "the next run"}
-
-    @tool
     def compare_runs(a: Optional[str] = None, b: str = "latest", include_still: bool = False, offset: int = 0, limit: int = 20):
         """What changed between two runs (default: the one before the last, and the last): new and fixed errors and
         warnings, and with include_still those that remain."""

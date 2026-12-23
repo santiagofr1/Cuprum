@@ -22,7 +22,7 @@ from cuprum.checks import Check, Finding, Result
 from cuprum.session import Refused, Session
 
 TOOLS = {"open_project", "get_settings", "propose_current", "set_settings", "run_checks", "get_findings", "get_map",
-         "get_report", "accept_finding", "compare_runs", "resistance"}
+         "get_report", "compare_runs", "resistance"}
 MAX_ANSWER = 20000
 TOML = """schema = 1
 [environment]
@@ -210,26 +210,6 @@ def test_symbol_fields_are_the_persons(tmp_path):
     with pytest.raises(Refused) as refused:
         session.patch_settings({"links": {"R5": {"ohms": 0.001}}}, proposed=True)
     assert refused.value.paths == ["links.R5.ohms"]
-
-
-def test_accept_is_marked(tmp_path, fake):
-    folder = copy_into(tmp_path, "strip", TOML)
-
-    async def body(agent):
-        await agent.call("run_checks")
-        finding = (await agent.call("get_findings"))["items"][0]["id"]
-        assert "reason" in await agent.call("accept_finding", error=True, finding_id=finding, reason=" ")
-        await agent.call("accept_finding", finding_id=finding, reason="meant to be")
-        assert toml(folder)["accept"] == [{"id": finding, "reason": "proposed by an agent, not confirmed: meant to be"}]
-        await agent.call("accept_finding", finding_id=finding, reason="again")
-        ran = await agent.call("run_checks")
-        assert ran["counts"]["fail"] == 0
-        text = (folder / "cuprum.toml").read_text()
-        (folder / "cuprum.toml").write_text(text.replace("proposed by an agent, not confirmed: again", "I checked it"))
-        assert "Nothing was written" in await agent.call("accept_finding", error=True, finding_id=finding, reason="mine")
-        assert toml(folder)["accept"][0]["reason"] == "I checked it"
-
-    with_agent(Session.open(folder), body)
 
 
 def test_cancelling_the_call_cancels_the_run(tmp_path, fake):

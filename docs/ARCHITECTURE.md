@@ -252,12 +252,16 @@ The corners of §6 are read from the settings, so `run` takes none. [DESIGN.md](
 
 ```
 cuprum open [PROJECT]
-cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|json|sarif|junit] [--fail-on warn|fail]
+cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|json|sarif|junit] [-o FILE] [--fail-on warn|fail]
 cuprum snapshot PROJECT -o board.cuprum
-cuprum report PROJECT [--pdf]
-cuprum mcp
-cuprum plugin install
+cuprum report PROJECT [-o FILE]
+cuprum resistance|list|validate|import-kipi PROJECT ...
+cuprum mcp               # to come (#21)
+cuprum plugin install    # to come (#72)
 ```
+
+- Exit codes: 0; 1 problems found; 2 wrong usage or it could not be done.
+- No `report --pdf`: print the HTML report from a browser.
 
 ### KiCad plugin (`kicad_plugin/`)
 

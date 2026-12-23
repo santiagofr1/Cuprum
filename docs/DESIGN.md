@@ -9,8 +9,8 @@ draws the results on the board.
 
 ```
 ./cuprum.sh                              # opens http://127.0.0.1:8765 on the project picker
-./cuprum.sh ~/projects/my-board          # opens that project directly (folder, .kicad_pro or .kicad_pcb)
-./cuprum.sh ~/projects/my-board --run    # headless (needs a project): uses cuprum.toml, writes the report, exit code 1 on errors
+./cuprum.sh open ~/projects/my-board     # opens that project directly (folder, .kicad_pro or .kicad_pcb)
+./cuprum.sh run ~/projects/my-board      # headless: uses cuprum.toml, writes the report, exit code 1 on errors
 ```
 
 ## Principles
@@ -36,13 +36,12 @@ draws the results on the board.
 cuprum.sh                 launcher: creates .venv (on its own, python3 3.11 or newer), installs requirements.txt once,
                           runs python -m cuprum "$@"
                           `--docker` (anywhere in the arguments) runs the same in the image instead, see "Docker"
-requirements.txt          numpy scipy shapely pillow
+requirements.txt          what the program needs
 Dockerfile, compose.yaml, .dockerignore   the image (targets runtime and test) and its compose services
 cuprum/
-  __main__.py             CLI (argparse): optional project, --port (8765, next free if busy),
-                          --no-browser, --run (needs a project) with --only / --skip / --quick / --jobs, --resistance,
-                          --list, --validate
-  agents.py               --list (the board and what is inferred, as JSON) and --validate (cuprum.toml: the schema, the board,
+  __main__.py             python -m cuprum
+  cli.py                  the command line, on Typer (see "Command line"); legacy.py: its forms of before the subcommands
+  agents.py               `list` (the board and what is inferred, as JSON) and `validate` (cuprum.toml: the schema, the board,
                           the power tree and what has no data); neither writes or migrates anything
   schema_doc.py           the key tables of AGENTS.md from the JSON Schema, plus where each value is found; a test fails when
                           they are out of date (`python -m cuprum.schema_doc AGENTS.md`)
@@ -134,7 +133,7 @@ pad shapes, rotations, sides and kinds of via: the copper of each net and layer 
 
 ## Snapshots
 
-`cuprum.sh <project> --snapshot board.cuprum` writes what Cuprum reads from a project (board model and netlist, no paths) to a zip:
+`cuprum.sh snapshot <project> -o board.cuprum` writes what Cuprum reads from a project (board model and netlist, no paths) to a zip:
 `snapshot.json` (format version), `model.json`, `geometry.bin` (WKB) and `netlist.json`. Opening that file works like opening a project, with no
 KiCad installed; the declared values are read from the `cuprum.toml` next to it, which is not inside. The checks that work on the KiCad files
 (DRC, ERC, fab rules, SPICE, kicad-happy) have the need `kicad_files` and are skipped with that reason. The same board always gives the same file.
@@ -222,7 +221,7 @@ endpoint answers 409 `{error: "No project loaded"}`. The server holds one `Sessi
 
 The entry point of the command line, the web server and the clients to come; no HTTP in it. `Session()` is empty;
 `Session.open(path, load=True)` takes a folder, `.kicad_pro`, `.kicad_pcb` or snapshot (`load=False` reads the board only when
-something needs it, so `--list`, `--validate` and `--snapshot` do not). The loaded project is one `State` object swapped under
+something needs it, so `list`, `validate` and `snapshot` do not). The loaded project is one `State` object swapped under
 `lock`; `toml_lock` covers writes of `cuprum.toml` and the start of a run, and no lock is held while a run works.
 
 | Call | What it does |
@@ -249,7 +248,8 @@ is; with `proposed=False` that confirms it. In a case, `name`, `net` and `scenar
 proposed patch only when all the case could mark is marked. Only the errors the patch introduces refuse it.
 
 **Exports** (`export.py`): `json` is the run without pictures; `csv` one row per finding (text a spreadsheet would read as a
-formula gets an apostrophe); `sarif` 2.1.0 with a rule per check, levels error / warning / note, the board file as location,
+formula gets an apostrophe); `sarif` 2.1.0 with a rule per check, levels error / warning / note, the board file as location (relative to the root of its
+git repository, else its name),
 the finding id in `partialFingerprints["cuprumFindingId/v1"]` and accepted findings as suppressed; `junit` a test case per
 check, `fail` a failure, `skipped` and `notrun` skipped.
 
@@ -310,13 +310,33 @@ python, requirements in their own layer, code in `/opt/cuprum`, user 1000, entry
 - `CUPRUM_TOKEN`: the session token (see "API"), random when unset or empty.
 - `CUPRUM_COMMIT`: the commit shown in the report (the image label `cuprum.commit` too).
 
-`cuprum.sh --docker [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
+`cuprum.sh --docker [command] [project] [options]` builds `cuprum:local` when missing or when its label differs from the commit (always with a dirty
 tree), mounts at the same absolute path as on the host `$CUPRUM_PROJECTS` (when the project is inside it or none is given) or else the
 parent of the project folder (the folder itself when that parent is `$HOME` or `/`; `$HOME` and `/` are never mounted), keeps recent projects
 in `~/.config/cuprum-docker`, and runs with `--user $(id -u):$(id -g) --cap-drop ALL --no-new-privileges --memory ${CUPRUM_MEMORY:-6g}`,
-publishing `127.0.0.1:<port>` only (none with `--run`). For the server it makes the token (or takes `CUPRUM_TOKEN`), passes it
+publishing `127.0.0.1:<port>` only (only for the web interface). `run -o FILE` is written by the script from what the container
+prints, so FILE may be anywhere; `snapshot` and `report` write in the container, so their file must be inside the mounted folder. For the server it makes the token (or takes `CUPRUM_TOKEN`), passes it
 in the environment and opens the browser with it; the container prints the address. `compose.yaml` does the same for systems without bash (`CUPRUM_PROJECTS`, the test boards by default;
 for the `test` service any value will do). MCP over stdio from the container is future work (#21).
+
+## Command line (cli.py, legacy.py)
+
+`cli.py` is a Typer application with one subcommand per action: `open`, `run`, `snapshot`, `report`, `resistance`, `list`,
+`validate`, `import-kipi`. Each calls `Session` and turns the answer into text; a new one is a function with
+`@app.command` (`mcp` will be one, `plugin` a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
+a command or `--help`, the arguments go to `legacy.py`, the argparse parser of the single-command forms (`cuprum [PROJECT]
+[--run|--snapshot FILE|--list|...]`), which calls the same actions. So a folder called like a command must be given as `./run` or
+`cuprum open run`.
+
+`run` prints `[PASS|WARN|FAIL|INFO|SKIP|NRUN] Group · Title — summary` per check, then where the results are. With `--format
+json|sarif|junit` it prints the export of the run (see "Session") and the folders go to stderr; while it works, file descriptor 1
+points to stderr (`only_document`), so nothing a library or a program writes gets into the document. `-o` writes it to a file.
+`report` writes the report when it is missing and prints its path, or copies it with `-o`. There is no PDF: it would need a
+browser engine or a heavy library.
+
+Exit codes: 0; 1 a check that ran fails (`--fail-on warn`: or warns), or `validate` / `import-kipi` find errors; 2 wrong usage or
+the command could not be carried out; 130 interrupted. The old forms keep their own: 1 for any of these (2 for what argparse
+refuses).
 
 ## Project picker (web/picker.js)
 
@@ -592,7 +612,7 @@ effective = nominal x (1 - accuracy) - copper on the supply - copper on the retu
 
 ## Import of a KiPI setup (kipi.py)
 
-`--import-kipi FILE` reads `<board>.kipi-setup.yml` (`format_version` 2 or lower, written against KiPI 1.0.3, the format
+`import-kipi` reads `<board>.kipi-setup.yml` (`format_version` 2 or lower, written against KiPI 1.0.3, the format
 its `AGENTS.md` and `PISetup.from_dict` define) with `yaml.safe_load`; no KiPI code is used. A pin reference with an empty
 `pins` list is every pad of the part on that net.
 
@@ -621,7 +641,7 @@ probes, packages, Coupled Noise; mesh, via, AC and report settings, stackup, tem
 Every value written is added to the `proposed` list of its table and followed by `# from KiPI`. A value the file already
 has is never changed (a different one is reported). A whole table is left alone when the file has one of that name on
 other pads, a source or load of another name on some of the same supply pads, or a link with `enabled = false`. Running
-it again writes nothing. The result is then checked as `--validate` does; a value KiPI does not have (a load without
+it again writes nothing. The result is then checked as `validate` does; a value KiPI does not have (a load without
 ground pins) stays missing and is reported there.
 
 ## Inference (infer.py)
@@ -870,7 +890,7 @@ mean voltage there; swapping them changes it a little when the two pads differ. 
 copper, ends on different nets or whose copper overlaps, and ends the copper does not join. Its maps (current density, ending at the 99th
 percentile so that the corners of a pad do not hide the rest, and voltage) go to the page and nowhere else: nothing is written.
 
-`--resistance END END` prints the value; in the web it is the "Resistance" button over the board (`web/resistance.js`): the two ends are
+`cuprum resistance PROJECT END END` prints the value; in the web it is the "Resistance" button over the board (`web/resistance.js`): the two ends are
 clicked (a pad, or a point of the copper) or typed, the map is drawn over the board in place of the one of the results, and Clear,
 Close, or reading the board again remove it.
 
@@ -890,17 +910,16 @@ Overlays: `{id, title, kind: "image", layer, case, png_base64, bbox, colorbar: {
 (`case` is the scenario for temperature maps). Vector overlays (the hot loop) are `{id, title, kind: "svg", layer: "", case: <regulator>, svg: "<polygon…/><polyline…/>", points: [[x, y], …], bbox}`
 and have no colour bar; the viewer mounts the string with `setOverlay`.
 `runner.run_all` keeps the finished rows in `ctx.cache["rows"]` for the history check.
-`--run` prints `[PASS|WARN|FAIL|INFO|SKIP|NRUN] Group · Title — summary` per check and exits 1 on any FAIL of a check that ran.
-It runs the stored selection; `--only a,b` replaces it and `--skip a,b` removes from it (or from `--only`), where each token
-is a group name (any case) or a check id. An unknown token (the error lists the valid ones), nothing left to run, or
-either option without `--run` exits 1. The command line never writes the toml.
+Which checks run: the stored selection; `--only a,b` replaces it and `--skip a,b` removes from it (or from `--only`), where
+each token is a group name (any case) or a check id. An unknown token (the error lists the valid ones) or nothing left to run is
+an error. `run` never writes the toml.
 Fab rules: `cuprum/fab/{generic,jlcpcb,pcbway}.kicad_dru` (rule names start with `fab:`) followed by the rules `cuprum/fab_rules.py` builds for the board, written over the project's own `.kicad_dru` in a temporary copy of the project.
 The Run tab lists the findings of each group by severity; clicking one calls `viewer.showFinding`. Maps (current density,
 potential, temperature) are overlay images with a colour bar, one selector per case and layer.
 
 ## Report
 
-`cuprum/report.py` builds the `report.html` of every run (also `--run`) and serves it on `GET /api/report`: one file with
+`cuprum/report.py` builds the `report.html` of every run (also `cuprum run`) and serves it on `GET /api/report`: one file with
 inline CSS (`app.css` + `report.css`), inline JS (`viewer.js` and `viewer_panel.js` with their imports and `export`s stripped, each in
 its own function scope, and `groups.js`, shared with the Run tab, the same way; then `report.js`) and four JSON blocks (`board`, `results`, `config` = the merged inputs, `meta`). No external
 requests: the SVG namespace string is written split and `://` in the JSON is escaped, so the file contains no `http://` or `https://`.

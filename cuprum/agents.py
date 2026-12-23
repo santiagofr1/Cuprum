@@ -1,5 +1,5 @@
-"""What an agent (or a script) needs to fill a cuprum.toml: what is on the board (`--list`) and whether the file is
-right (`--validate`). Nothing is written, not even the migration of an older file, and no results folder is made."""
+"""What an agent (or a script) needs to fill a cuprum.toml: what is on the board (`cuprum list`) and whether the file is
+right (`cuprum validate`). Nothing is written, not even the migration of an older file, and no results folder is made."""
 import tomllib
 
 from pydantic import TypeAdapter, ValidationError

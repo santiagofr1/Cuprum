@@ -127,3 +127,12 @@ pydantic models are declared for the OpenAPI and are not used to build the answe
 the results through models would parse and serialise them again, and could change their shape without anyone asking.
 **Left as it is.** The token is in the arguments of the browser while it starts (Jupyter avoids this with a redirect file, which
 sandboxed browsers may not read).
+
+## D18 · Subcommands on Typer, the old forms translated apart (2026-12-22)
+
+**Context.** One argparse command with ten exclusive options, used by the guide for agents, the launcher, Docker and people.
+**Decision.** Typer subcommands in `cli.py`. A first word that is not a command goes to the old parser (`legacy.py`), which calls
+the same actions and keeps its exit codes (1 for any problem); the subcommands separate 1 (problems found) from 2 (could not
+be done). No `report --pdf`.
+**Why.** Scripts keep working; CI needs to tell a board that fails from a run that did not happen. A PDF would need a browser
+engine or a heavy library for something any browser already does with the HTML.

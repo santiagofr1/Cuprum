@@ -472,7 +472,7 @@ def import_setup(project, source) -> dict:
             data = settings_file.parse(text, current.name)
             declared_from_dict(data)
         except (OSError, tomllib.TOMLDecodeError, ValueError, TypeError, AttributeError) as e:
-            raise KipiError(f"{current.name} cannot be used, run --validate: {e}") from None
+            raise KipiError(f"{current.name} cannot be used, run `cuprum validate`: {e}") from None
         _board, facts, _netlist, inferred = agents.read_board(project)
         found = _Translation(setup, facts, inferred, data).run()
         write, skipped, same = merge(found.tables, data, found.pad_net)

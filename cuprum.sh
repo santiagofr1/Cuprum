@@ -13,26 +13,59 @@ done
 if [ "$use_docker" = 1 ]; then
   set -- "${args[@]+"${args[@]}"}"
   command -v docker >/dev/null 2>&1 || { echo "Cuprum: docker not found." >&2; exit 1; }
-  project="" port=8765 run=0 browser=1 prev="" passed=()
+  split=()
+  for a in "$@"; do                                                  # --opt=value and -oFILE as two words
+    case "$a" in
+      --*=*) split+=("${a%%=*}" "${a#*=}") ;;
+      -o?*) split+=(-o "${a#-o}") ;;
+      *) split+=("$a") ;;
+    esac
+  done
+  set -- "${split[@]+"${split[@]}"}"
+  absolute() {                                                       # as seen from where the person is; it need not exist
+    (cd "$CALLER"
+     if [ -e "$1" ]; then readlink -f "$1"
+     elif [ -d "$(dirname -- "$1")" ]; then echo "$(cd "$(dirname -- "$1")" && pwd -P)/$(basename -- "$1")"
+     else case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac
+     fi)
+  }
+  project="" port=8765 run=0 browser=1 prev="" output="" written="" passed=()
+  cmd=""                                                             # the subcommand; none in the old forms
+  case "${1:-}" in
+    open) cmd="$1"; passed+=("$1"); shift ;;
+    run|snapshot|report|resistance|list|validate|import-kipi) cmd="$1"; run=1; passed+=("$1"); shift ;;
+  esac
   for a in "$@"; do
     case "$prev" in
       --port) port="$a"; prev=""; continue ;;                          # chosen again below, once a free one is known
-      --only|--skip) passed+=("$a"); prev=""; continue ;;
-      --import-kipi) passed+=("$(cd "$CALLER" && readlink -f "$a")"); prev=""; continue ;;    # inside the project's folder
+      --only|--skip|--mode|--jobs|--format|--fail-on) passed+=("$a"); prev=""; continue ;;
+      --import-kipi|--snapshot) passed+=("$(absolute "$a")"); prev=""; continue ;;    # inside the project's folder
+      -o|--output)
+        if [ "$cmd" = run ]; then output="$(absolute "$a")"            # written here, from what the container prints
+        else written="$(absolute "$a")"; passed+=("$prev" "$written"); fi
+        prev=""; continue ;;
     esac
     case "$a" in
-      --import-kipi) run=1; prev="$a"; passed+=("$a") ;;
-      --port|--only|--skip) prev="$a"; [ "$a" = "--port" ] || passed+=("$a") ;;
-      --run|--list|--validate) run=1; passed+=("$a") ;;      # headless: no port, no browser
+      --import-kipi|--snapshot) run=1; prev="$a"; passed+=("$a") ;;
+      -o|--output) prev="$a" ;;
+      --port) prev="$a" ;;
+      --only|--skip|--mode|--jobs|--format|--fail-on) prev="$a"; passed+=("$a") ;;
+      --run|--list|--validate|--resistance) run=1; passed+=("$a") ;;      # headless: no port, no browser
       --no-browser) browser=0 ;;
       -*) passed+=("$a") ;;
       *) if [ -z "$project" ]; then
            project="$(cd "$CALLER" && readlink -f "$a")"
            [ -e "$project" ] || { echo "Cuprum: does not exist: $a" >&2; exit 1; }
            passed+=("$project")
+         elif [ "$cmd" = import-kipi ]; then passed+=("$(absolute "$a")")
          else passed+=("$a"); fi ;;
     esac
   done
+  case "$prev" in -o|--output) passed+=("$prev") ;; esac             # no file after it: Cuprum says so
+  if [ -n "$output" ] && { [ ! -d "$(dirname "$output")" ] || [ -d "$output" ]; }; then
+    echo "Cuprum: cannot write $output: not a file in an existing folder" >&2
+    exit 2
+  fi
   set -- "${passed[@]+"${passed[@]}"}"
   home_dir="$(readlink -f "$HOME")"
   shared="${CUPRUM_PROJECTS:-}"
@@ -54,8 +87,12 @@ if [ "$use_docker" = 1 ]; then
     echo "Cuprum: give a project, or set CUPRUM_PROJECTS to the folder that holds your projects." >&2
     exit 1
   fi
+  if [ -n "$written" ] && [[ "$written" != "$mount"/* ]]; then
+    echo "Cuprum: with --docker, write inside $mount: the container sees nothing else" >&2
+    exit 2
+  fi
   commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  dirty="$(git status --porcelain 2>/dev/null | head -c1)"
+  dirty="$(git status --porcelain 2>/dev/null | head -c1 || true)"      # not a git checkout: nothing to compare
   have="$(docker image inspect cuprum:local --format '{{index .Config.Labels "cuprum.commit"}}' 2>/dev/null || true)"
   if [ -n "$dirty" ] || [ "$have" != "$commit" ]; then
     docker build -q --target runtime -t cuprum:local --build-arg CUPRUM_COMMIT="$commit" \
@@ -64,7 +101,7 @@ if [ "$use_docker" = 1 ]; then
   recents="$HOME/.config/cuprum-docker"
   mkdir -p "$recents"
   tty=()
-  [ -t 0 ] && [ -t 1 ] && tty=(-it)
+  [ -t 0 ] && [ -t 1 ] && [ -z "$output" ] && tty=(-it)              # a terminal would mix stderr into the document
   publish=()
   if [ "$run" = 0 ]; then
     for _ in $(seq 20); do
@@ -91,9 +128,16 @@ if [ "$use_docker" = 1 ]; then
       ) &
     fi
   fi
-  exec docker run --rm --init "${tty[@]+"${tty[@]}"}" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+  docker_run=(docker run --rm --init "${tty[@]+"${tty[@]}"}" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
     --memory "${CUPRUM_MEMORY:-6g}" "${publish[@]+"${publish[@]}"}" -e CUPRUM_ROOTS="$mount" \
-    -v "$mount:$mount" -v "$recents:/home/cuprum/.config/cuprum" cuprum:local "$@"
+    -v "$mount:$mount" -v "$recents:/home/cuprum/.config/cuprum" cuprum:local "$@")
+  [ -n "$output" ] || exec "${docker_run[@]}"
+  document="$(mktemp)"
+  trap 'rm -f "$document"' EXIT
+  code=0
+  "${docker_run[@]}" >"$document" || code=$?
+  [ "$code" -gt 1 ] || cat "$document" >"$output"                      # 1: there are findings; the document is whole
+  exit "$code"
 fi
 
 if ! command -v kicad-cli >/dev/null 2>&1; then
@@ -109,7 +153,7 @@ if [ ! -d .venv ] || grep -qi '^include-system-site-packages *= *true' .venv/pyv
   python3 -m venv --clear .venv
 fi
 if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
-  .venv/bin/pip install -q -r requirements.txt
+  .venv/bin/pip install -q -r requirements.txt >&2          # stdout is for what Cuprum prints
   touch .venv/.installed
 fi
 

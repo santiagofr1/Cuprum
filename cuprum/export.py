@@ -48,6 +48,14 @@ def to_csv(run, project=None):
     return out.getvalue()
 
 
+def _artifact_path(path):
+    """The path of the board relative to the root of its git repository, which is how code scanning finds the file;
+    outside a repository, its name."""
+    path = path.resolve()
+    root = next((d for d in path.parents if (d / ".git").exists()), path.parent)
+    return path.relative_to(root).as_posix()
+
+
 def _sarif_result(row, f, index, uri):
     where, data = f.get("where") or {}, f.get("data") or {}
     location = {"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": 1}}}
@@ -66,7 +74,7 @@ def _sarif_result(row, f, index, uri):
 
 def to_sarif(run, project=None):
     """One rule per check, one result per finding. The board file is the artifact every result is in."""
-    uri = quote(project.pcb.name if project else f"{run['project']}.kicad_pcb")
+    uri = quote(_artifact_path(project.pcb) if project else f"{run['project']}.kicad_pcb")
     rules = [{"id": r["id"], "name": r["id"], "shortDescription": {"text": f"{r['group']}: {r['title']}"}} for r in run["checks"]]
     index = {r["id"]: n for n, r in enumerate(run["checks"])}
     doc = {"$schema": SARIF_SCHEMA, "version": "2.1.0", "runs": [{

@@ -1,0 +1,346 @@
+"""The command line: one subcommand per action of the Session API (`cuprum run PROJECT`, ...). The old single-command
+forms (`cuprum PROJECT --run`) are still read, by legacy.py.
+
+Exit codes: 0 done and nothing to report; 1 the board or cuprum.toml has problems (`run`: findings at or above
+--fail-on; `validate`, `import-kipi`: errors in the file); 2 the command could not be carried out (wrong usage, a project
+that cannot be read, a file that cannot be written); 130 interrupted."""
+import contextlib
+import json
+import os
+import re
+import sys
+import webbrowser
+from enum import Enum
+from pathlib import Path
+from typing import Annotated, List, Optional
+
+import typer
+
+from .project import SNAPSHOT, ProjectError
+from .version import version_line
+
+OK, FINDINGS, ERROR, INTERRUPTED = 0, 1, 2, 130
+PORT = 8765
+
+
+class Failure(Exception):
+    """The command cannot be carried out; the message is for the user."""
+
+
+class Mode(str, Enum):
+    full = "full"
+    quick = "quick"
+
+
+class Format(str, Enum):
+    text = "text"
+    json = "json"
+    sarif = "sarif"
+    junit = "junit"
+
+
+class FailOn(str, Enum):
+    warn = "warn"
+    fail = "fail"
+
+
+# ---------------------------------------------------------------- the actions
+def open_session(path=None):
+    """A session on `path` (the board is not read yet), or an empty one."""
+    from .session import Session
+    if not path:
+        return Session()
+    try:
+        return Session.open(path, load=False)
+    except ProjectError as e:
+        raise Failure(str(e)) from None
+
+
+@contextlib.contextmanager
+def _loading(session, doing="load"):
+    """Whatever reading the board raises, as a message."""
+    try:
+        yield
+    except Failure:
+        raise
+    except Exception as e:
+        raise Failure(f"could not {doing} {session.project.pcb}: {e}") from None
+
+
+@contextlib.contextmanager
+def only_document():
+    """While this is open, whatever Python, a library or a program it starts writes to stdout goes to stderr: stdout is
+    left for the document of a machine format."""
+    sys.stdout.flush()
+    saved = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        with contextlib.redirect_stdout(sys.stderr):
+            yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(saved, 1)
+        os.close(saved)
+
+
+def _writable(path):
+    """Said before a long run, not after it."""
+    if path and (not Path(path).resolve().parent.is_dir() or Path(path).is_dir()):
+        raise Failure(f"cannot write {path}: not a file in an existing folder")
+
+
+def _write(path, text):
+    """The document to the file `path`, or to stdout."""
+    if not path:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return
+    try:
+        Path(path).write_text(text, encoding="utf-8")
+    except OSError as e:
+        raise Failure(f"cannot write {path}: {e}") from None
+
+
+def serve(session, port=PORT, no_browser=False):
+    """The web interface, until Ctrl-C."""
+    from .api.http import make_server
+    project = session.project
+    if project:
+        with _loading(session):
+            session.open_project(project, remember=True)
+    try:
+        server = make_server(session, port)
+    except (ValueError, OSError) as e:  # CUPRUM_TOKEN, no free port
+        raise Failure(str(e)) from None
+    print(f"Cuprum: {server.url}", flush=True)      # the only place the token is shown
+    if not no_browser:
+        webbrowser.open(server.url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return OK
+
+
+def run_checks(session, only=None, skip=None, mode=Mode.full, jobs=None, fmt=Format.text, output=None, fail_on=FailOn.fail):
+    """Run the selected checks, write the results and print them: one line per check, or the run in `fmt`."""
+    from .runner import format_line
+    _writable(output)
+    try:
+        selected = session.select(only, skip)
+    except ValueError as e:
+        raise Failure(str(e)) from None
+    with only_document():
+        with _loading(session):
+            session.load(cache=True)
+        try:
+            job = session.run(selected, Mode(mode).value, jobs)
+            try:
+                results = job.wait()
+            except KeyboardInterrupt:
+                job.cancel()
+                job.wait()
+                raise
+        except (RuntimeError, ValueError, OSError) as e:
+            raise Failure(str(e)) from None
+        run = session.results(results["id"])
+        where = [f"Results: {run.folder}", f"Report: {run.report_path}"]
+        if fmt == Format.text:
+            text = "".join(line + "\n" for line in [format_line(row) for row in results["checks"]] + where)
+        else:
+            text = run.export(Format(fmt).value)
+            print(*where, sep="\n")                         # to stderr
+    _write(output, text)
+    counts = results["counts"]
+    return FINDINGS if counts["fail"] or (fail_on == FailOn.warn and counts["warn"]) else OK
+
+
+def save_snapshot(session, path):
+    with _loading(session, "save a snapshot of"):
+        session.snapshot(path)
+    print(f"Snapshot: {path}")
+    return OK
+
+
+def build_report(session, output=None):
+    """The HTML report of the last run: its path, or a copy in `output`."""
+    from .results import NoResults
+    _writable(output)
+    try:
+        run = session.results()
+    except NoResults as e:
+        raise Failure(f"{e}: run the checks first") from None
+    with only_document():
+        with _loading(session, "build the report of"):
+            text = session.report()
+    if output:
+        _write(output, text)
+    elif not run.report_path.is_file():
+        raise Failure("this run of an older version has no folder: give -o FILE")
+    print(f"Report: {output or run.report_path}")
+    return OK
+
+
+def resistance(session, a, b):
+    """Print the resistance between two ends of a net."""
+    try:
+        session.load(cache=True)
+        found = session.resistance(a, b, maps=False)
+    except ValueError as e:
+        raise Failure(str(e)) from None
+    except Exception as e:  # a board that cannot be read
+        raise Failure(f"could not load {session.project.pcb}: {e}") from None
+    mohm = f"{found['ohms'] * 1000:.4g}"
+    print(f"{found['a']['label']} to {found['b']['label']} on {found['net']}: {mohm} mohm ({mohm} mV at 1 A)")
+    return OK
+
+
+def list_board(session):
+    """The board as JSON. Writes nothing."""
+    with only_document():
+        with _loading(session):
+            found = session.list_board()
+    _write(None, json.dumps(found, indent=1, ensure_ascii=False) + "\n")
+    return OK
+
+
+def validate(session):
+    """Check cuprum.toml against the schema and the board. Writes nothing."""
+    from . import agents
+    with _loading(session):
+        result = session.validate()
+    print(agents.report(result))
+    return FINDINGS if result["errors"] or result["power_tree_errors"] else OK
+
+
+def import_kipi(session, path):
+    """Translate a KiPI setup into cuprum.toml, then validate it."""
+    from . import agents, kipi
+    try:
+        result = session.import_kipi(path)
+        check = session.validate()
+    except kipi.KipiError as e:
+        raise Failure(str(e)) from None
+    except Exception as e:  # a board that cannot be read
+        raise Failure(f"could not import into {session.project.pcb}: {e}") from None
+    print(kipi.report(result))
+    print(agents.report(check))
+    return FINDINGS if check["errors"] or check["power_tree_errors"] else OK
+
+
+# ---------------------------------------------------------------- the subcommands
+HELP = """Checks a KiCad 10 project the way a bench test would.
+
+PROJECT is a project folder, or a .kicad_pro / .kicad_pcb / .cuprum snapshot. Without a command, `cuprum [PROJECT]`
+opens the web interface.
+
+Exit codes: 0 done; 1 the board or cuprum.toml has problems; 2 wrong usage, or the command could not be carried out."""
+
+app = typer.Typer(help=HELP, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
+                  context_settings={"help_option_names": ["-h", "--help"]})
+
+Project = Annotated[str, typer.Argument(metavar="PROJECT", help="project folder, .kicad_pro, .kicad_pcb or .cuprum snapshot")]
+Output = Annotated[Optional[str], typer.Option("--output", "-o", metavar="FILE", help="write it to FILE instead")]
+
+
+def _do(action, *args):
+    """Run an action and leave with its exit code."""
+    try:
+        code = action(*args)
+    except Failure as e:
+        print(f"Cuprum: {e}", file=sys.stderr)
+        code = ERROR
+    except KeyboardInterrupt:
+        code = INTERRUPTED
+    raise typer.Exit(code)
+
+
+def _with_project(action, project, *args):
+    _do(lambda: action(open_session(project), *args))
+
+
+@app.command("open")
+def open_command(project: Annotated[Optional[str], typer.Argument(metavar="[PROJECT]", help="omit to pick one in the browser")] = None,
+                 port: Annotated[int, typer.Option(help="if busy, the next 20 are tried")] = PORT,
+                 no_browser: Annotated[bool, typer.Option("--no-browser", help="do not open the browser")] = False):
+    """Open the web interface."""
+    _with_project(serve, project, port, no_browser)
+
+
+@app.command("run")
+def run_command(project: Project,
+                mode: Annotated[Mode, typer.Option(help="quick: only the checks that take no time, without the solvers and kicad-cli")] = Mode.full,
+                only: Annotated[Optional[List[str]], typer.Option(metavar="LIST", help="only these groups or check ids (comma separated)")] = None,
+                skip: Annotated[Optional[List[str]], typer.Option(metavar="LIST", help="leave out these groups or check ids")] = None,
+                jobs: Annotated[Optional[int], typer.Option(min=1, help="worker processes (default: what the cores and memory allow; 1 = none)")] = None,
+                fmt: Annotated[Format, typer.Option("--format", help="what is printed; all but text print only that document on stdout")] = Format.text,
+                output: Output = None,
+                fail_on: Annotated[FailOn, typer.Option("--fail-on", help="exit 1 from this status on")] = FailOn.fail):
+    """Run the checks, write the results and the report."""
+    _with_project(run_checks, project, only, skip, mode, jobs, fmt, output, fail_on)
+
+
+@app.command("snapshot")
+def snapshot_command(project: Project,
+                     output: Annotated[str, typer.Option("--output", "-o", metavar=f"FILE{SNAPSHOT}", help="the file to write")]):
+    """Save what Cuprum reads from the project in one file, which opens without KiCad."""
+    def action():
+        if not output.endswith(SNAPSHOT):
+            raise Failure(f"a snapshot file name ends in {SNAPSHOT}")
+        return save_snapshot(open_session(project), output)
+    _do(action)
+
+
+@app.command("report")
+def report_command(project: Project, output: Output = None):
+    """The HTML report of the last run (for a PDF, print it from a browser)."""
+    _with_project(build_report, project, output)
+
+
+@app.command("resistance")
+def resistance_command(project: Project,
+                       a: Annotated[str, typer.Argument(metavar="END", help="a pad REF.NUM or a point x,y,layer")],
+                       b: Annotated[str, typer.Argument(metavar="END")]):
+    """Resistance of the copper between two ends of a net."""
+    _with_project(resistance, project, a, b)
+
+
+@app.command("list")
+def list_command(project: Project):
+    """Print the nets, their pads, the parts and the inferred values as JSON."""
+    _with_project(list_board, project)
+
+
+@app.command("validate")
+def validate_command(project: Project):
+    """Check cuprum.toml against the schema and the board; writes nothing."""
+    _with_project(validate, project)
+
+
+@app.command("import-kipi")
+def import_kipi_command(project: Project,
+                        setup: Annotated[str, typer.Argument(metavar="FILE", help="<board>.kipi-setup.yml")]):
+    """Add the power tree of a KiPI setup to cuprum.toml, marked as proposed."""
+    _with_project(import_kipi, project, setup)
+
+
+@app.callback(invoke_without_command=True)
+def _root(version: Annotated[bool, typer.Option("--version", help="show the version and exit")] = False):
+    if version:
+        print(version_line())
+        raise typer.Exit(OK)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else [str(a) for a in argv]
+    argv = [" " + a if re.match(r"-[\d.]+,", a) else a for a in argv]      # a point with a negative x is not an option
+    command = typer.main.get_command(app)
+    if argv and (argv[0] in command.commands or argv[0] in ("-h", "--help")):
+        try:
+            command.main(args=argv, prog_name="cuprum")
+        except SystemExit as e:
+            return e.code or OK
+    from . import legacy
+    return legacy.main(argv)

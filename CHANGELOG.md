@@ -4,6 +4,9 @@
 
 ### Changed
 
+- The command line has subcommands: `open`, `run`, `snapshot`, `report`, `resistance`, `list`, `validate` and `import-kipi`
+  (`cuprum run PROJECT` instead of `cuprum PROJECT --run`). The old forms still work, with the same exit codes. The new ones
+  exit with 2 when the command cannot be carried out, apart from 1 for problems found. New requirement: Typer.
 - The server asks for a session token: open the address it prints at start (`http://127.0.0.1:8765/?token=...`), which the
   browser it opens already has. Scripts send `Authorization: token <token>`; `CUPRUM_TOKEN` keeps the same one across starts.
 - The server is FastAPI on uvicorn (new requirements) and publishes its OpenAPI at `/openapi.json`. Its addresses and answers
@@ -11,6 +14,9 @@
 
 ### Added
 
+- `run --format json|sarif|junit` (`-o FILE`) and `--fail-on warn|fail`, for CI; SARIF paths are relative to the repository,
+  so GitHub code scanning shows the findings.
+- `report PROJECT [-o FILE]`: the report of the last run.
 - `--import-kipi FILE`: the sources, regulators, loads and series links of a KiPI setup (`<board>.kipi-setup.yml`) go
   into `cuprum.toml`, marked as proposed; what is already declared is kept, and what has no equivalent is listed.
 - `AGENTS.md`: how an agent fills `cuprum.toml`, key by key. `--list` prints the nets, pads and inferred values as JSON,

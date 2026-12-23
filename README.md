@@ -34,15 +34,19 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ## Usage
 
 ```
-./cuprum.sh                       # opens the browser on a project picker
-./cuprum.sh <project folder>      # or a .kicad_pro / .kicad_pcb: opens that project directly
-./cuprum.sh <project> --run       # headless: run the selected checks, write the report, exit code 1 on errors
-./cuprum.sh <project> --run --only current,thermal    # only these groups or check ids
-./cuprum.sh <project> --run --skip emc,integrity.erc  # all selected checks but these
-./cuprum.sh <project> --run --quick   # only the checks that take no time, without the solvers and kicad-cli
-./cuprum.sh <project> --snapshot board.cuprum         # save what Cuprum reads in one file
-./cuprum.sh <project> --resistance J1.1 R2.2          # resistance of the copper between two pads or points of a net
-./cuprum.sh <project> --import-kipi board.kipi-setup.yml   # power tree of a KiPI setup into cuprum.toml, as proposed values
+./cuprum.sh                                  # opens the browser on a project picker
+./cuprum.sh open <project>                   # a project folder, .kicad_pro, .kicad_pcb or .cuprum file
+./cuprum.sh run <project>                    # headless: run the selected checks and write the report
+./cuprum.sh run <project> --only current,thermal        # only these groups or check ids
+./cuprum.sh run <project> --skip emc,integrity.erc      # all selected checks but these
+./cuprum.sh run <project> --mode quick       # only the checks that take no time, without the solvers and kicad-cli
+./cuprum.sh run <project> --format sarif -o cuprum.sarif    # or json, junit
+./cuprum.sh report <project> -o report.html  # the report of the last run
+./cuprum.sh snapshot <project> -o board.cuprum          # save what Cuprum reads in one file
+./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
+./cuprum.sh list <project>                   # nets, pads, parts and inferred values as JSON
+./cuprum.sh validate <project>               # check cuprum.toml
+./cuprum.sh import-kipi <project> board.kipi-setup.yml  # power tree of a KiPI setup into cuprum.toml, as proposed values
 ```
 
 The "Resistance" button over the board does the same by clicking the two ends, and draws the current on the board.
@@ -51,14 +55,31 @@ A `.cuprum` file opens like a project, without KiCad: use it to share a board or
 values you declared are not inside.
 
 The first run creates a `.venv` and installs `requirements.txt`. The page opens at
-`http://127.0.0.1:8765` (`--port`, `--no-browser`). Cuprum prints that address with a session token
+`http://127.0.0.1:8765` (`open --port`, `--no-browser`). Cuprum prints that address with a session token
 (`/?token=...`): open it, once per browser, if the page was not opened for you; without it nothing is served. The picker searches for projects, lists
-the recent ones and browses folders. `--run` prints one line per check
-(`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`) and exits with 1 when any check that ran fails, so it works in CI. It runs the checks
-selected in `cuprum.toml` (all by default); `--only` replaces that selection and `--skip` removes from it, without
-changing the file.
+the recent ones and browses folders.
 
-An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and `--list` and `--validate`.
+### Scripts and CI
+
+`run` prints one line per check (`[PASS|WARN|FAIL|INFO|SKIP|NRUN]`). It runs the checks selected in `cuprum.toml` (all by
+default); `--only` replaces that selection and `--skip` removes from it, without changing the file. With `--format json`,
+`sarif` or `junit` only that document goes to stdout (`-o FILE` writes it to a file). SARIF paths are relative to the root of
+the git repository, so GitHub code scanning can show the findings on a pull request:
+
+```
+./cuprum.sh run hardware/board --format sarif -o cuprum.sarif    # then upload it with github/codeql-action/upload-sarif
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | nothing to report |
+| 1 | `run`: a check that ran fails (with `--fail-on warn`, or warns); `validate`, `import-kipi`: `cuprum.toml` has errors |
+| 2 | wrong usage, or it could not be done: no such project, a board that cannot be read, a file that cannot be written |
+
+`--pdf` is not offered: a PDF needs a browser engine or a heavy library. Open the report and print it to PDF. The older
+forms (`./cuprum.sh <project> --run`, `--snapshot FILE`, `--list`, ...) still work, and exit with 1 for any problem.
+
+An agent filling `cuprum.toml` starts at [AGENTS.md](AGENTS.md): every key, where its value comes from, and the `list` and `validate` commands.
 
 ## Docker
 

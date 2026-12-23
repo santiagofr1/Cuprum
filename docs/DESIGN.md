@@ -203,6 +203,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/reload` | reload project files, returns the new board JSON |
 | GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}` (a net row and a current case also list their `proposed` keys), nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}`. Optional `base_revision` (the `toml_revision` the form was read at): if the file differs when saving, 409 `{error, conflict: true}` and the file is untouched; the form shows the message with a Reload button and keeps its draft until pressed |
+| POST | `/api/tree` | the power tree of unsaved settings: the body of `PUT /api/config` without `base_revision`, validated the same way (400 `{"errors"}`); tables of the tree the body has none of are the saved ones. Writes nothing |
 | GET | `/api/infer` | inference results only |
 | PUT | `/api/run-selection` | body `{checks: [ids] \| null}` (null = all): saves `[run] checks` in the project's toml, keeping the other declared values; returns `{checks, previous_revision, revision}` (`checks` as stored, null when everything is selected; the toml revisions before and after: the form follows `revision` only when `previous_revision` is the one it has, so an outside change is not hidden); 400 for unknown ids or a non-list, 409 while a run is active |
 | POST | `/api/resistance` | body `{a, b}`: two ends of a net, each `"REF.NUM"` or `"x,y,layer"` (see "Point to point resistance"); returns `{net, a: {label, x, y}, b, ohms, maps: [{id: density\|potential, title, layer, png_base64, bbox, colorbar}]}`; 400 for bad ends, 409 without a project. It holds no lock while it solves and writes nothing |
@@ -509,8 +510,8 @@ missing values).
 - `src/components/`: `BoardView` wraps the drawing, `LayerPanel`, `ProjectPicker`, `TopBar`, `Steps`, `Inspector`,
   `BugReportDialog`. Below 900 px the steps become a row, the inspector drops below the board and the layer panel starts closed.
 - `window.cuprum.viewer` is the drawing, for the browser tests.
-- Setup (`src/settings/`, `src/components/settings/`): the forms of `web/form*.js` in tabs (Environment, Nets, Parts,
-  Currents) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of those forms without DOM
+- Setup (`src/settings/`, `src/components/settings/`): the power tree (below) and the forms of `web/form*.js` in tabs
+  (Environment, Nets, Parts, Currents) beside the board, under it below 1200 px. `draft.ts` and `currents.ts` are the logic of those forms without DOM
   (unit tested): the body of `PUT /api/config` is the same, key by key, and `tests/test_ui_new_setup.py` compares the files
   both interfaces write. `store.svelte.ts` holds what the server said, the draft, the errors by path and the unsaved state;
   an unsaved draft survives a board reload, and opening another project or closing the tab asks first. `Field.svelte` takes
@@ -518,6 +519,14 @@ missing values).
   schemas of `openapi.json` (`scripts/gen-schema.mjs`); labels are in the components. `ProvenanceChip.svelte` says the
   source in words, with the why in a tooltip (hover and focus) and a Confirm button on proposed and inferred values.
   `ResistanceTool.svelte` is among the board tools.
+- Power tree (default tab, `PowerTreeTab.svelte`, Svelte Flow bundled into `app.js` and `app.css`): four columns, Sources,
+  Regulators, Series links, Loads. `treeLayout.ts` places the blocks (children in the order of their parents, no dragging);
+  `tree.ts` says which blocks there are (those of `POST /api/tree`, the declared entries it lacks and the inferred regulators
+  that are not in the tree, dashed), what is missing and what each field shows. The draft holds the four tables; a save sends
+  a table only when it differs from the loaded one (`{}` when its last entry was removed). The preview is asked 300 ms after
+  the draft's tree changes, without the incomplete entries, and older answers are dropped. The fields of the selected block
+  are in the inspector (`TreeInspector.svelte`, every key of its `Toml*` schema); its pads are ringed on the board and picked
+  there. Removing a link found in the schematic writes `enabled = false`.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 

@@ -77,6 +77,8 @@ def open_page(browser, base, path):
 def app(browser, projects):
     srv, base = serve(projects["new"], 9010)
     pg = open_page(browser, base, "/new")
+    pg.wait_for_selector("#add-source")
+    pg.get_by_role("tab", name="Environment").click()
     pg.wait_for_selector("#tab-body .row")
     yield pg, projects["new"] / "cuprum.toml", base
     pg.context.close()
@@ -114,13 +116,15 @@ def click_pad(page, pad_id, mm=14):
 
 def test_tabs_are_an_aria_tablist(app):
     page = app[0]
-    assert page.get_by_role("tab").all_inner_texts() == ["Environment", "Nets", "Parts", "Currents"]
+    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Currents"]
     page.get_by_role("tab", name="Environment").focus()
     page.keyboard.press("ArrowRight")
     assert page.get_by_role("tab", name="Nets").get_attribute("aria-selected") == "true"
     assert page.evaluate("document.activeElement.textContent") == "Nets"
     page.keyboard.press("End")
     page.keyboard.press("ArrowRight")  # around to the first
+    assert page.get_by_role("tab", name="Power tree").get_attribute("aria-selected") == "true"
+    page.keyboard.press("ArrowRight")
     assert page.get_by_role("tab", name="Environment").get_attribute("aria-selected") == "true"
     assert page.locator("#dirty.clean").count() == 1 and page.locator("#save").is_disabled()
     assert page.locator("#missing-count").inner_text().endswith("missing")
@@ -343,8 +347,10 @@ def test_another_project_starts_again(app):
             page.locator("#pk-results .row", has_text=project.split("/")[0]).first.click()
             page.wait_for_selector("#picker", state="hidden")
             # a new project opens on the first tab, with its own values
+            page.wait_for_selector("#add-source")
+            assert page.get_by_role("tab", name="Power tree").get_attribute("aria-selected") == "true"
+            tab(page, "Environment")
             page.wait_for_selector("#tab-body [data-path='environment.ambient_c']")
-            assert page.get_by_role("tab", name="Environment").get_attribute("aria-selected") == "true"
             assert page.locator("#dirty.clean").count() == 1
             tab(page, name)
     assert not page.errors, page.errors

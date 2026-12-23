@@ -7,10 +7,11 @@
   import EnvironmentTab from "./EnvironmentTab.svelte";
   import NetsTab from "./NetsTab.svelte";
   import PartsTab from "./PartsTab.svelte";
+  import PowerTreeTab from "./PowerTreeTab.svelte";
 
   const STRINGS = {
     title: "Setup",
-    tabs: ["Environment", "Nets", "Parts", "Currents"],
+    tabs: ["Power tree", "Environment", "Nets", "Parts", "Currents"],
     loading: "Reading the settings…",
     noBoard: "No board yet. Use \"Open project\" to load one.",
     loadError: "Could not read the settings",
@@ -56,9 +57,10 @@
   </div>
   <div id="tab-body" role="tabpanel" aria-labelledby="tab-{settings.tab}">
     {#if settings.config && board}
-      {#if settings.tab === 0}<EnvironmentTab />
-      {:else if settings.tab === 1}<NetsTab />
-      {:else if settings.tab === 2}<PartsTab />
+      {#if settings.tab === 0}<PowerTreeTab {board} />
+      {:else if settings.tab === 1}<EnvironmentTab />
+      {:else if settings.tab === 2}<NetsTab />
+      {:else if settings.tab === 3}<PartsTab />
       {:else}<CurrentsTab {board} />{/if}
     {:else if settings.loadError}
       <p class="msg err">{STRINGS.loadError}: {settings.loadError}</p>

@@ -126,7 +126,7 @@
   <div class="body">
     <div class="work" inert={pickerOpen}>
       <Steps bind:step missing={settings.config ? settings.missing : null} />
-      <main class={{ "setup-step": step === "Setup" }}>
+      <main class={{ "setup-step": step === "Setup", tree: step === "Setup" && settings.tab === 0 }}>
         <div class="board">
           <BoardView {board} {keepView} bind:instance={drawing} />
           <LayerPanel {drawing} />
@@ -140,7 +140,7 @@
           </section>
         {/if}
       </main>
-      <Inspector {board} {net} {pad} />
+      <Inspector {board} {net} {pad} tree={step === "Setup" && settings.tab === 0 && settings.treeSel !== null} />
     </div>
     <ProjectPicker visible={pickerOpen} hasProject={!!board} onopened={opened}
       beforeopen={() => !settings.dirty || window.confirm(STRINGS.leave)} onclose={() => (pickerOpen = false)} />
@@ -163,8 +163,10 @@
   /* Setup: the forms need room, beside the board; below 1200 px under it */
   main.setup-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 46%); grid-template-rows: minmax(0, 1fr); }
   main > :global(.setup) { border-left: 1px solid var(--line); }
+  /* the graph of the power tree has four columns */
+  main.setup-step.tree { grid-template-columns: minmax(0, 1fr) minmax(420px, 62%); }
   @media (max-width: 1199px) {
-    main.setup-step { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 45%) minmax(0, 1fr); }
+    main.setup-step, main.setup-step.tree { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 45%) minmax(0, 1fr); }
     main > :global(.setup) { border-left: 0; border-top: 1px solid var(--line); }
   }
   /* narrow windows: the steps become a row and the inspector drops below the board */
@@ -174,7 +176,7 @@
     .work > :global(nav) { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
     .work > :global(aside) { border-left: 0; border-top: 1px solid var(--line); }
     .board { flex: none; height: 60vh; min-height: 320px; }
-    main.setup-step { grid-template-rows: 60vh auto; }
+    main.setup-step, main.setup-step.tree { grid-template-rows: 60vh auto; }
     main > :global(.setup #tab-body) { overflow: visible; }
   }
 </style>

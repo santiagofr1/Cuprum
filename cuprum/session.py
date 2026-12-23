@@ -18,7 +18,7 @@ from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, bug_report, export, kicad, kipi, picker, resistance, results, settings_patch
+from . import agents, bug_report, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch
 from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
@@ -425,6 +425,19 @@ class Session:
                     setattr(declared, key, getattr(old, key))
             save_declared(st.project, declared)
         return self._view(st)
+
+    def preview_tree(self, body):
+        """The power tree with the declared values of `body` (the structure of the file), without writing anything; the
+        tables of the tree the body has none of are the saved ones. Raises Invalid."""
+        st = self._need_state()
+        declared, errors = validate(body, st.validation_context())
+        if errors:
+            raise Invalid(errors)
+        old = load_declared(st.project)
+        for key in ("currents", *TREE):              # the currents only for the names of the cases
+            if key not in body:
+                setattr(declared, key, getattr(old, key))
+        return power_tree.build(declared, st.facts, st.netlist, st.inferred)
 
     def patch_settings(self, patch, base_rev=None, proposed=False):
         """Change only what `patch` names (see settings_patch.merge). With `proposed` the values are marked as proposed and

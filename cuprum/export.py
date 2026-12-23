@@ -1,4 +1,4 @@
-"""A run as text for other tools: JSON, CSV, SARIF 2.1.0 (code scanning) and JUnit XML. `run` is what results.read()
+"""A run as text for other tools: JSON, CSV (findings and tables), SARIF 2.1.0 (code scanning) and JUnit XML. `run` is what results.read()
 gives, without maps."""
 import csv
 import io
@@ -14,6 +14,7 @@ FORMATS = ("json", "csv", "sarif", "junit")
 SARIF_SCHEMA = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
 LEVEL = {"error": "error", "warning": "warning", "info": "note"}
 CSV_COLUMNS = ("run", "check", "group", "severity", "id", "message", "net", "refs", "layer", "x", "y", "new", "accepted", "provenance")
+_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 _XML_BAD = re.compile("[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
@@ -27,25 +28,85 @@ def to_json(run, project=None):
 
 
 def _cell(value):
-    """Text a spreadsheet would run as a formula gets an apostrophe; a net like +12V stays as it is."""
-    if isinstance(value, str) and (value[:1] in ("=", "@", "\t", "\r") or value[:1] in ("+", "-") and set("(|!") & set(value)):
+    """Text a spreadsheet could run as a formula gets an apostrophe: what starts with = + - @ (or a tab or return) and
+    is not a number, so a net like +12V reads '+12V."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r") and not _NUMBER.fullmatch(value):
         return "'" + value
     return value
 
 
-def to_csv(run, project=None):
+def _csv(columns, rows):
+    """`rows` are dicts; a column a row lacks, or holds None in, is left empty. Numbers have a decimal point."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(CSV_COLUMNS)
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([_cell(row.get(k)) for k in columns])
+    return out.getvalue()
+
+
+def to_csv(run, project=None):
+    rows = []
     for r, f in _findings(run):
         where, data = f.get("where") or {}, f.get("data") or {}
-        row = {"run": run["id"], "check": r["id"], "group": r["group"], "severity": f["severity"], "id": f["id"],
-               "message": f["message"], "net": where.get("net", ""), "refs": " ".join(map(str, where.get("refs") or [])),
-               "layer": where.get("layer", ""), "x": where.get("x", ""), "y": where.get("y", ""),
-               "new": "yes" if f.get("new") else "", "accepted": data.get("accepted", ""),
-               "provenance": "; ".join(f"{p.get('what')}: {p.get('source')}" for p in f.get("provenance") or [])}
-        writer.writerow([_cell(row[k]) for k in CSV_COLUMNS])
-    return out.getvalue()
+        rows.append({"run": run["id"], "check": r["id"], "group": r["group"], "severity": f["severity"], "id": f["id"],
+                     "message": f["message"], "net": where.get("net"), "refs": " ".join(map(str, where.get("refs") or [])),
+                     "layer": where.get("layer"), "x": where.get("x"), "y": where.get("y"),
+                     "new": "yes" if f.get("new") else "", "accepted": data.get("accepted"),
+                     "provenance": "; ".join(f"{p.get('what')}: {p.get('source')}" for p in f.get("provenance") or [])})
+    return _csv(CSV_COLUMNS, rows)
+
+
+class NoTable(ValueError):
+    """The run cannot give that table."""
+
+
+def _rows_of(run, check_id):
+    """The rows a check kept in its data; NoTable when it did not run or the run is too old to have them."""
+    row = next((r for r in run["checks"] if r["id"] == check_id), None)
+    if row is None or row["status"] in ("skipped", "notrun"):
+        raise NoTable(f"{check_id} did not run in run {run['id']}" + (f": {row['summary']}" if row else ""))
+    rows = (row.get("data") or {}).get("rows")
+    if rows is None and row["status"] != "info":
+        raise NoTable(f"run {run['id']} kept no table of {check_id}: run the checks again")
+    return rows or []
+
+
+def vias_csv(run):
+    """Every via and plated hole of the current cases, its worst case, the largest current first."""
+    columns = ("run", "case", "net", "kind", "label", "x", "y", "drill_mm", "layers", "amps", "allowed_amps", "ratio")
+    return _csv(columns, [dict(v, run=run["id"], layers=" ".join(v["layers"])) for v in _rows_of(run, "current.vias")])
+
+
+def drops_csv(run):
+    columns = ("run", "case", "net", "point", "reference", "amps", "drop_mv", "case_loss_w")
+    return _csv(columns, [{"run": run["id"], "case": c["case"], "net": c["net"], "point": d["label"],
+                           "reference": "yes" if d["ref"] else "", "amps": d["amps"], "drop_mv": d["mv"], "case_loss_w": c["loss_w"]}
+                          for c in _rows_of(run, "voltage.drop") for d in c["drops"]])
+
+
+def temperatures_csv(run):
+    """Junction (or board) temperature of every part that dissipates, per scenario."""
+    columns = ("run", "scenario", "ref", "kind", "t_board_c", "t_sink_c", "t_case_c", "t_junction_c", "t_max_c", "margin_k",
+               "missing")
+    out = []
+    for r in _rows_of(run, "thermal.junction"):
+        temps = {f"{k}_c": r.get(k) for k in ("t_board", "t_sink", "t_case", "t_junction", "t_max")}
+        known = temps["t_junction_c"] is not None and temps["t_max_c"] is not None
+        out.append(dict(temps, run=run["id"], scenario=r["scenario"], ref=r["ref"], kind=r["kind"],
+                        margin_k=temps["t_max_c"] - temps["t_junction_c"] if known else None,
+                        missing="; ".join(r.get("missing") or [])))
+    return _csv(columns, out)
+
+
+TABLES = {"findings": to_csv, "vias": vias_csv, "drops": drops_csv, "temperatures": temperatures_csv}
+
+
+def table(run, name):
+    """One of the TABLES of a run as CSV text."""
+    if name not in TABLES:
+        raise NoTable(f"Unknown table '{name}': {', '.join(TABLES)}")
+    return TABLES[name](run)
 
 
 def _artifact_path(path):

@@ -3,6 +3,7 @@
   // maps and the numbered markers on both.
   import { untrack } from "svelte";
   import { mapUrl, type Board } from "../../api/client";
+  import { arrowsSvg, arrowsWhy } from "../../board/arrows";
   import type { BoardDrawing } from "../../board/drawing";
   import { putMap } from "../../board/split";
   import type { Marker } from "../../board/types";
@@ -12,7 +13,8 @@
   import ProbeTool from "../probe/ProbeTool.svelte";
 
   const STRINGS = {
-    map: "Map", left: "Map A", right: "Map B", none: "No map", opacity: "Opacity", split: "Split view",
+    map: "Map", left: "Map A", right: "Map B", none: "No map", opacity: "Opacity", split: "Split view", arrows: "Arrows",
+    arrowsHint: "Direction of the current, longer where it is denser",
   };
 
   let { drawing, second, board }: { drawing: BoardDrawing | null; second: BoardDrawing | null; board: Board | null } = $props();
@@ -24,6 +26,15 @@
   const keyOf = (o: GroupMap | null, look: Look | null | undefined) => (o ? `${review.run?.id} ${o.id} ${JSON.stringify(look)}` : "");
   const key = $derived(keyOf(chosen, review.views.looks[0]));
   const key2 = $derived(keyOf(other, review.views.looks[1]));
+
+  const why = $derived(arrowsWhy([chosen, other]));
+  // an old run: said in words, not only in the tooltip
+  const stale = $derived(!!why && !!chosen?.id.startsWith("density:"));
+
+  function putArrows(d: BoardDrawing, o: GroupMap | null) {
+    if (review.arrows && o?.arrows) d.setOverlay("arrows", arrowsSvg(o.arrows), o.layer || null);
+    else d.clearOverlay("arrows");
+  }
 
   function put(d: BoardDrawing, o: GroupMap, view: number) {
     const look = review.views.looks[view];
@@ -49,6 +60,25 @@
     if (!d) return;
     if (!key2) return d.clearOverlay("results");
     untrack(() => put(d, other!, 1));
+  });
+
+  // after the maps, so that they lie over them
+  $effect(() => {
+    const d = drawing;
+    if (!d) return;
+    void key;
+    void review.arrows;
+    untrack(() => putArrows(d, chosen));
+    return () => d.clearOverlay("arrows");
+  });
+
+  $effect(() => {
+    const d = second;
+    if (!d) return;
+    void key2;
+    void review.arrows;
+    untrack(() => putArrows(d, other));
+    return () => d.clearOverlay("arrows");
   });
 
   $effect(() => {
@@ -124,6 +154,9 @@
       disabled={!(chosen && chosen.kind !== "svg") && !(other && other.kind !== "svg")}
       oninput={(e) => (review.opacity = +e.currentTarget.value / 100)} />
   </label>
+  <button type="button" id="arrows-btn" aria-pressed={review.arrows && !why} disabled={!!why}
+    title={why || STRINGS.arrowsHint} onclick={() => (review.arrows = !review.arrows)}>{STRINGS.arrows}</button>
+  {#if stale}<span id="arrows-why">{why}</span>{/if}
   <ProbeTool {drawing} {second} />
   <button type="button" id="split-btn" aria-pressed={review.split} onclick={() => (review.split = !review.split)}>{STRINGS.split}</button>
 </div>
@@ -135,5 +168,6 @@
   .pick { flex: 1; min-width: 200px; }
   select { flex: 1; min-width: 0; min-height: var(--target); padding: 4px 8px; background: var(--bg); color: var(--text);
     border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+  #arrows-why { font-size: 12px; color: var(--muted); }
   button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 </style>

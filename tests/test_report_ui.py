@@ -270,7 +270,7 @@ def test_nothing_overflows(page, url, width):
     page.goto(url)
     page.click("#r-expand")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= document.body.clientWidth")
-    assert page.evaluate("[...document.querySelectorAll('#r-main *')].every(n => n.closest('pre') || n.getBoundingClientRect().right <= innerWidth + 1)")
+    assert page.evaluate("[...document.querySelectorAll('#r-main *')].every(n => n.closest('pre') || n.parentElement.closest('svg') || n.getBoundingClientRect().right <= innerWidth + 1)")
 
 
 def test_stale_report_is_rebuilt(tmp_path, monkeypatch):

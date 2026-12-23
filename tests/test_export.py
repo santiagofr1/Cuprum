@@ -28,7 +28,7 @@ def test_json_is_the_run():
 def test_csv_has_a_row_per_finding_and_no_formulas():
     rows = list(csv.DictReader(io.StringIO(export.export(RUN, "csv"))))
     assert [r["id"] for r in rows] == ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"]
-    assert rows[0]["net"] == "+12V" and rows[0]["refs"] == "R1 U2" and rows[0]["new"] == "yes"
+    assert rows[0]["net"] == "'+12V" and rows[0]["refs"] == "R1 U2" and rows[0]["new"] == "yes"
     assert rows[0]["provenance"] == "current: declared" and rows[1]["message"] == "'=HYPERLINK(x)" and rows[2]["accepted"] == "fine"
 
 
@@ -62,3 +62,50 @@ def test_junit():
 def test_unknown_format():
     with pytest.raises(ValueError, match="sarif"):
         export.export(RUN, "pdf")
+
+
+def _rows(text):
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def test_only_numbers_may_start_with_a_sign():
+    assert [export._cell(v) for v in ("-3.5", "+1e-3", "-.5", "+12V", "-x", "=1", "@a", "\tb", "a=b", -2.0, None)] == \
+        ["-3.5", "+1e-3", "-.5", "'+12V", "'-x", "'=1", "'@a", "'\tb", "a=b", -2.0, None]
+
+
+def _with(check_id, status, data):
+    row = {"id": check_id, "group": "g", "title": "t", "status": status, "summary": "why", "findings": [], "data": data}
+    return dict(RUN, checks=[row])
+
+
+def test_vias_table():
+    via = {"kind": "via", "label": "via", "x": 1.25, "y": -2.0, "net": "-BAT", "layers": ["F.Cu", "B.Cu"], "drill_mm": 0.3,
+           "amps": 1.5, "allowed_amps": 1.0, "ratio": 1.5, "case": "=c"}
+    row, = _rows(export.table(_with("current.vias", "fail", {"rows": [via]}), "vias"))
+    assert (row["net"], row["case"], row["x"], row["y"], row["layers"], row["amps"], row["ratio"]) == \
+        ("'-BAT", "'=c", "1.25", "-2.0", "F.Cu B.Cu", "1.5", "1.5")
+
+
+def test_drops_table():
+    case = {"case": "load", "net": "VCC", "loss_w": 0.25, "drops": [{"label": "J1.1", "amps": 2, "mv": 0.0, "ref": True},
+                                                                   {"label": "U1.3", "amps": -2, "mv": -12.5, "ref": False}]}
+    rows = _rows(export.table(_with("voltage.drop", "pass", {"rows": [case]}), "drops"))
+    assert [(r["point"], r["reference"], r["drop_mv"], r["case_loss_w"]) for r in rows] == \
+        [("J1.1", "yes", "0.0", "0.25"), ("U1.3", "", "-12.5", "0.25")]
+
+
+def test_temperatures_table():
+    parts = [{"scenario": "s", "kind": "board", "ref": "U1", "t_board": 60.0, "t_junction": 80.0, "t_max": 125, "theta_jb": 10},
+             {"scenario": "s", "kind": "sink", "ref": "Q1", "t_sink": None, "t_case": None, "t_junction": None, "t_max": 150,
+              "missing": ["theta_sa of HS1"]}]
+    one, two = _rows(export.table(_with("thermal.junction", "warn", {"rows": parts}), "temperatures"))
+    assert (one["t_junction_c"], one["margin_k"], two["margin_k"], two["missing"]) == ("80.0", "45.0", "", "theta_sa of HS1")
+
+
+def test_a_table_the_run_cannot_give():
+    for run, name in ((_with("current.vias", "skipped", {}), "vias"), (_with("current.vias", "pass", {}), "vias"),
+                      (RUN, "temperatures"), (RUN, "nothing")):
+        with pytest.raises(export.NoTable):
+            export.table(run, name)
+    assert _rows(export.table(_with("thermal.junction", "info", {}), "temperatures")) == []     # ran, nothing dissipates
+    assert [r["id"] for r in _rows(export.table(RUN, "findings"))] == ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"]

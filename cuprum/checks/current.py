@@ -12,7 +12,7 @@ from ..solvers.sections import cross_sections
 from . import Check, Finding, Result, fmt, register
 from ..engine.registry import Artifact, register_artifact
 from .context import Context, case_indices
-from .maps import RATIO_STOPS, overlay
+from .maps import RATIO_STOPS, arrows, overlay
 
 WARN_RATIO = 0.8
 DEDUP_MM = 2.0
@@ -137,9 +137,13 @@ def _density(ctx):
             if mx > worst[0]:
                 worst = (mx, case.name, name)
             if res.live[name].any():
-                overlays.append(overlay(f"density:{case.index}:{name}", f"Current density · {case.name} · {name}", name,
-                                        case.name, f["ratio"], res.live[name],
-                                        res.image_bbox(), 0, 1.5, "", "I section / I allowed (IPC-2221)", RATIO_STOPS))
+                shown = overlay(f"density:{case.index}:{name}", f"Current density · {case.name} · {name}", name,
+                                case.name, f["ratio"], res.live[name],
+                                res.image_bbox(), 0, 1.5, "", "I section / I allowed (IPC-2221)", RATIO_STOPS)
+                flow = arrows(res.Jx[name], res.Jy[name], res.live[name], *res.cell_xy(0, 0), res.step)
+                if flow:
+                    shown["arrows"] = flow
+                overlays.append(shown)
         sections = {n: f["sec"] for n, f in fl.items()}
         for ratio, name, i, j, x, y in hotspots(res, {n: f["ratio"] for n, f in fl.items()}, WARN_RATIO, sections=sections):
             f = fl[name]
@@ -245,6 +249,7 @@ def _capacity(ctx):
 def _vias(ctx):
     dt = ctx.env("copper_rise_c")
     findings, worst, count = [], (0.0, None), 0
+    holes = {}                  # one row per via or plated hole: its worst case
     for case in ctx.cases():
         try:
             res = ctx.dc(case)
@@ -256,6 +261,11 @@ def _vias(ctx):
             ratio = v["amps"] / cap
             if ratio > worst[0]:
                 worst = (ratio, f"{v['label']} ({case.name})")
+            where = (v["kind"], v["label"], round(v["x"], 3), round(v["y"], 3), case.net)
+            if where not in holes or ratio > holes[where]["ratio"]:
+                holes[where] = {"kind": v["kind"], "label": v["label"], "x": where[2], "y": where[3], "net": case.net,
+                                "layers": list(v["layers"]), "drill_mm": v["drill"], "amps": v["amps"], "allowed_amps": cap,
+                                "ratio": ratio, "case": case.name}
             if ratio > WARN_RATIO:
                 what = "via" if v["kind"] == "via" else f"plated hole {v['label']}"
                 findings.append(Finding("error" if ratio > 1 else "warning",
@@ -265,9 +275,10 @@ def _vias(ctx):
                     [ctx.prov(f"currents of case '{case.name}'", case.source), ctx.env_prov("copper_rise_c", "allowed copper rise")],
                     {"ratio": ratio, "amps": v["amps"], "allowed_amps": cap}))
     if not count:
-        return Result("info", "the cases have no vias or plated holes")
+        return Result("info", "the cases have no vias or plated holes", data={"rows": []})
+    rows = sorted(holes.values(), key=lambda r: (-r["amps"], -r["ratio"], r["x"], r["y"]))
     status = "fail" if worst[0] > 1 else "warn" if worst[0] > WARN_RATIO else "pass"
-    return Result(status, f"{count} vias/holes; worst {fmt(worst[0], 3)} x ({worst[1]})", findings, [], {})
+    return Result(status, f"{count} vias/holes; worst {fmt(worst[0], 3)} x ({worst[1]})", findings, [], {"rows": rows})
 
 
 def _fusing(ctx):

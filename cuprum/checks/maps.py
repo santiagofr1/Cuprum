@@ -1,6 +1,7 @@
 """Colour maps rendered as PNG overlays (RGBA, transparent outside the valid cells)."""
 import base64
 import io
+import math
 import zipfile
 
 import numpy as np
@@ -18,6 +19,9 @@ _PALETTES = {
 }
 PALETTES = {name: [(i / 8, "#" + c) for i, c in enumerate(colours.split())] for name, colours in _PALETTES.items()}
 LOG_DECADES = 1000          # a log scale over values that start at zero or below starts this far under its maximum
+ARROWS = 500                # the most current arrows kept of one map
+ARROW_STEP_MM = 0.6         # never closer than this
+ARROW_FLOOR = 0.01          # weaker than this part of the strongest: no arrow
 HIDE_SLACK = 1 / 4000       # the stored values keep 13 bits: a value this close to an end is not out of range
 
 
@@ -70,6 +74,31 @@ def npz(values, valid, bbox, max_side=MAX_SIDE):
             np.save(one, a)
             z.writestr(zipfile.ZipInfo(f"{name}.npy", (1980, 1, 1, 0, 0, 0)), one.getvalue(), zipfile.ZIP_DEFLATED, 4)
     return buf.getvalue()
+
+
+def arrows(jx, jy, valid, x0, y0, step, limit=ARROWS):
+    """The current of a layer on a coarse grid: {step (mm between arrows), points: [[x, y, jx, jy]]} with mm and A/mm, or
+    None where nothing flows. An arrow is the mean current of the valid cells of one block of k x k, on the one of them
+    nearest their middle, so it is on the copper."""
+    ii, jj = np.nonzero(valid)
+    if not len(ii):
+        return None
+    k = max(1, math.ceil(ARROW_STEP_MM / step))
+    while True:
+        blocks, of = np.unique((ii // k) * (valid.shape[1] // k + 1) + jj // k, return_inverse=True)
+        if len(blocks) <= limit:
+            break
+        k = max(k + 1, int(k * 1.2))
+    n = np.bincount(of)
+    mean = lambda a: np.bincount(of, a) / n
+    ax, ay, ci, cj = mean(jx[ii, jj]), mean(jy[ii, jj]), mean(ii), mean(jj)
+    order = np.lexsort(((ii - ci[of]) ** 2 + (jj - cj[of]) ** 2, of))
+    near = order[np.r_[0, np.cumsum(n)[:-1]]]
+    size = np.hypot(ax, ay)
+    keep = (size > 0) & (size >= ARROW_FLOOR * size.max())
+    points = [[round(float(x0 + jj[c] * step), 3), round(float(y0 + ii[c] * step), 3), float(f"{u:.3g}"), float(f"{v:.3g}")]
+              for c, u, v in zip(near[keep], ax[keep], ay[keep])]
+    return {"step": round(k * step, 4), "points": points} if points else None
 
 
 def overlay(oid, title, layer, case, values, valid, bbox, vmin, vmax, unit, label, stops):

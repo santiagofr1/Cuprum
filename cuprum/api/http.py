@@ -5,6 +5,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import secrets
 import socket
 import tempfile
@@ -23,6 +24,7 @@ from starlette.exceptions import HTTPException
 
 from .. import __version__, bug_report, instances, picker
 from .. import log as session_log
+from ..export import NoTable
 from ..kicad import KiCadError
 from ..model.settings import json_schema
 from ..project import ProjectError
@@ -382,6 +384,19 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         except ValueError as e:
             return error(400, str(e))
         return Response(picture, media_type="image/png")
+
+    @app.get("/api/results/{run_id}/export/{table}.csv", dependencies=project, response_class=Response,
+             responses=_gives(None, 404, 409, description="findings, vias, drops or temperatures as CSV",
+                              content={"text/csv": {}}))
+    def get_table(run_id: str, table: str):
+        run = session.results(run_id)
+        try:
+            text = run.table(table)
+        except NoTable as e:
+            return error(404, str(e))
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", session.project.name)
+        return Response(text.encode(), headers={"Content-Type": "text/csv; charset=utf-8",
+                                                "Content-Disposition": f'attachment; filename="{name}-{run.id}-{table}.csv"'})
 
     @app.get("/api/results/{run_id}/probe", dependencies=project, responses=_gives(m.Probe, 400, 404, 409))
     def get_probe(run_id: str, x: float = Query(..., allow_inf_nan=False), y: float = Query(..., allow_inf_nan=False),

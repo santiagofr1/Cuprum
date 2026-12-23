@@ -1,7 +1,7 @@
 <script lang="ts">
   // The tables some groups have: temperatures and energy balance, voltage budget, power tree.
   import { review } from "../../review/store.svelte";
-  import { balanceBlocks, budgetLines, thermalParts, treeSections } from "../../review/tables";
+  import { balanceBlocks, budgetLines, thermalParts, treeSections, VIAS_SHOWN, viaTable, type ViaLine } from "../../review/tables";
 
   const STRINGS = {
     parts: "Part temperatures",
@@ -13,13 +13,25 @@
     budget: "Voltage budget",
     budgetCols: ["Load", "Voltage V", "Drop mV", "Margin mV"],
     tree: "Power tree",
+    vias: "Vias and plated holes",
+    viaCols: ["Hole", "Current A", "Allowed A", "Ratio"],
+    viasOld: "This run kept no via table: run the checks again.",
+    viasCut: (n: number, all: number) => `The ${n} with the most current of ${all}; the CSV export has all of them.`,
   };
 
   const parts = $derived(review.current === "Thermal" ? thermalParts(review.storedRows) : []);
   const balance = $derived(review.current === "Thermal" ? balanceBlocks(review.storedRows) : []);
   const budget = $derived(review.current === "Voltage" ? budgetLines(review.storedRows) : []);
   const tree = $derived(review.current === "Current" ? treeSections(review.storedRows) : []);
+  const vias = $derived(review.current === "Current" ? viaTable(review.storedRows) : { lines: [], old: false });
   let picked = $state("");
+  let pickedVia = $state<ViaLine | null>(null);
+  const MARK = { pass: "info", warn: "warn", fail: "fail" } as const;
+
+  function locate(v: ViaLine) {
+    pickedVia = v;
+    review.locate({ x: v.x, y: v.y, net: v.net, layer: v.layers[0] }, MARK[v.status]);
+  }
 </script>
 
 {#if parts.length}
@@ -76,6 +88,27 @@
     </table>
   </div>
 {/if}
+{#if vias.old}<p class="muted" id="vias-old">{STRINGS.viasOld}</p>{/if}
+{#if vias.lines.length}
+  <div id="via-table">
+    <h3>{STRINGS.vias}</h3>
+    <table>
+      <thead><tr>{#each STRINGS.viaCols as c (c)}<th>{c}</th>{/each}</tr></thead>
+      <tbody>
+        {#each vias.lines.slice(0, VIAS_SHOWN) as v, i (i)}
+          <tr data-status={v.status} title="{v.net} · {v.case} · {v.drill_mm} mm drill" class={{ sel: pickedVia === v }}>
+            <td><button type="button" onclick={() => locate(v)}>
+              <span class="dot {v.status}" aria-label={v.status}></span>{v.name} ({v.x.toFixed(1)}, {v.y.toFixed(1)})</button></td>
+            <td class="n">{v.amps.toFixed(3)}</td>
+            <td class="n">{v.allowed_amps.toFixed(3)}</td>
+            <td class="n">{v.ratio.toFixed(2)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    {#if vias.lines.length > VIAS_SHOWN}<p class="muted">{STRINGS.viasCut(VIAS_SHOWN, vias.lines.length)}</p>{/if}
+  </div>
+{/if}
 {#if tree.length}
   <div id="power-tree">
     <h3>{STRINGS.tree}</h3>
@@ -100,6 +133,7 @@
   th { text-align: left; color: var(--muted); font-weight: 400; padding: 3px 4px; }
   td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
   .n { text-align: right; font-family: var(--mono); }
+  #via-table td { vertical-align: middle; }
   tr.total td { font-weight: 600; }
   tr.bad td { color: var(--fail); }
   tr.sel td { background: #24201a; }

@@ -4,7 +4,7 @@ import {
   groupStatus, groupSummary, mapsOf, numbered, place, rowsOf, runLabel, selectedIds, setupTab, step,
   type Finding, type PlannedCheck, type Row, type Run,
 } from "../src/review/logic";
-import { budgetLines, thermalParts, treeSections } from "../src/review/tables";
+import { budgetLines, thermalParts, treeSections, viaTable } from "../src/review/tables";
 
 const finding = (id: string, severity: Finding["severity"], more: Partial<Finding> = {}): Finding =>
   ({ id, severity, message: `${id} message`, where: {}, provenance: [], data: {}, ...more });
@@ -123,5 +123,25 @@ describe("maps and tables", () => {
     const tree = [{ ...row("current.tree", "pass"), data: { scenarios: ["main"], nodes: [
       { ...node, id: "s", kind: "source", label: "in" }, { ...node, id: "l", kind: "load", label: "x", parent: "s" }] } }];
     expect(treeSections(tree)[0].lines.map((n) => [n.depth, n.values[0]])).toEqual([[0, "1 A, gives 2 W"], [1, "1 A, takes 2 W"]]);
+  });
+});
+
+describe("via table", () => {
+  const via = (amps: number, ratio: number) => ({
+    kind: "via", label: "via", x: 1, y: 2, net: "/A", layers: ["F.Cu", "B.Cu"], drill_mm: 0.3, amps, allowed_amps: 1, ratio, case: "c",
+  });
+  const rows = (data: object | undefined, status: string) =>
+    [{ id: "current.vias", group: "Current", title: "Vias", status, findings: [], overlays: [], data }] as never;
+
+  it("sorts by current and judges by ratio", () => {
+    const table = viaTable(rows({ rows: [via(0.5, 0.5), via(2, 1.5), via(0.9, 0.9)] }, "fail"));
+    expect(table.lines.map((v) => [v.amps, v.status])).toEqual([[2, "fail"], [0.9, "warn"], [0.5, "pass"]]);
+    expect(table.old).toBe(false);
+  });
+
+  it("knows a run from before the table", () => {
+    expect(viaTable(rows({}, "pass")).old).toBe(true);
+    expect(viaTable(rows(undefined, "skipped")).old).toBe(false);
+    expect(viaTable(rows({ rows: [] }, "info")).old).toBe(false);
   });
 });

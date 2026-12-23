@@ -52,6 +52,8 @@ export class ReviewStore {
   /** The map chosen; null is the default of the group, "" none. */
   map = $state<string | null>(null);
   opacity = $state(0.8);
+  /** Current arrows over the density maps. */
+  arrows = $state(false);
   split = $state(false);
   /** The map of the second view; null is the partner of the first, "" none. */
   map2 = $state<string | null>(null);
@@ -121,6 +123,7 @@ export class ReviewStore {
     this.filters = allFilters();
     this.map = null;
     this.split = false;
+    this.arrows = false;
     this.map2 = null;
     this.board = null;
     this.watchRun = null;
@@ -373,6 +376,12 @@ export class ReviewStore {
     this.drawing?.clearMarks();
     this.drawing?.clearSelection();
     this.drawing?.selectFootprint(ref);
+  }
+
+  /** Show a via or plated hole of the via table on the board. */
+  locate(at: { x: number; y: number; net: string; layer: string }, mark: "fail" | "warn" | "info"): void {
+    this.selected = null;
+    this.drawing?.showFinding(at, mark);
   }
 
   // ---- KiCad ----

@@ -274,6 +274,15 @@ def test_answers_are_what_the_openapi_says(board, tmp_path, monkeypatch):
             assert status == 200 and other.startswith(b"\x89PNG") and other != png
             call(models.Error, "GET", url + "?min=0", status=400)
             call(models.Error, "GET", url + "?min=0&max=inf", status=400)
+        for table in ("findings", "vias", "drops", "temperatures"):
+            status, out = raw(port, "GET", f"/api/results/{run_id}/export/{table}.csv")
+            if status == 200:
+                assert out.decode("utf-8").startswith("run,"), table
+            else:                                                             # a check of this table did not run
+                assert status == 404 and table != "findings", (table, out)
+                check(models.Error, json.loads(out))
+        call(models.Error, "GET", f"/api/results/{run_id}/export/nothing.csv", status=404)
+        call(models.Error, "GET", "/api/results/20000101-000000/export/findings.csv", status=404)
         assert raw(port, "GET", "/api/report")[0] == 200 and run["checks"]
         if board == "strip":
             call(models.Resistance, "POST", "/api/resistance", {"a": "J1.1", "b": "J2.1"})

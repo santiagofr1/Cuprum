@@ -333,4 +333,4 @@ def test_report_groups(page, app):
     page.set_viewport_size({"width": 440, "height": 900})
     page.click("#r-expand")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.evaluate("[...document.querySelectorAll('#r-main *')].every(n => n.closest('pre') || n.getBoundingClientRect().right <= innerWidth + 1)")
+    assert page.evaluate("[...document.querySelectorAll('#r-main *')].every(n => n.closest('pre') || n.parentElement.closest('svg') || n.getBoundingClientRect().right <= innerWidth + 1)")

@@ -261,6 +261,10 @@ class Results:
         """The run as text in one of export.FORMATS."""
         return export.export(self.read(maps=False), fmt, self.project)
 
+    def table(self, name):
+        """One of export.TABLES as CSV text; raises export.NoTable."""
+        return export.table(self.read(maps=False), name)
+
 
 class Session:
     """Session() holds nothing until a project is opened; Session.open(path) starts with one."""

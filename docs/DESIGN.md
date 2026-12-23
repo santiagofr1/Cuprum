@@ -205,6 +205,8 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; body `{mode: "quick"}` (optional) leaves out the slow checks; 400 when nothing is selected; 409 while one is active |
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
+| GET | `/api/watch` | run on save: `{enabled, mode, run_id, running, board, error}`; `run_id` is the last run of the project, started by anyone, and `board` changes when the board was read again |
+| PUT | `/api/watch` | body `{enabled, mode: "quick" \| "full"}` (quick by default): turns run on save on or off, returns the same |
 | GET | `/api/results` | the runs kept, newest first: `[{id, version, project, started, elapsed_s, mode, counts}]` |
 | GET | `/api/results/<id>` | a whole run in one JSON, maps included (`latest` is the newest one, here and below); 404 when there is none |
 | GET | `/api/results/<id>/summary` | the run without findings (`n_findings: {severity: n}` in each row) nor pictures |
@@ -236,6 +238,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `select(only, skip)`, `set_selection(ids)` | ids of `--only` / `--skip`; save `[run] checks` |
 | `plan(selection, mode)` | `Plan(checks, missing, estimated_s, untimed)`, times from the last runs; never waits for a run |
 | `run(selection, mode, jobs)`, `cancel_run(id)` | a `Job`: `id`, `events(keepalive)` (replayed from the first, `ping` in silences), `since(i)` (without waiting), `cancel()`, `wait()`, `finished`, `result`, `error`; one at a time (`Busy`) |
+| `watch(mode, selection, jobs, run_now, on_run, on_error)`, `unwatch()`, `watch_status()` | run on save (below) |
 | `results(run)`, `history()`, `latest_json()` | `Results`: `summary()`, `read()`, `findings(filter, offset, limit)`, `map_png(id)`, `export(fmt)`, `folder`, `report_path` |
 | `maps(run)`, `map_picture(id, run)` | the maps of a run with their scale; one as a PNG over the board (`report_static.map_picture`) |
 | `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
@@ -256,6 +259,23 @@ formula gets an apostrophe); `sarif` 2.1.0 with a rule per check, levels error /
 git repository, else its name),
 the finding id in `partialFingerprints["cuprumFindingId/v1"]` and accepted findings as suppressed; `junit` a test case per
 check, `fail` a failure, `skipped` and `notrun` skipped.
+
+## Run on save (watch.py)
+
+A `Watcher` thread of the `Session` looks at the files of the project by path every 0.3 s: the `.kicad_pcb` (or the snapshot) and
+every schematic sheet reached from the root one (`schematic.sheet_files`, sub-folders included; autosaves and locks are not sheets).
+Polling needs no dependency, works through the mounts of a container and sees a save that renames a temporary file over the old
+one. A change counts when the files have been still for 1 s, the board exists and the hash of their content is not the one of
+the last run asked for, so a save without changes runs nothing. One run at a time: while one is active (also one the person
+started) a single flag remembers that another is owed, so only the last state is run. `cuprum.toml`, `cuprum-results/` and the
+other files Cuprum writes are not watched, so it cannot trigger itself; neither are `.kicad_pro` and `.kicad_dru`. The run is an
+ordinary `Session.run` in quick mode unless said otherwise; the engine cache keeps what did not change. Opening another project
+turns it off.
+
+The Run tab has the box and the mode; while it is on, the page asks `/api/watch` every second, follows a run it did not start
+through its events, and reads the board again when it changed. `run --watch` runs once and then after every save until Ctrl-C
+(exit 0); a machine format needs `-o`, written again by each run. The same file list decides when the schematic is inferred
+again (`_stamp`).
 
 ## Engine
 
@@ -338,6 +358,8 @@ json|sarif|junit` it prints the export of the run (see "Session") and the folder
 points to stderr (`only_document`), so nothing a library or a program writes gets into the document. `-o` writes it to a file.
 `report` writes the report when it is missing and prints its path, or copies it with `-o`. There is no PDF: it would need a
 browser engine or a heavy library.
+
+`run --watch` is described in "Run on save".
 
 Exit codes: 0; 1 a check that ran fails (`--fail-on warn`: or warns), or `validate` / `import-kipi` find errors; 2 wrong usage or
 the command could not be carried out; 130 interrupted. The old forms keep their own: 1 for any of these (2 for what argparse

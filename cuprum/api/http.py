@@ -262,6 +262,24 @@ def create_app(session, token, port, stopping=lambda: False):
             return error(404, "unknown run")
         return StreamingResponse(_events(job, stopping), headers={"Content-Type": "text/event-stream", "Connection": "close"})
 
+    @app.get("/api/watch", dependencies=project, responses=_gives(m.Watch, 409))
+    def get_watch():
+        return reply(session.watch_status())
+
+    @app.put("/api/watch", dependencies=project, responses=_gives(m.Watch, 400, 409), openapi_extra=_takes("WatchRequest"))
+    def set_watch(body: bytes = Depends(raw_body)):
+        raw = _parsed(body)
+        if raw is None or not isinstance(raw.get("enabled"), bool):
+            return error(400, 'The body must be {"enabled": true or false, "mode": "quick" or "full"}')
+        if not raw["enabled"]:
+            session.unwatch()
+        else:
+            try:
+                session.watch(raw.get("mode", "quick"))
+            except ValueError as e:
+                return error(400, str(e))
+        return reply(session.watch_status())
+
     # ---- results ----
     @app.get("/api/results", dependencies=project, responses=_gives(list[m.RunInfo], 409))
     def get_history():

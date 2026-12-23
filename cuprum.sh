@@ -29,7 +29,8 @@ if [ "$use_docker" = 1 ]; then
      else case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac
      fi)
   }
-  project="" port=8765 run=0 browser=1 prev="" output="" written="" passed=()
+  project="" port=8765 run=0 browser=1 prev="" output="" written="" passed=() watch=0
+  for a in "$@"; do [ "$a" != "--watch" ] || watch=1; done          # it writes -o after every save, so in the container
   cmd=""                                                             # the subcommand; none in the old forms
   case "${1:-}" in
     open) cmd="$1"; passed+=("$1"); shift ;;
@@ -41,7 +42,7 @@ if [ "$use_docker" = 1 ]; then
       --only|--skip|--mode|--jobs|--format|--fail-on) passed+=("$a"); prev=""; continue ;;
       --import-kipi|--snapshot) passed+=("$(absolute "$a")"); prev=""; continue ;;    # inside the project's folder
       -o|--output)
-        if [ "$cmd" = run ]; then output="$(absolute "$a")"            # written here, from what the container prints
+        if [ "$cmd" = run ] && [ "$watch" = 0 ]; then output="$(absolute "$a")"            # written here, from what the container prints
         else written="$(absolute "$a")"; passed+=("$prev" "$written"); fi
         prev=""; continue ;;
     esac

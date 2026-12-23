@@ -17,7 +17,8 @@ const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($("viewer"));
 resistanceTool(viewer);
 const form = new Form({ viewer, side: $("side"), body: $("tab-body") });
-const results = new Results({ viewer, form, goTab: (i) => select(i) });
+const results = new Results({ viewer, form, goTab: (i) => select(i),
+  onBoardChanged: async () => show(await getBoard("/api/board", "GET"), true) });
 const picker = new Picker({ onOpened: (data) => adopt(data) });
 window.cuprum = { viewer, form, results, picker };
 

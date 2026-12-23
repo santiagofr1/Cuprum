@@ -174,6 +174,8 @@ def test_docker_wrapper_reads_the_subcommands(tmp_path):
     assert (tmp_path / "work" / "out.sarif").read_text() == "THE DOCUMENT\n"
     code, _out, _got, _ran = docker(tmp_path, "run", "Mini", "-o", "broken.sarif", code=2)
     assert code == 2 and not (tmp_path / "work" / "broken.sarif").exists()
+    got = docker(tmp_path, "run", "Mini", "--watch", "--format", "json", "-o", "Mini/w.json")[2]
+    assert got == ["run", p, "--watch", "--format", "json", "-o", f"{p}/w.json"]       # written by each run, not at the end
 
     assert docker(tmp_path, "snapshot", "Mini", "-o", "Mini/m.cuprum")[2] == ["snapshot", p, "-o", f"{p}/m.cuprum"]
     assert docker(tmp_path, "resistance", "Mini", "J1.1", "J2.1")[2] == ["resistance", p, "J1.1", "J2.1"]

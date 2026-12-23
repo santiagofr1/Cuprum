@@ -7,6 +7,7 @@ that cannot be read, a file that cannot be written); 130 interrupted."""
 import contextlib
 import json
 import os
+import queue
 import re
 import sys
 import webbrowser
@@ -124,19 +125,73 @@ def serve(session, port=PORT, no_browser=False):
     return OK
 
 
-def run_checks(session, only=None, skip=None, mode=Mode.full, jobs=None, fmt=Format.text, output=None, fail_on=FailOn.fail):
-    """Run the selected checks, write the results and print them: one line per check, or the run in `fmt`."""
+def _deliver(session, results, fmt, output):
+    """One line per check, or the run in `fmt`, to `output` or stdout. Returns the text when it is not written yet."""
     from .runner import format_line
+    run = session.results(results["id"])
+    where = [f"Results: {run.folder}", f"Report: {run.report_path}"]
+    if fmt == Format.text:
+        return "".join(line + "\n" for line in [format_line(row) for row in results["checks"]] + where)
+    text = run.export(Format(fmt).value)
+    print(*where, sep="\n", file=sys.stderr)
+    return text
+
+
+def _watch(session, selected, mode, jobs, fmt, output):
+    """Run now and again at every save, until Ctrl-C (which exits 0)."""
+    started = queue.Queue()
+    with _loading(session):
+        watcher = session.watch(mode, selected, jobs, run_now=True, on_run=started.put, on_error=started.put)
+    print(f"Watching {len(watcher.files)} files for saves ({mode} run). Ctrl-C to stop.", file=sys.stderr, flush=True)
+    job = None
+    try:
+        while True:
+            try:
+                job = started.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if isinstance(job, str):
+                print(f"Cuprum: {job}", file=sys.stderr, flush=True)
+                continue
+            try:
+                results = job.wait()
+                if results is None:
+                    continue
+                _write(output, _deliver(session, results, fmt, output))
+            except Exception as e:                  # a board saved half done, a full disk: the next save may be fine
+                print(f"Cuprum: {e}", file=sys.stderr, flush=True)
+    except KeyboardInterrupt:
+        session.unwatch()
+        job = session.job
+        if job is not None:
+            job.cancel()
+            with contextlib.suppress(Exception):
+                job.wait()
+        return OK
+
+
+def run_checks(session, only=None, skip=None, mode=None, jobs=None, fmt=Format.text, output=None, fail_on=FailOn.fail,
+               watch=False):
+    """Run the selected checks, write the results and print them: one line per check, or the run in `fmt`. With `watch`,
+    again after every save; `mode` is then quick unless given."""
+    mode = Mode(mode or (Mode.quick if watch else Mode.full))
+    if watch and fmt != Format.text and not output:
+        raise Failure(f"--watch with --format {Format(fmt).value} needs -o FILE, which each run writes again")
     _writable(output)
     try:
         selected = session.select(only, skip)
     except ValueError as e:
         raise Failure(str(e)) from None
+    if watch:
+        with only_document():
+            with _loading(session):
+                session.load(cache=True)
+        return _watch(session, selected if only or skip else None, mode.value, jobs, fmt, output)
     with only_document():
         with _loading(session):
             session.load(cache=True)
         try:
-            job = session.run(selected, Mode(mode).value, jobs)
+            job = session.run(selected, mode.value, jobs)
             try:
                 results = job.wait()
             except KeyboardInterrupt:
@@ -145,13 +200,7 @@ def run_checks(session, only=None, skip=None, mode=Mode.full, jobs=None, fmt=For
                 raise
         except (RuntimeError, ValueError, OSError) as e:
             raise Failure(str(e)) from None
-        run = session.results(results["id"])
-        where = [f"Results: {run.folder}", f"Report: {run.report_path}"]
-        if fmt == Format.text:
-            text = "".join(line + "\n" for line in [format_line(row) for row in results["checks"]] + where)
-        else:
-            text = run.export(Format(fmt).value)
-            print(*where, sep="\n")                         # to stderr
+        text = _deliver(session, results, fmt, output)
     _write(output, text)
     counts = results["counts"]
     return FINDINGS if counts["fail"] or (fail_on == FailOn.warn and counts["warn"]) else OK
@@ -271,15 +320,17 @@ def open_command(project: Annotated[Optional[str], typer.Argument(metavar="[PROJ
 
 @app.command("run")
 def run_command(project: Project,
-                mode: Annotated[Mode, typer.Option(help="quick: only the checks that take no time, without the solvers and kicad-cli")] = Mode.full,
+                mode: Annotated[Optional[Mode], typer.Option(help="quick: only the checks that take no time, without the solvers and kicad-cli "
+                               "(default: full, quick with --watch)")] = None,
                 only: Annotated[Optional[List[str]], typer.Option(metavar="LIST", help="only these groups or check ids (comma separated)")] = None,
                 skip: Annotated[Optional[List[str]], typer.Option(metavar="LIST", help="leave out these groups or check ids")] = None,
                 jobs: Annotated[Optional[int], typer.Option(min=1, help="worker processes (default: what the cores and memory allow; 1 = none)")] = None,
                 fmt: Annotated[Format, typer.Option("--format", help="what is printed; all but text print only that document on stdout")] = Format.text,
                 output: Output = None,
-                fail_on: Annotated[FailOn, typer.Option("--fail-on", help="exit 1 from this status on")] = FailOn.fail):
+                fail_on: Annotated[FailOn, typer.Option("--fail-on", help="exit 1 from this status on")] = FailOn.fail,
+                watch: Annotated[bool, typer.Option("--watch", help="run again after every save of the board or schematic, until Ctrl-C")] = False):
     """Run the checks, write the results and the report."""
-    _with_project(run_checks, project, only, skip, mode, jobs, fmt, output, fail_on)
+    _with_project(run_checks, project, only, skip, mode, jobs, fmt, output, fail_on, watch)
 
 
 @app.command("snapshot")

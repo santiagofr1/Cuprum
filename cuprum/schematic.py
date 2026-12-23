@@ -1,5 +1,6 @@
 """Schematic netlist through kicad-cli (kicadxml) and parsing of component values."""
 import dataclasses
+import os
 import re
 import subprocess
 import tempfile
@@ -98,11 +99,48 @@ class Netlist:
 
 
 _cache: dict = {}
+_sheets: dict = {}          # root sheet -> (stamp of the sheets found, their paths)
+
+
+def _mtimes(files):
+    out = []
+    for f in files:
+        try:
+            out.append((str(f), f.stat().st_mtime_ns))
+        except OSError:
+            out.append((str(f), None))
+    return tuple(out)
+
+
+def sheet_files(project):
+    """The root sheet and every sheet it uses, in any folder ([] without a schematic). A missing one is listed too."""
+    if project.sch is None:
+        return []
+    kept = _sheets.get(str(project.sch))
+    if kept and _mtimes(kept[1]) == kept[0]:
+        return list(kept[1])
+    found, todo = set(), [project.sch]
+    while todo:
+        sheet = todo.pop()
+        if sheet in found:
+            continue
+        found.add(sheet)
+        try:
+            text = sheet.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for name in keys.SHEET_URI.findall(text):
+            name = name.replace("${KIPRJMOD}", str(project.dir))
+            if "${" not in name:
+                todo.append(Path(os.path.normpath(sheet.parent / name)))
+    files = sorted(found)
+    _sheets[str(project.sch)] = (_mtimes(files), files)
+    return list(files)
 
 
 def _stamp(project):
-    files = sorted(project.dir.glob("*.kicad_sch"))
-    return tuple((str(f), f.stat().st_mtime) for f in files)
+    beside = {f for f in project.dir.glob("*.kicad_sch") if not f.name.startswith(("_autosave-", "~"))}
+    return _mtimes(sorted(beside | set(sheet_files(project))))
 
 
 def netlist_from(d) -> Netlist:

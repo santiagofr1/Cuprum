@@ -31,6 +31,7 @@ from .results import PROBLEM, REPORT, NoResults, results_dir, run_folder  # noqa
 from .runner import NOTHING_SELECTED, RunInput, check_plan, new_run_id, run_all, store_of
 from .schematic import _stamp, load_netlist, parse_value
 from .settings_patch import Refused  # noqa: F401  (part of the API)
+from .watch import INTERVAL_S, SETTLE_S, Watcher
 
 MODES = ("full", "quick")
 KEEPALIVE_S = 15
@@ -139,7 +140,8 @@ class Job:
 
     def __init__(self, session, selected, mode="full", jobs=None):
         self.selected, self.mode, self.jobs = selected, mode, jobs
-        self.id = new_run_id(results_dir(session.project))
+        self.project = session.project
+        self.id = new_run_id(results_dir(self.project))
         self.result = None              # the results dict; None until it ends, and when cancelled
         self.error = None
         self.finished = False           # the "done" event was emitted
@@ -252,6 +254,8 @@ class Session:
     def __init__(self):
         self.state = None
         self.job = None             # the current or last run
+        self.watcher = None         # run on save, while it is on
+        self.watch_lock = threading.Lock()
         self._project = None
         self.lock = threading.RLock()
         self.report_lock = threading.Lock()
@@ -294,6 +298,7 @@ class Session:
             self._check_idle()
             self.state = State.load(project) if load else None
             self._project = project
+        self.unwatch()              # run on save was asked for the project before
         if remember:
             picker.recent_add(project.name, project.pro or project.pcb, project.dir)
         return project
@@ -519,6 +524,37 @@ class Session:
         if job is None or job.id != run_id:
             return None
         return job.cancel()
+
+    # ---- run on save ----
+    def watch(self, mode="quick", selection=None, jobs=None, run_now=False, on_run=None, on_error=None,
+              interval=INTERVAL_S, settle=SETTLE_S):
+        """Run again whenever the board or a schematic sheet is saved with changes (see watch.Watcher), replacing a watch
+        that is on. `selection` None = the stored one at the time of each run."""
+        _check_mode(mode)
+        self._need_project()
+        with self.watch_lock:
+            if self.watcher:
+                self.watcher.stop()
+            self.watcher = Watcher(self, mode, selection, jobs, run_now, on_run, on_error, interval, settle)
+            self.watcher.start()
+            return self.watcher
+
+    def unwatch(self):
+        with self.watch_lock:
+            if self.watcher:
+                self.watcher.stop()
+                self.watcher = None
+
+    def watch_status(self):
+        """{enabled, mode, run_id, running, board, error}. `run_id` is the last run of this project, started by anyone;
+        `board` changes when the board was read again."""
+        watcher, job, st = self.watcher, self.job, self.state
+        if job is not None and job.project is not self.project:
+            job = None
+        error = watcher and watcher.error or (job and job.finished and job.error and str(job.error)) or None
+        return {"enabled": watcher is not None, "mode": watcher.mode if watcher else "quick",
+                "run_id": job.id if job else None, "running": bool(job and not job.finished),
+                "board": str(st.mtime) if st else None, "error": error}
 
     # ---- results ----
     def results(self, run="latest"):

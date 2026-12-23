@@ -381,6 +381,20 @@ class Cancelling(Model):
     cancelling: bool
 
 
+class WatchRequest(Model):
+    enabled: bool
+    mode: Mode = "quick"
+
+
+class Watch(Model):
+    enabled: bool                                   # run on save is on
+    mode: Mode
+    run_id: Optional[str]                           # the last run of the project, started by anyone
+    running: bool
+    board: Optional[str]                            # changes when the board was read again
+    error: Optional[str]
+
+
 class Counts(Model):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     pass_: int = Field(0, alias="pass")
@@ -552,4 +566,4 @@ class Resistance(Model):
 
 
 # what no route names by itself: request bodies (read by hand, for the messages) and events
-EXTRA = (OpenRequest, SelectionRequest, RunRequest, ResistanceRequest, ProgressEvent, CheckEvent, DoneEvent)
+EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, ResistanceRequest, ProgressEvent, CheckEvent, DoneEvent)

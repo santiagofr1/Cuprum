@@ -252,7 +252,7 @@ The corners of §6 are read from the settings, so `run` takes none. [DESIGN.md](
 
 ```
 cuprum open [PROJECT]
-cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|json|sarif|junit] [-o FILE] [--fail-on warn|fail]
+cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|json|sarif|junit] [-o FILE] [--fail-on warn|fail] [--watch]
 cuprum snapshot PROJECT -o board.cuprum
 cuprum report PROJECT [-o FILE]
 cuprum resistance|list|validate|import-kipi PROJECT ...

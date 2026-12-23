@@ -41,6 +41,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh run <project> --skip emc,integrity.erc      # all selected checks but these
 ./cuprum.sh run <project> --mode quick       # only the checks that take no time, without the solvers and kicad-cli
 ./cuprum.sh run <project> --format sarif -o cuprum.sarif    # or json, junit
+./cuprum.sh run <project> --watch            # run again after every save (quick mode; --mode full for everything)
 ./cuprum.sh report <project> -o report.html  # the report of the last run
 ./cuprum.sh snapshot <project> -o board.cuprum          # save what Cuprum reads in one file
 ./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
@@ -136,7 +137,8 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
    board to add or remove them.
 4. **Run** in the Run tab. All checks are ticked at first; untick what you do not need (each row shows how long it took
    last time) and the choice is remembered. Checks left out are listed as not run. Checks that lack data say what is
-   missing and still report what they can.
+   missing and still report what they can. With "Run on save" ticked, saving the board or the schematic in KiCad runs
+   them again (Quick by default) and the page shows the new results by itself.
 5. **Read** one group of checks at a time: the buttons above the results (Overview, Integrity, Current, Voltage,
    Thermal, ...) carry the worst status of each group. A group view opens with a summary in plain words and why anything
    did not run, loads its map on the board (temperature, current density, potential, hot loop) and lists its findings;

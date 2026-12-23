@@ -14,6 +14,9 @@
 
 ### Added
 
+- Run on save: a box in the Run tab (and `run --watch` on the command line) runs the checks again every time the board or a
+  schematic sheet is saved with changes, in quick mode unless Full is chosen; the page shows the new results by itself.
+- A saved change in a sheet kept in a sub-folder is now read again.
 - `cuprum mcp`: an MCP server over stdio for agents such as Claude Code, native or in the image (`--docker mcp`). It opens a
   board, shows what is missing and the source of every value, writes settings marked as proposed, runs the checks with progress
   and cancelling, and pages through findings, maps and run comparisons. New requirement: mcp.

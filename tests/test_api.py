@@ -320,3 +320,34 @@ def test_the_tree_is_previewed_without_saving(tmp_path, monkeypatch):
         assert toml.read_bytes() == before
     finally:
         stop(srv)
+
+
+def test_a_finding_is_accepted_with_a_reason(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = copy_board(tmp_path, "strip")
+    session = Session.open(folder)
+    session.run().wait(120)
+    run = session.results().id
+    found = session.results(run).findings()["findings"]
+    problem = next(f for f in found if f["severity"] in ("error", "warning"))
+    srv, port = serve(session)
+
+    def post(path, body, status):
+        got, out = raw(port, "POST", path, json.dumps(body).encode(), JSON)
+        assert got == status, out[:500]
+        return json.loads(out)
+    try:
+        url = f"/api/results/{run}/accept"
+        check(models.Errors, post(url, {"id": problem["id"], "reason": "  "}, 400))
+        check(models.Errors, post(url, {"id": problem["id"]}, 400))
+        post(url, {"id": "nothing", "reason": "x"}, 404)
+        post("/api/results/20000101-000000/accept", {"id": problem["id"], "reason": "x"}, 404)
+        view = post(url, {"id": problem["id"], "reason": "tested on the bench"}, 200)
+        check(models.Settings, view)
+        assert view["accepted"] == [{"id": problem["id"], "reason": "tested on the bench"}]
+        assert "tested on the bench" in (folder / "cuprum.toml").read_text(encoding="utf-8")
+        assert post(url, {"id": problem["id"], "reason": "again", "base_revision": "old"}, 409)["conflict"] is True
+        again = post(url, {"id": problem["id"], "reason": "again", "base_revision": view["toml_revision"]}, 200)
+        assert again["accepted"] == [{"id": problem["id"], "reason": "again"}]
+    finally:
+        stop(srv)

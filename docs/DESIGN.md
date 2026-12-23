@@ -201,7 +201,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/open` | body `{path}` (folder, .kicad_pro or .kicad_pcb): loads it like the CLI (same English errors, 400), adds it to recent, returns `{project, board}`; 409 while a run is active |
 | GET | `/api/board` | board JSON (below), cached; recomputed when the .kicad_pcb mtime changes |
 | POST | `/api/reload` | reload project files, returns the new board JSON |
-| GET | `/api/config` | merged JSON for the form: `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}` (a net row and a current case also list their `proposed` keys), nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
+| GET | `/api/config` | merged JSON for the form (`accepted`: the `[[accept]]` entries of the file): `toml_path` (the file Save writes), `toml_revision` (sha256 of the toml read, "" when none), every field `{value, source, why}` (a net row and a current case also list their `proposed` keys), nets sorted power, ground, switching, analog, highspeed, signal, heat-candidate parts, declared values, enums |
 | PUT | `/api/config` | declared values only (same structure as the toml); validated, saved to the project's toml (see "Configuration"); returns the merged JSON or 400 `{errors: [{path, message}]}`. Optional `base_revision` (the `toml_revision` the form was read at): if the file differs when saving, 409 `{error, conflict: true}` and the file is untouched; the form shows the message with a Reload button and keeps its draft until pressed |
 | POST | `/api/tree` | the power tree of unsaved settings: the body of `PUT /api/config` without `base_revision`, validated the same way (400 `{"errors"}`); tables of the tree the body has none of are the saved ones. Writes nothing |
 | GET | `/api/infer` | inference results only |
@@ -210,7 +210,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | POST | `/api/run` | start a run of the stored selection (read when the run starts), returns `{id}`; body `{mode: "quick"}` (optional) leaves out the slow checks; 400 when nothing is selected; 409 while one is active |
 | POST | `/api/run/<id>/cancel` | asks the run to stop: 200 `{id, cancelling: true}`; 404 for an unknown id, 409 when it already finished. The run ends with `done {id, cancelled: true}` and writes no results, report or history file; the previous results stay |
 | GET | `/api/run/<id>/events` | Server-Sent Events: `progress` (`{phase: "start", checks}` first, then `{check, state: "running"}` and `{check, message}`), `check` (`{id, group, title, status, summary, elapsed_s, findings, overlays}`), `done` (`{id, counts, elapsed_s}`, or `{id, cancelled: true}`) |
-| GET | `/api/watch` | run on save: `{enabled, mode, run_id, running, board, error}`; `run_id` is the last run of the project, started by anyone, and `board` changes when the board was read again |
+| GET | `/api/watch` | run on save: `{enabled, mode, run_id, running, board, error, modified}` (`modified`: when the board, a sheet or `cuprum.toml` was last written); `run_id` is the last run of the project, started by anyone, and `board` changes when the board was read again |
 | PUT | `/api/watch` | body `{enabled, mode: "quick" \| "full"}` (quick by default): turns run on save on or off, returns the same |
 | POST | `/api/bug-report` | body `{board: bool}` (false by default): the bug report zip as a download; 409 for `board` without a project |
 | GET | `/api/results` | the runs kept, newest first: `[{id, version, project, started, elapsed_s, mode, counts}]` |
@@ -218,7 +218,8 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/results/<id>/summary` | the run without findings (`n_findings: {severity: n}` in each row) nor pictures |
 | GET | `/api/results/<id>/findings` | `{total, offset, findings}`; filters `check`, `group`, `severity`, `net`, `ref`, `new=1`; pages with `offset` and `limit` (100) |
 | GET | `/api/results/<id>/maps/<map id>` | one map as PNG |
-| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
+| POST | `/api/results/<id>/accept` | body `{id, reason, base_revision?}`: writes the `[[accept]]` (`Session.accept`) and returns the merged JSON of `/api/config`; 400 `{errors}` (empty reason, a note), 404 for an unknown run or finding, 409 `{error, conflict: true}` when the file is not at `base_revision`. It counts from the next run |
+| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, quick, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`<id>/report.html`, built when missing or older than its `summary.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. Routes that call `Session` run in threads; the events of a run are
@@ -500,8 +501,8 @@ shapely `simplify(0.005)`.
 Svelte 5 + TypeScript + Vite, built into `cuprum/web/dist/` (committed; fixed file names, fonts included, nothing loaded from
 the network). `GET /new` serves its page and needs the token, which opening `/?token=` leaves in a cookie; the interface at `/`
 is unchanged and links to it. So far: the project picker, the board view, the selected pad and net in the inspector, the bug report,
-the shell of UI.md and its Setup step (Review and Compare are still at `/`; of the steps, only Setup has a status: the number of
-missing values).
+the shell of UI.md, the Run controls of the top bar, and the Setup and Review steps (Compare is still at `/`; Setup says how
+many values are missing, Review has the worst status of the checks).
 
 - `src/api/schema.d.ts` is generated from `frontend/openapi.json`, the server's OpenAPI (`tests/test_frontend.py` keeps it
   current); `client.ts` has typed helpers that throw `ApiError(status, message)`.
@@ -527,6 +528,16 @@ missing values).
   the draft's tree changes, without the incomplete entries, and older answers are dropped. The fields of the selected block
   are in the inspector (`TreeInspector.svelte`, every key of its `Toml*` schema); its pads are ringed on the board and picked
   there. Removing a link found in the schematic writes `enabled = false`.
+- Run and Review (`src/review/`, `src/components/review/`): `logic.ts` (groups, their label, numbering, filters, the estimate,
+  the default map, the board state) and `tables.ts` (the tables of `web/groups.js`) have no DOM and are unit tested;
+  `store.svelte.ts` holds the plan, the latest results, the run in progress (its events through `EventSource`; a run already
+  going is taken up when the page opens), run on save (polled every second) and the selection shared by the list, the board
+  and the inspector. `RunBar` and `CheckPicker` are in the top bar, on every step; the estimate adds the `last_elapsed_s` of
+  the selected checks of the mode. In Review, `ReviewList` is left of the board (under it below 900 px), `MapBar` over it,
+  `MapLegend` under it and `FindingInspector` replaces the inspector while a finding is selected. A finding has a numbered
+  marker at its position, or else on its first part (square error, triangle warning, circle note), as big at any zoom
+  (`BoardDrawing.setMarkers`); one that only names a net has none. Keys, outside text fields: J / K, Enter, A, S, 1-8, Esc.
+  Accepting writes `[[accept]]`; the reason shows at once, the status changes with the next run.
 
 ## Configuration (cuprum.toml, next to the .kicad_pro)
 

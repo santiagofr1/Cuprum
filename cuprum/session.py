@@ -35,7 +35,7 @@ from .results import PROBLEM, REPORT, NoResults, results_dir, run_folder  # noqa
 from .runner import NOTHING_SELECTED, RunInput, check_plan, new_run_id, run_all, store_of
 from .schematic import _stamp, load_netlist, parse_value
 from .settings_patch import Refused  # noqa: F401  (part of the API)
-from .watch import INTERVAL_S, SETTLE_S, Watcher
+from .watch import INTERVAL_S, SETTLE_S, Watcher, watched
 
 MODES = ("full", "quick")
 KEEPALIVE_S = 15
@@ -131,7 +131,7 @@ class SettingsView:
 
 @dataclass(frozen=True)
 class Plan:
-    checks: list            # [{id, group, title, needs, missing, has_fallback, selectable, selected, last_elapsed_s}]
+    checks: list            # [{id, group, title, needs, missing, has_fallback, selectable, selected, quick, last_elapsed_s}]
     missing: list           # [{need, message, tab, checks: [ids]}] of the selected checks
     estimated_s: float      # sum of the times the selected checks took the last time they ran
     untimed: list           # selected checks that never ran, so are not in the sum
@@ -586,15 +586,16 @@ class Session:
                 self.watcher = None
 
     def watch_status(self):
-        """{enabled, mode, run_id, running, board, error}. `run_id` is the last run of this project, started by anyone;
-        `board` changes when the board was read again."""
+        """{enabled, mode, run_id, running, board, error, modified}. `run_id` is the last run of this project, started by
+        anyone; `board` changes when the board was read again; `modified`: when a file a run reads was last written."""
         watcher, job, st = self.watcher, self.job, self.state
         if job is not None and job.project is not self.project:
             job = None
         error = watcher and watcher.error or (job and job.finished and job.error and str(job.error)) or None
         return {"enabled": watcher is not None, "mode": watcher.mode if watcher else "quick",
                 "run_id": job.id if job else None, "running": bool(job and not job.finished),
-                "board": str(st.mtime) if st else None, "error": error}
+                "board": str(st.mtime) if st else None, "error": error,
+                "modified": _modified(self.project) if self.project else None}
 
     # ---- results ----
     def results(self, run="latest"):
@@ -744,6 +745,17 @@ class Session:
     def import_kipi(self, path):
         """Add to cuprum.toml the power tree of a KiPI setup, marked as proposed (kipi.import_setup)."""
         return kipi.import_setup(self._need_project(), path)
+
+
+def _modified(project):
+    """When the board, a sheet or cuprum.toml was last written."""
+    times = []
+    for path in (*watched(project), toml_path(project)):
+        try:
+            times.append(path.stat().st_mtime)
+        except OSError:
+            pass
+    return max(times, default=None)
 
 
 def _check_mode(mode):

@@ -256,7 +256,7 @@ def test_the_run_tab_shows_the_runs_of_a_save(tmp_path):
             page.wait_for_function("window.cuprum.viewer.board")
             page.click("#tabs button:has-text('Run')")
             page.check("#watch-box")
-            page.wait_for_function("document.querySelector('#watch-box').checked")
+            page.wait_for_function("document.querySelector('#watch-box')?.checked")
             until(lambda: session.watcher is not None)
             tracks = "Object.values(window.cuprum.viewer.board.copper).flat().map(c => c.d).join('').length"
             before = page.evaluate(tracks)

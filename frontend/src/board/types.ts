@@ -60,7 +60,17 @@ export interface NetSelect {
   net: number | null;
 }
 
+/** A numbered marker: a square for an error, a triangle for a warning, a circle for a note. */
+export interface Marker {
+  id: string;
+  n: number;
+  x: number;
+  y: number;
+  severity: "error" | "warning" | "info";
+}
+
 export interface BoardEvents {
+  "marker-click": CustomEvent<{ id: string }>;
   "pad-click": CustomEvent<PadClick>;
   "net-select": CustomEvent<NetSelect>;
   board: CustomEvent<null>;

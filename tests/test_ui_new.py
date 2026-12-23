@@ -156,9 +156,9 @@ def test_reload_keeps_the_view(page):
 
 
 def test_steps_say_where_they_are(page):
-    page.locator("nav button", has_text="Review").click()
+    page.locator("nav button", has_text="Compare").click()
     text = page.locator("section.step").inner_text()
-    assert "Review" in text and "classic interface" in text
+    assert "Compare" in text and "classic interface" in text
     assert page.locator("section.step a").get_attribute("href") == "/"
 
 

@@ -297,6 +297,7 @@ class Settings(Model):
     regulators: List[Regulator]
     fuses: List[Any]
     declared: Dict[str, Any]                        # the structure of the file: the body of PUT /api/config
+    accepted: List[Dict[str, Any]]                  # [[accept]] of the file: {id or rule, ref?, net?, reason}
     enums: Enums
     toml_path: str
     toml_revision: str
@@ -355,6 +356,7 @@ class PlannedCheck(Model):
     has_fallback: bool
     selectable: bool
     selected: bool
+    quick: bool                                     # part of the quick mode
     last_elapsed_s: Optional[float]
 
 
@@ -397,6 +399,7 @@ class Watch(Model):
     running: bool
     board: Optional[str]                            # changes when the board was read again
     error: Optional[str]
+    modified: Optional[float]                       # when the board, a sheet or cuprum.toml was last written
 
 
 class Counts(Model):
@@ -501,6 +504,12 @@ class Findings(Model):
     findings: List[PlacedFinding]
 
 
+class AcceptRequest(Model):
+    id: str                                         # of a finding of the run
+    reason: str
+    base_revision: Optional[str] = None             # toml_revision it was read at
+
+
 # ---- events of a run (the data of each Server-Sent Event, by its name) ----
 class CheckId(Model):
     id: str
@@ -599,4 +608,4 @@ class KiCadCleared(Model):
 
 
 # what no route names by itself: request bodies (read by hand, for the messages) and events
-EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, KiCadMarkRequest, ProgressEvent, CheckEvent, DoneEvent)
+EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, KiCadMarkRequest, AcceptRequest, ProgressEvent, CheckEvent, DoneEvent)

@@ -89,3 +89,12 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .vias circle.via-hi { stroke: #fff; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .mark { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .fp-hl-rect { fill: none; stroke: var(--info); stroke-width: 2; vector-effect: non-scaling-stroke; }
+
+/* Numbered markers of the findings: severity by shape, colour and number */
+.marker { cursor: pointer; }
+.marker rect, .marker path, .marker circle { stroke: var(--bg); stroke-width: 2; }
+.marker.sev-error :not(text) { fill: var(--fail); }
+.marker.sev-warning :not(text) { fill: var(--warn); }
+.marker.sev-info :not(text) { fill: var(--info); }
+.marker.sel rect, .marker.sel path, .marker.sel circle { stroke: #fff; stroke-width: 3; }
+.marker text { fill: var(--bg); stroke: none; font: 600 11px var(--mono); text-anchor: middle; dominant-baseline: central; pointer-events: none; }

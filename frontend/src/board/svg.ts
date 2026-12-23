@@ -1,7 +1,7 @@
 // The board as one SVG: drawn once, pan and zoom only change the viewBox.
 import type { BoardDrawing } from "./drawing";
 import type {
-  Board, Box, ClickInfo, OverlayContent, Pad, Severity, Size, View, Visibility, Where,
+  Board, Box, ClickInfo, Marker, OverlayContent, Pad, Severity, Size, View, Visibility, Where,
 } from "./types";
 import {
   displayX, fitView, flipTransform, frameView, toDisplay, viewBox, zoomAt, zoomToView,
@@ -42,7 +42,16 @@ export function layerColor(name: string, index: number): string {
 interface Overlay {
   content: OverlayContent;
   layer: string | null;
+  opacity: number;
 }
+
+// half the size of a numbered marker, in pixels; markers on one spot stand side by side
+const MARKER_PX = 10;
+const MARKER_SHAPES = {
+  error: ["rect", { x: -9, y: -9, width: 18, height: 18, rx: 2 }],
+  warning: ["path", { d: "M0 -12 L12 9 L-12 9 Z" }],
+  info: ["circle", { r: MARKER_PX }],
+} as const;
 
 export class SvgBoard extends EventTarget implements BoardDrawing {
   readonly container: HTMLElement;
@@ -75,6 +84,9 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
   private gRefs!: SVGGElement;
   private gMarks: SVGGElement | null = null;
   private fpHl: SVGGElement | null = null;
+  private gMarkers: SVGGElement | null = null;
+  private markers: Marker[] = [];
+  private markerSelected: string | null = null;
   private padEls: SVGPathElement[] = [];
   private padDrilled: boolean[] = [];
   private footEls: SVGPathElement[] = [];
@@ -198,6 +210,8 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     });
     this.gMarks = g("marks");
     this.gMarks.style.pointerEvents = "none";
+    this.gMarkers = g("markers");
+    this.drawMarkers();
     for (const [name, overlay] of this.overlays) this.mountOverlay(name, overlay);
   }
 
@@ -274,12 +288,58 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     this.root.setAttribute("transform", flipTransform(this.bbox(), this.flipped));
     for (const name of this.drawOrder()) this.root.insertBefore(this.gCopper[name], this.gHl);
     this.applySide();
+    this.placeMarkers();
   }
 
   private applyView(): void {
     if (!this.board) return;
     this.svg.setAttribute("viewBox", viewBox(this.view, this.size()));
     this.updateRefs();
+    this.placeMarkers();
+  }
+
+  isShown(x: number, y: number): boolean {
+    if (!this.board) return false;
+    const { w, h } = this.size();
+    const dx = Math.abs(displayX(this.bbox(), this.flipped, x) - this.view.cx);
+    return dx * this.view.s < w / 2 && Math.abs(y - this.view.cy) * this.view.s < h / 2;
+  }
+
+  // ---- numbered markers ----
+  setMarkers(markers: Marker[], selected: string | null = null): void {
+    this.markers = markers;
+    this.markerSelected = selected;
+    this.drawMarkers();
+  }
+
+  private drawMarkers(): void {
+    if (!this.gMarkers) return;
+    this.gMarkers.replaceChildren();
+    const spots = new Map<string, number>();
+    // the selected one last, on top
+    for (const m of [...this.markers].sort((a, b) => Number(a.id === this.markerSelected) - Number(b.id === this.markerSelected))) {
+      const spot = `${m.x.toFixed(1)},${m.y.toFixed(1)}`;
+      const g = el("g", { class: `marker sev-${m.severity}${m.id === this.markerSelected ? " sel" : ""}` }, this.gMarkers);
+      g.dataset.marker = m.id;
+      g.dataset.x = String(m.x);
+      g.dataset.y = String(m.y);
+      g.dataset.beside = String(spots.get(spot) ?? 0);
+      spots.set(spot, (spots.get(spot) ?? 0) + 1);
+      const [tag, attrs] = MARKER_SHAPES[m.severity];
+      el(tag, attrs, g);
+      el("text", { y: m.severity === "warning" ? 2 : 0 }, g).textContent = String(m.n);
+      el("title", {}, g).textContent = `Finding ${m.n}: ${m.severity}`;
+    }
+    this.placeMarkers();
+  }
+
+  private placeMarkers(): void {
+    if (!this.gMarkers) return;
+    const k = 1 / (this.view.s || 1);
+    for (const g of children(this.gMarkers)) {
+      const x = Number(g.dataset.x) + (this.flipped ? -1 : 1) * Number(g.dataset.beside) * MARKER_PX * 1.6 * k;
+      g.setAttribute("transform", `translate(${x} ${g.dataset.y}) scale(${this.flipped ? -k : k} ${k})`);
+    }
   }
 
   zoomAt(px: number, py: number, factor: number): void {
@@ -402,6 +462,11 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
       take(this.clickInfo(e, target));
       return;
     }
+    const marker = target instanceof SVGElement ? target.closest<SVGElement>("[data-marker]") : null;
+    if (marker) {
+      this.dispatchEvent(new CustomEvent("marker-click", { detail: { id: marker.dataset.marker! } }));
+      return;
+    }
     const p = this.padAt(target);
     if (!p) return this.clearSelection(); // copper, bare board or outside it
     const info = this.padInfo(p);
@@ -490,14 +555,23 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
 
   // ---- overlay API (used by the results views) ----
   // layer: the copper layer the overlay belongs to, if it is only one
-  setOverlay(name: string, content: OverlayContent, layer: string | null = null): void {
+  setOverlay(name: string, content: OverlayContent, layer: string | null = null, opacity = 1): void {
     this.clearOverlay(name);
-    this.overlays.set(name, { content, layer });
-    if (this.board) this.mountOverlay(name, { content, layer });
+    this.overlays.set(name, { content, layer, opacity });
+    if (this.board) this.mountOverlay(name, { content, layer, opacity });
   }
 
-  private mountOverlay(name: string, { content, layer }: Overlay): void {
+  setOverlayOpacity(name: string, opacity: number): void {
+    const overlay = this.overlays.get(name);
+    if (!overlay) return;
+    overlay.opacity = opacity;
+    const g = this.gOverlay?.querySelector<SVGGElement>(`[data-overlay="${name}"]`);
+    if (g) g.style.opacity = String(opacity);
+  }
+
+  private mountOverlay(name: string, { content, layer, opacity }: Overlay): void {
     const g = el("g", { "data-overlay": name }, this.gOverlay);
+    g.style.opacity = String(opacity);
     if (layer) g.dataset.layer = layer;
     if (typeof content === "string") {
       g.innerHTML = content;

@@ -380,6 +380,24 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
             headers["Content-Disposition"] = f'attachment; filename="{session.project.name}-cuprum-report.html"'
         return Response(text.encode(), media_type="text/html", headers=headers)
 
+    @app.post("/api/results/{run_id}/accept", dependencies=project, responses=_gives(m.Settings, 400, 404, 409),
+              openapi_extra=_takes("AcceptRequest"))
+    def accept_finding(run_id: str, body: bytes = Depends(raw_body)):
+        """Accept a finding of a run with a reason ([[accept]] in cuprum.toml); it counts from the next run on."""
+        raw = _parsed(body)
+        if raw is None or not isinstance(raw.get("id"), str) or not isinstance(raw.get("reason"), str):
+            return reply({"errors": [{"path": "", "message": 'The body must be {"id": finding id, "reason": text}'}]}, 400)
+        finding = raw["id"]
+        if all(f.get("id") != finding for f in session.results(run_id).findings()["findings"]):
+            return error(404, f"No finding {finding} in that run")
+        try:
+            session.accept(finding, raw["reason"], raw.get("base_revision"), run_id)
+        except Invalid as e:
+            return reply({"errors": e.errors}, 400)
+        except Conflict as e:
+            return reply({"error": str(e), "conflict": True}, 409)
+        return reply(session.settings().to_dict())
+
     # ---- KiCad ----
     @app.get("/api/kicad", dependencies=project, responses=_gives(m.KiCadStatus, 409))
     def get_kicad():

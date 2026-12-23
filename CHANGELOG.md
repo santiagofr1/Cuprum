@@ -14,12 +14,18 @@
 
 ### Added
 
+- Review and the Run controls in the new interface. In the top bar, on every step: Quick or Full, Run with its estimated
+  time, which checks to run, progress and Cancel, run on save, the report, and whether anything changed since the last run.
+  In Review: the check groups with their status, their numbered findings with filters, the board with the group's map,
+  numbered markers and colour scale, the group's tables, and an inspector with the inputs of the finding, Show in KiCad and
+  **Accept with reason**, written to `cuprum.toml`. J / K, Enter, A, S, 1-8 and Esc do it from the keyboard. New address:
+  `POST /api/results/{run}/accept`.
 - Power tree editor in the new interface (Setup, first tab): sources, regulators, series links and loads as a graph, with
   every current computed while you edit, before saving. Add and remove blocks, pick their pads on the board or search them,
   give a current per scenario, confirm proposed and inferred values, and see what is missing to compute the tree. New address:
   `POST /api/tree`, which computes the tree of unsaved settings.
 - A preview of the new interface at `/new` (link in the page): project picker, board view with layers and net selection, the
-  Setup forms and bug report. Review and Compare are still in the current interface. Running from git needs no Node.
+  Setup forms and bug report. Compare is still in the current interface. Running from git needs no Node.
 - Setup in the new interface: the Environment, Nets, Parts and Currents forms and the resistance tool, with the same
   `cuprum.toml` as the current ones. Limits, choices and help come from the schema of the file; every value has a chip with
   its source and why, the step says how many are missing, and leaving with unsaved changes asks first.

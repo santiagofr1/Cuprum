@@ -1,0 +1,41 @@
+// What the interface needs of a board drawing. SvgBoard (svg.ts) is one; a WebGL one can take its place.
+import type {
+  Board, BoardEvents, ClickInfo, OverlayContent, Severity, Visibility, Where,
+} from "./types";
+
+export interface BoardDrawing extends EventTarget {
+  // what is drawn now
+  readonly board: Board | null;
+  readonly layerNames: readonly string[];
+  readonly layerColors: Readonly<Record<string, string>>;
+  readonly layerVisible: Readonly<Record<string, boolean>>;
+  readonly visible: Readonly<Visibility>;
+  readonly flipped: boolean;
+  readonly selectedNet: number | null;
+
+  setBoard(board: Board, options?: { keepView?: boolean }): void;
+  fit(): void;
+  zoomAt(px: number, py: number, factor: number): void;
+  zoomTo(x: number, y: number, mm: number): void;
+  setFlipped(flag: boolean): void;
+  setLayerVisible(name: string, on: boolean): void;
+  setVisible(key: keyof Visibility, on: boolean): void;
+  selectNet(code: number): void;
+  selectFootprint(refs: string | string[]): void;
+  clearSelection(): void;
+  setOverlay(name: string, content: OverlayContent, layer?: string | null): void;
+  clearOverlay(name: string): void;
+  mark(id: string, x: number, y: number, severity?: Severity, r?: number): void;
+  clearMarks(): void;
+  showFinding(where: Where, mark?: Severity): void;
+  setPicker(fn: ((info: ClickInfo) => void) | null): void;
+  setTool(fn: ((info: ClickInfo) => void) | null): void;
+  destroy(): void;
+
+  addEventListener<K extends keyof BoardEvents>(type: K, listener: (event: BoardEvents[K]) => void): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions): void;
+  removeEventListener<K extends keyof BoardEvents>(type: K, listener: (event: BoardEvents[K]) => void): void;
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | EventListenerOptions): void;
+}

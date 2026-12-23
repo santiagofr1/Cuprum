@@ -5,3 +5,4 @@ cuprum-results/
 .pytest_cache/
 .claude-flow/
 *.kicad_prl
+frontend/node_modules/

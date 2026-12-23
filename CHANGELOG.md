@@ -14,6 +14,8 @@
 
 ### Added
 
+- A preview of the new interface at `/new` (link in the page): project picker, board view with layers and net selection, and
+  bug report. Setup, Review and Compare are still in the current interface. Running from git needs no Node.
 - KiCad plugin: a "Check with Cuprum" button in the PCB editor saves the board and opens Cuprum on the project, using the
   one already running for it. Install it with `cuprum plugin install` and enable the KiCad API. New requirement: kicad-python.
 - "Show in KiCad" on a finding selects its parts or copper in the PCB editor and zooms to them.

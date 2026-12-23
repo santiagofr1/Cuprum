@@ -1,0 +1,6013 @@
+{
+  "components": {
+    "schemas": {
+      "AppState": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "version",
+          "commit"
+        ],
+        "title": "AppState",
+        "type": "object"
+      },
+      "Board": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "copper": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/CopperPath"
+              },
+              "type": "array"
+            },
+            "title": "Copper",
+            "type": "object"
+          },
+          "footprints": {
+            "items": {
+              "$ref": "#/components/schemas/Footprint"
+            },
+            "title": "Footprints",
+            "type": "array"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/Layer"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "nets": {
+            "items": {
+              "$ref": "#/components/schemas/Net"
+            },
+            "title": "Nets",
+            "type": "array"
+          },
+          "outline": {
+            "title": "Outline",
+            "type": "string"
+          },
+          "pads": {
+            "items": {
+              "$ref": "#/components/schemas/Pad"
+            },
+            "title": "Pads",
+            "type": "array"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "stackup": {
+            "$ref": "#/components/schemas/Stackup"
+          },
+          "vias": {
+            "items": {
+              "$ref": "#/components/schemas/Via"
+            },
+            "title": "Vias",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "bbox",
+          "outline",
+          "layers",
+          "stackup",
+          "nets",
+          "copper",
+          "pads",
+          "vias",
+          "footprints"
+        ],
+        "title": "Board",
+        "type": "object"
+      },
+      "BoolValue": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "why"
+        ],
+        "title": "BoolValue",
+        "type": "object"
+      },
+      "BugReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "board": {
+            "default": false,
+            "title": "Board",
+            "type": "boolean"
+          }
+        },
+        "title": "BugReportRequest",
+        "type": "object"
+      },
+      "Cancelling": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelling": {
+            "title": "Cancelling",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cancelling"
+        ],
+        "title": "Cancelling",
+        "type": "object"
+      },
+      "CheckEvent": {
+        "additionalProperties": false,
+        "description": "`check`: one check ended.",
+        "properties": {
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "overlays": {
+            "title": "Overlays",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "warn",
+              "fail",
+              "info",
+              "skipped",
+              "notrun"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "title",
+          "status",
+          "summary",
+          "elapsed_s",
+          "kept",
+          "findings",
+          "overlays"
+        ],
+        "title": "CheckEvent",
+        "type": "object"
+      },
+      "CheckId": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "title"
+        ],
+        "title": "CheckId",
+        "type": "object"
+      },
+      "CheckRow": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Data",
+            "type": "object"
+          },
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "overlays": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Overlay"
+            },
+            "title": "Overlays",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "warn",
+              "fail",
+              "info",
+              "skipped",
+              "notrun"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "took_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Took S"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "title",
+          "needs",
+          "status",
+          "summary",
+          "elapsed_s",
+          "findings"
+        ],
+        "title": "CheckRow",
+        "type": "object"
+      },
+      "ColorBar": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "stops": {
+            "items": {},
+            "title": "Stops",
+            "type": "array"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "min",
+          "max",
+          "unit",
+          "label",
+          "stops"
+        ],
+        "title": "ColorBar",
+        "type": "object"
+      },
+      "CopperPath": {
+        "additionalProperties": false,
+        "properties": {
+          "d": {
+            "title": "D",
+            "type": "string"
+          },
+          "net": {
+            "title": "Net",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "net",
+          "d"
+        ],
+        "title": "CopperPath",
+        "type": "object"
+      },
+      "Corners": {
+        "additionalProperties": false,
+        "properties": {
+          "ambient_max_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "copper_tolerance_pct": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "current_factor": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "resistivity_factor": {
+            "$ref": "#/components/schemas/NumberValue"
+          }
+        },
+        "required": [
+          "copper_tolerance_pct",
+          "ambient_max_c",
+          "current_factor",
+          "resistivity_factor"
+        ],
+        "title": "Corners",
+        "type": "object"
+      },
+      "Counts": {
+        "additionalProperties": false,
+        "properties": {
+          "fail": {
+            "default": 0,
+            "title": "Fail",
+            "type": "integer"
+          },
+          "info": {
+            "default": 0,
+            "title": "Info",
+            "type": "integer"
+          },
+          "notrun": {
+            "default": 0,
+            "title": "Notrun",
+            "type": "integer"
+          },
+          "pass": {
+            "default": 0,
+            "title": "Pass",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "warn": {
+            "default": 0,
+            "title": "Warn",
+            "type": "integer"
+          }
+        },
+        "title": "Counts",
+        "type": "object"
+      },
+      "CurrentCase": {
+        "additionalProperties": false,
+        "properties": {
+          "fault_amps": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "injections": {
+            "items": {
+              "$ref": "#/components/schemas/Injection"
+            },
+            "title": "Injections",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string"
+          },
+          "proposed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "net",
+          "injections",
+          "scenario",
+          "proposed",
+          "fault_amps"
+        ],
+        "title": "CurrentCase",
+        "type": "object"
+      },
+      "DeclaredSettings": {
+        "additionalProperties": false,
+        "description": "A whole cuprum.toml.",
+        "properties": {
+          "accept": {
+            "description": "Accepted findings.",
+            "items": {
+              "$ref": "#/components/schemas/TomlAccept"
+            },
+            "title": "Accept",
+            "type": "array"
+          },
+          "base_revision": {
+            "description": "toml_revision it was read at",
+            "type": "string"
+          },
+          "corners": {
+            "$ref": "#/components/schemas/TomlCorners"
+          },
+          "currents": {
+            "description": "DC current cases.",
+            "items": {
+              "$ref": "#/components/schemas/TomlCurrentCase"
+            },
+            "title": "Currents",
+            "type": "array"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/TomlEnvironment"
+          },
+          "heatsinks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlHeatsinkSettings"
+            },
+            "description": "By name.",
+            "title": "Heatsinks",
+            "type": "object"
+          },
+          "links": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlLinkSettings"
+            },
+            "description": "Power tree: parts that join two nets, by reference.",
+            "title": "Links",
+            "type": "object"
+          },
+          "loads": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlLoadSettings"
+            },
+            "description": "Power tree: the loads, by name.",
+            "title": "Loads",
+            "type": "object"
+          },
+          "nets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlNetSettings"
+            },
+            "description": "By net name.",
+            "title": "Nets",
+            "type": "object"
+          },
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlPartSettings"
+            },
+            "description": "By reference.",
+            "title": "Parts",
+            "type": "object"
+          },
+          "regulators": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlRegulatorSettings"
+            },
+            "description": "Power tree: the regulators, by reference.",
+            "title": "Regulators",
+            "type": "object"
+          },
+          "run": {
+            "$ref": "#/components/schemas/TomlRunSettings"
+          },
+          "schema": {
+            "default": 1,
+            "description": "Version of the file format.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Schema",
+            "type": "integer"
+          },
+          "sources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlSourceSettings"
+            },
+            "description": "Power tree: the sources, by name.",
+            "title": "Sources",
+            "type": "object"
+          }
+        },
+        "title": "DeclaredSettings",
+        "type": "object"
+      },
+      "DoneEvent": {
+        "additionalProperties": false,
+        "description": "`done`: the run ended; `cancelled` or `error` when it wrote nothing.",
+        "properties": {
+          "cancelled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cancelled"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "elapsed_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Elapsed S"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "DoneEvent",
+        "type": "object"
+      },
+      "End": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "x",
+          "y"
+        ],
+        "title": "End",
+        "type": "object"
+      },
+      "Entry": {
+        "additionalProperties": false,
+        "properties": {
+          "has_project": {
+            "title": "Has Project",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "dir",
+              "project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "kind",
+          "has_project"
+        ],
+        "title": "Entry",
+        "type": "object"
+      },
+      "Enums": {
+        "additionalProperties": false,
+        "properties": {
+          "airflow": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Airflow",
+            "type": "array"
+          },
+          "fab": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fab",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "airflow",
+          "fab"
+        ],
+        "title": "Enums",
+        "type": "object"
+      },
+      "Environment": {
+        "additionalProperties": false,
+        "properties": {
+          "air_speed_ms": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "airflow": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "ambient_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "copper_rise_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "fab": {
+            "$ref": "#/components/schemas/TextValue"
+          }
+        },
+        "required": [
+          "ambient_c",
+          "airflow",
+          "air_speed_ms",
+          "copper_rise_c",
+          "fab"
+        ],
+        "title": "Environment",
+        "type": "object"
+      },
+      "Error": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "Error",
+        "type": "object"
+      },
+      "Errors": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "Errors",
+        "type": "object"
+      },
+      "FieldError": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "title": "FieldError",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "where": {
+            "$ref": "#/components/schemas/Where"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "message",
+          "where",
+          "provenance",
+          "data"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "Findings": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PlacedFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "offset",
+          "findings"
+        ],
+        "title": "Findings",
+        "type": "object"
+      },
+      "Folder": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "title": "Dir",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          }
+        },
+        "required": [
+          "dir",
+          "parent",
+          "entries"
+        ],
+        "title": "Folder",
+        "type": "object"
+      },
+      "Footprint": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "d": {
+            "title": "D",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ref",
+          "value",
+          "side",
+          "x",
+          "y",
+          "bbox",
+          "d"
+        ],
+        "title": "Footprint",
+        "type": "object"
+      },
+      "Found": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "title": "Dir",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pro": {
+            "title": "Pro",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pro",
+          "dir"
+        ],
+        "title": "Found",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Heatsink": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "theta_sa": {
+            "$ref": "#/components/schemas/NumberValue"
+          }
+        },
+        "required": [
+          "name",
+          "theta_sa",
+          "parts"
+        ],
+        "title": "Heatsink",
+        "type": "object"
+      },
+      "Inference": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "fuses": {
+            "items": {},
+            "title": "Fuses",
+            "type": "array"
+          },
+          "nets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InferredNet"
+            },
+            "title": "Nets",
+            "type": "object"
+          },
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InferredPart"
+            },
+            "title": "Parts",
+            "type": "object"
+          },
+          "regulators": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InferredRegulator"
+            },
+            "title": "Regulators",
+            "type": "object"
+          },
+          "stackup": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NumberValue"
+            },
+            "title": "Stackup",
+            "type": "object"
+          }
+        },
+        "required": [
+          "environment",
+          "stackup",
+          "nets",
+          "regulators",
+          "fuses",
+          "parts"
+        ],
+        "title": "Inference",
+        "type": "object"
+      },
+      "InferredNet": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "v_max": {
+            "$ref": "#/components/schemas/NumberValue"
+          }
+        },
+        "required": [
+          "kind",
+          "v_max"
+        ],
+        "title": "InferredNet",
+        "type": "object"
+      },
+      "InferredPart": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "title": "Candidate",
+            "type": "boolean"
+          },
+          "heatsink": {
+            "$ref": "#/components/schemas/BoolValue"
+          },
+          "package": {
+            "title": "Package",
+            "type": "string"
+          },
+          "power_w": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "rated_volts": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "rated_watts": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "t_max_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "theta_jb": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "why_candidate": {
+            "title": "Why Candidate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "role",
+          "package",
+          "candidate",
+          "why_candidate",
+          "power_w",
+          "heatsink",
+          "theta_jb",
+          "t_max_c",
+          "rated_volts",
+          "rated_watts"
+        ],
+        "title": "InferredPart",
+        "type": "object"
+      },
+      "InferredRegulator": {
+        "additionalProperties": false,
+        "properties": {
+          "sw_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sw Net"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "vin_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vin Net"
+          },
+          "vout": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "vout_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vout Net"
+          }
+        },
+        "required": [
+          "type",
+          "value",
+          "vin_net",
+          "vout_net",
+          "sw_net",
+          "vout"
+        ],
+        "title": "InferredRegulator",
+        "type": "object"
+      },
+      "Injection": {
+        "additionalProperties": false,
+        "properties": {
+          "amps": {
+            "title": "Amps",
+            "type": "number"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer"
+          },
+          "pad": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pad"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "amps"
+        ],
+        "title": "Injection",
+        "type": "object"
+      },
+      "KiCadCleared": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "KiCadCleared",
+        "type": "object"
+      },
+      "KiCadMarkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "default": "latest",
+            "title": "Run",
+            "type": "string"
+          }
+        },
+        "title": "KiCadMarkRequest",
+        "type": "object"
+      },
+      "KiCadMarked": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "without_place": {
+            "title": "Without Place",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "without_place",
+          "left_out"
+        ],
+        "title": "KiCadMarked",
+        "type": "object"
+      },
+      "KiCadShowRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "run": {
+            "default": "latest",
+            "title": "Run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "KiCadShowRequest",
+        "type": "object"
+      },
+      "KiCadShown": {
+        "additionalProperties": false,
+        "properties": {
+          "selected": {
+            "title": "Selected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "selected"
+        ],
+        "title": "KiCadShown",
+        "type": "object"
+      },
+      "KiCadStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "reason"
+        ],
+        "title": "KiCadStatus",
+        "type": "object"
+      },
+      "Layer": {
+        "additionalProperties": false,
+        "properties": {
+          "copper_um": {
+            "title": "Copper Um",
+            "type": "number"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "index",
+          "copper_um"
+        ],
+        "title": "Layer",
+        "type": "object"
+      },
+      "LowVoltage": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "why"
+        ],
+        "title": "LowVoltage",
+        "type": "object"
+      },
+      "Missing": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "need": {
+            "title": "Need",
+            "type": "string"
+          },
+          "tab": {
+            "title": "Tab",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "need",
+          "message",
+          "tab"
+        ],
+        "title": "Missing",
+        "type": "object"
+      },
+      "Net": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "Net",
+        "type": "object"
+      },
+      "NetRow": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "moves_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves With"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "proposed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "v_low": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LowVoltage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "v_max": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "v_min": {
+            "$ref": "#/components/schemas/NumberValue"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "v_max",
+          "v_min",
+          "moves_with",
+          "proposed"
+        ],
+        "title": "NetRow",
+        "type": "object"
+      },
+      "NumberValue": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "why"
+        ],
+        "title": "NumberValue",
+        "type": "object"
+      },
+      "OpenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "OpenRequest",
+        "type": "object"
+      },
+      "Opened": {
+        "additionalProperties": false,
+        "properties": {
+          "board": {
+            "$ref": "#/components/schemas/Board"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectId"
+          }
+        },
+        "required": [
+          "project",
+          "board"
+        ],
+        "title": "Opened",
+        "type": "object"
+      },
+      "Overlay": {
+        "additionalProperties": false,
+        "description": "A map over the board: a picture (`png_base64`; `file` in a summary) or a drawing (`svg`).",
+        "properties": {
+          "bbox": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "case": {
+            "title": "Case",
+            "type": "string"
+          },
+          "colorbar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColorBar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "png_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Png Base64"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          },
+          "svg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Svg"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "layer",
+          "case",
+          "bbox"
+        ],
+        "title": "Overlay",
+        "type": "object"
+      },
+      "Pad": {
+        "additionalProperties": false,
+        "properties": {
+          "d": {
+            "title": "D",
+            "type": "string"
+          },
+          "drill": {
+            "title": "Drill",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "layers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "net": {
+            "title": "Net",
+            "type": "integer"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "num",
+          "net",
+          "layers",
+          "x",
+          "y",
+          "drill",
+          "d"
+        ],
+        "title": "Pad",
+        "type": "object"
+      },
+      "PadProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "title": "Dir",
+            "type": "integer"
+          },
+          "pad": {
+            "title": "Pad",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pad",
+          "dir",
+          "why"
+        ],
+        "title": "PadProposal",
+        "type": "object"
+      },
+      "PartRow": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "title": "Candidate",
+            "type": "boolean"
+          },
+          "footprint": {
+            "title": "Footprint",
+            "type": "string"
+          },
+          "heatsink": {
+            "$ref": "#/components/schemas/BoolValue"
+          },
+          "package": {
+            "title": "Package",
+            "type": "string"
+          },
+          "power_w": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "rated_volts": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "rated_watts": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "sink": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "soa": {
+            "items": {},
+            "title": "Soa",
+            "type": "array"
+          },
+          "t_max_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "theta_cs": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "theta_jb": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "theta_jc": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "why_candidate": {
+            "title": "Why Candidate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "value",
+          "footprint",
+          "package",
+          "role",
+          "candidate",
+          "why_candidate",
+          "power_w",
+          "heatsink",
+          "theta_jb",
+          "theta_jc",
+          "theta_cs",
+          "sink",
+          "t_max_c",
+          "rated_volts",
+          "rated_watts",
+          "soa"
+        ],
+        "title": "PartRow",
+        "type": "object"
+      },
+      "PlacedFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "where": {
+            "$ref": "#/components/schemas/Where"
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "message",
+          "where",
+          "provenance",
+          "data",
+          "check",
+          "group"
+        ],
+        "title": "PlacedFinding",
+        "type": "object"
+      },
+      "PlannedCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "has_fallback": {
+            "title": "Has Fallback",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_elapsed_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Elapsed S"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/Missing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "selectable": {
+            "title": "Selectable",
+            "type": "boolean"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "title",
+          "needs",
+          "missing",
+          "has_fallback",
+          "selectable",
+          "selected",
+          "last_elapsed_s"
+        ],
+        "title": "PlannedCheck",
+        "type": "object"
+      },
+      "PowerTree": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": {
+            "additionalProperties": true,
+            "title": "Budget",
+            "type": "object"
+          },
+          "cases": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Cases",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "power": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NumberValue"
+              },
+              "type": "object"
+            },
+            "title": "Power",
+            "type": "object"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {},
+            "title": "Scenarios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cases",
+          "power",
+          "nodes",
+          "problems",
+          "errors",
+          "scenarios",
+          "budget"
+        ],
+        "title": "PowerTree",
+        "type": "object"
+      },
+      "ProgressEvent": {
+        "additionalProperties": false,
+        "description": "`progress`: first {phase: \"start\", id, checks}, then {check, state: \"running\"} and {check, message}.",
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Check"
+          },
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CheckId"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Checks"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "const": "start",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Phase"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "const": "running",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "State"
+          }
+        },
+        "title": "ProgressEvent",
+        "type": "object"
+      },
+      "ProjectId": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "title": "Dir",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pro": {
+            "title": "Pro",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "dir",
+          "pro"
+        ],
+        "title": "ProjectId",
+        "type": "object"
+      },
+      "Recent": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "title": "Dir",
+            "type": "string"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "opened_at": {
+            "title": "Opened At",
+            "type": "number"
+          },
+          "pro": {
+            "title": "Pro",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pro",
+          "dir",
+          "opened_at",
+          "exists"
+        ],
+        "title": "Recent",
+        "type": "object"
+      },
+      "Regulator": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "sw_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sw Net"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "vin_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vin Net"
+          },
+          "vout": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "vout_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vout Net"
+          }
+        },
+        "required": [
+          "ref",
+          "type",
+          "vin_net",
+          "vout_net",
+          "sw_net",
+          "vout"
+        ],
+        "title": "Regulator",
+        "type": "object"
+      },
+      "Resistance": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/End"
+          },
+          "b": {
+            "$ref": "#/components/schemas/End"
+          },
+          "maps": {
+            "items": {
+              "$ref": "#/components/schemas/ResistanceMap"
+            },
+            "title": "Maps",
+            "type": "array"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string"
+          },
+          "ohms": {
+            "title": "Ohms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "net",
+          "a",
+          "b",
+          "ohms",
+          "maps"
+        ],
+        "title": "Resistance",
+        "type": "object"
+      },
+      "ResistanceMap": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Bbox",
+            "type": "array"
+          },
+          "colorbar": {
+            "$ref": "#/components/schemas/ColorBar"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "png_base64": {
+            "title": "Png Base64",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "layer",
+          "png_base64",
+          "bbox",
+          "colorbar"
+        ],
+        "title": "ResistanceMap",
+        "type": "object"
+      },
+      "ResistanceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "title": "A",
+            "type": "string"
+          },
+          "b": {
+            "title": "B",
+            "type": "string"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "title": "ResistanceRequest",
+        "type": "object"
+      },
+      "Run": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckRow"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "quick"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "project",
+          "started",
+          "elapsed_s",
+          "counts",
+          "checks"
+        ],
+        "title": "Run",
+        "type": "object"
+      },
+      "RunInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "quick"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "project",
+          "started",
+          "elapsed_s",
+          "counts"
+        ],
+        "title": "RunInfo",
+        "type": "object"
+      },
+      "RunRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "default": "full",
+            "enum": [
+              "full",
+              "quick"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "RunRequest",
+        "type": "object"
+      },
+      "RunSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryRow"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "quick"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "project",
+          "started",
+          "elapsed_s",
+          "counts",
+          "checks"
+        ],
+        "title": "RunSummary",
+        "type": "object"
+      },
+      "SavedSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
+          },
+          "previous_revision": {
+            "title": "Previous Revision",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "previous_revision",
+          "revision"
+        ],
+        "title": "SavedSelection",
+        "type": "object"
+      },
+      "Search": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/Found"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "results",
+          "truncated"
+        ],
+        "title": "Search",
+        "type": "object"
+      },
+      "SelectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "title": "SelectionRequest",
+        "type": "object"
+      },
+      "Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "corners": {
+            "$ref": "#/components/schemas/Corners"
+          },
+          "currents": {
+            "items": {
+              "$ref": "#/components/schemas/CurrentCase"
+            },
+            "title": "Currents",
+            "type": "array"
+          },
+          "declared": {
+            "additionalProperties": true,
+            "title": "Declared",
+            "type": "object"
+          },
+          "enums": {
+            "$ref": "#/components/schemas/Enums"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "fuses": {
+            "items": {},
+            "title": "Fuses",
+            "type": "array"
+          },
+          "heatsinks": {
+            "items": {
+              "$ref": "#/components/schemas/Heatsink"
+            },
+            "title": "Heatsinks",
+            "type": "array"
+          },
+          "nets": {
+            "items": {
+              "$ref": "#/components/schemas/NetRow"
+            },
+            "title": "Nets",
+            "type": "array"
+          },
+          "pad_proposals": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/PadProposal"
+              },
+              "type": "array"
+            },
+            "title": "Pad Proposals",
+            "type": "object"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartRow"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "regulators": {
+            "items": {
+              "$ref": "#/components/schemas/Regulator"
+            },
+            "title": "Regulators",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "stackup": {
+            "items": {
+              "$ref": "#/components/schemas/StackupRow"
+            },
+            "title": "Stackup",
+            "type": "array"
+          },
+          "toml_path": {
+            "title": "Toml Path",
+            "type": "string"
+          },
+          "toml_revision": {
+            "title": "Toml Revision",
+            "type": "string"
+          },
+          "tree": {
+            "$ref": "#/components/schemas/PowerTree"
+          }
+        },
+        "required": [
+          "environment",
+          "stackup",
+          "corners",
+          "nets",
+          "currents",
+          "parts",
+          "heatsinks",
+          "pad_proposals",
+          "scenarios",
+          "tree",
+          "regulators",
+          "fuses",
+          "declared",
+          "enums",
+          "toml_path",
+          "toml_revision"
+        ],
+        "title": "Settings",
+        "type": "object"
+      },
+      "Stackup": {
+        "additionalProperties": false,
+        "properties": {
+          "board_thickness_mm": {
+            "title": "Board Thickness Mm",
+            "type": "number"
+          },
+          "dielectrics": {
+            "items": {},
+            "title": "Dielectrics",
+            "type": "array"
+          },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_thickness_mm",
+          "dielectrics",
+          "provenance"
+        ],
+        "title": "Stackup",
+        "type": "object"
+      },
+      "StackupRow": {
+        "additionalProperties": false,
+        "properties": {
+          "copper_um": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer",
+          "copper_um"
+        ],
+        "title": "StackupRow",
+        "type": "object"
+      },
+      "Started": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "Started",
+        "type": "object"
+      },
+      "SummaryRow": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Data",
+            "type": "object"
+          },
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept"
+          },
+          "n_findings": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "N Findings",
+            "type": "object"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "overlays": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Overlay"
+            },
+            "title": "Overlays",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "warn",
+              "fail",
+              "info",
+              "skipped",
+              "notrun"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "took_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Took S"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "title",
+          "needs",
+          "status",
+          "summary",
+          "elapsed_s",
+          "n_findings"
+        ],
+        "title": "SummaryRow",
+        "type": "object"
+      },
+      "TextValue": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "why"
+        ],
+        "title": "TextValue",
+        "type": "object"
+      },
+      "TomlAccept": {
+        "additionalProperties": false,
+        "description": "[[accept]]: a finding accepted with a reason, named by its id, or by rule and optionally part and net.",
+        "properties": {
+          "id": {
+            "description": "Id of the finding.",
+            "title": "Id",
+            "type": "string"
+          },
+          "net": {
+            "description": "Only for this net.",
+            "title": "Net",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is accepted; without it the entry does nothing.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Only for this part.",
+            "title": "Ref",
+            "type": "string"
+          },
+          "rule": {
+            "description": "Rule of the finding.",
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "title": "Accept",
+        "type": "object"
+      },
+      "TomlCorners": {
+        "additionalProperties": false,
+        "description": "[corners]: the worst case the checks also run with.",
+        "properties": {
+          "ambient_max_c": {
+            "description": "Highest ambient temperature, \u00b0C.",
+            "maximum": 300,
+            "minimum": -100,
+            "title": "Ambient Max C",
+            "type": "number"
+          },
+          "copper_tolerance_pct": {
+            "description": "Copper thinner than nominal by this much, %.",
+            "maximum": 50,
+            "minimum": 0,
+            "title": "Copper Tolerance Pct",
+            "type": "number"
+          },
+          "current_factor": {
+            "description": "Factor on every declared current (no unit).",
+            "maximum": 10,
+            "minimum": 1,
+            "title": "Current Factor",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "resistivity_factor": {
+            "description": "Factor on the resistivity of the copper (no unit).",
+            "maximum": 2,
+            "minimum": 1,
+            "title": "Resistivity Factor",
+            "type": "number"
+          }
+        },
+        "title": "Corners",
+        "type": "object"
+      },
+      "TomlCurrentCase": {
+        "additionalProperties": false,
+        "description": "[[currents]]: one DC current case on one net; the injections add up to 0.",
+        "properties": {
+          "fault_amps": {
+            "default": 0,
+            "description": "Short-circuit current for the fusing check, A; 0 skips it.",
+            "minimum": 0,
+            "title": "Fault Amps",
+            "type": "number"
+          },
+          "injections": {
+            "description": "Entry and exit points of the current.",
+            "items": {
+              "$ref": "#/components/schemas/TomlInjection"
+            },
+            "title": "Injections",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "description": "Name of the case, unique.",
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "net": {
+            "default": "",
+            "description": "Net that carries the current.",
+            "title": "Net",
+            "type": "string"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "scenario": {
+            "default": "main",
+            "description": "Cases of one scenario happen at the same time.",
+            "pattern": "\\S",
+            "title": "Scenario",
+            "type": "string"
+          }
+        },
+        "title": "CurrentCase",
+        "type": "object"
+      },
+      "TomlEnvironment": {
+        "additionalProperties": false,
+        "description": "[environment]: where the board works.",
+        "properties": {
+          "air_speed_ms": {
+            "description": "Air speed over the board when the airflow is forced, m/s.",
+            "minimum": 0,
+            "title": "Air Speed Ms",
+            "type": "number"
+          },
+          "airflow": {
+            "description": "Cooling: natural convection or forced air.",
+            "enum": [
+              "natural",
+              "forced"
+            ],
+            "title": "Airflow",
+            "type": "string"
+          },
+          "ambient_c": {
+            "description": "Ambient air temperature, \u00b0C.",
+            "minimum": -100,
+            "title": "Ambient C",
+            "type": "number"
+          },
+          "copper_rise_c": {
+            "description": "Allowed temperature rise of the copper over ambient, \u00b0C.",
+            "minimum": 0,
+            "title": "Copper Rise C",
+            "type": "number"
+          },
+          "copper_um": {
+            "additionalProperties": {
+              "description": "Copper thickness of one layer, \u00b5m.",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "description": "Copper thickness by layer name, \u00b5m; overrides the stackup.",
+            "title": "Copper Um",
+            "type": "object"
+          },
+          "fab": {
+            "description": "Manufacturing rule set.",
+            "enum": [
+              "generic",
+              "jlcpcb",
+              "pcbway"
+            ],
+            "title": "Fab",
+            "type": "string"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "Environment",
+        "type": "object"
+      },
+      "TomlHeatsinkSettings": {
+        "additionalProperties": false,
+        "description": "[heatsinks.name]: one heatsink.",
+        "properties": {
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "theta_sa": {
+            "description": "Thermal resistance heatsink to ambient, K/W, with the airflow there is.",
+            "minimum": 0,
+            "title": "Theta Sa",
+            "type": "number"
+          }
+        },
+        "title": "HeatsinkSettings",
+        "type": "object"
+      },
+      "TomlInjection": {
+        "additionalProperties": false,
+        "description": "A point where current enters (amps > 0) or leaves (amps < 0): a pad, or x, y and layer.",
+        "properties": {
+          "amps": {
+            "description": "Current, A: positive enters the net, negative leaves it.",
+            "title": "Amps",
+            "type": "number"
+          },
+          "layer": {
+            "description": "Copper layer of the point.",
+            "title": "Layer",
+            "type": "string"
+          },
+          "pad": {
+            "description": "Pad as REF.NUM.",
+            "title": "Pad",
+            "type": "string"
+          },
+          "x": {
+            "description": "Board coordinate, mm.",
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "Board coordinate, mm.",
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "amps"
+        ],
+        "title": "Injection",
+        "type": "object"
+      },
+      "TomlLinkSettings": {
+        "additionalProperties": false,
+        "description": "[links.REF]: a part that passes DC current from one net to another; what is absent is taken from the schematic.",
+        "properties": {
+          "a": {
+            "description": "Pads of one side of the part; absent on both sides for a part with two terminals.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "A",
+            "type": "array"
+          },
+          "b": {
+            "description": "Pads of the other side.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "B",
+            "type": "array"
+          },
+          "enabled": {
+            "description": "false removes a link found in the schematic.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "ohms": {
+            "description": "DC resistance, \u03a9; absent: the Cuprum_R field, or the value of a resistor.",
+            "minimum": 0,
+            "title": "Ohms",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "LinkSettings",
+        "type": "object"
+      },
+      "TomlLoadSettings": {
+        "additionalProperties": false,
+        "description": "[loads.name]: something that draws current.",
+        "properties": {
+          "amps": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "additionalProperties": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "minProperties": 1,
+                "type": "object"
+              }
+            ],
+            "description": "Current, A: one number, or a table {scenario = A}.",
+            "title": "Amps"
+          },
+          "ground": {
+            "description": "Pads it returns it through.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Ground",
+            "type": "array"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "supply": {
+            "description": "Pads the load takes its current from.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Supply",
+            "type": "array"
+          },
+          "tolerance_pct": {
+            "description": "How far from the nominal voltage the load may be, \u00b1 %.",
+            "maximum": 50,
+            "minimum": 0,
+            "title": "Tolerance Pct",
+            "type": "number"
+          },
+          "v_min": {
+            "description": "Lowest voltage the load works with, between its supply and ground pads, V.",
+            "exclusiveMinimum": 0,
+            "title": "V Min",
+            "type": "number"
+          }
+        },
+        "title": "LoadSettings",
+        "type": "object"
+      },
+      "TomlNetSettings": {
+        "additionalProperties": false,
+        "description": "[nets.\"name\"]: one net.",
+        "properties": {
+          "kind": {
+            "description": "What the net is for.",
+            "enum": [
+              "power",
+              "ground",
+              "switching",
+              "analog",
+              "highspeed",
+              "signal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "moves_with": {
+            "description": "Another net that rises and falls together with this one.",
+            "title": "Moves With",
+            "type": "string"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "v_max": {
+            "description": "Highest voltage of the net relative to ground, V.",
+            "minimum": 0,
+            "title": "V Max",
+            "type": "number"
+          },
+          "v_min": {
+            "description": "Lowest voltage of the net relative to ground, V; not above v_max.",
+            "title": "V Min",
+            "type": "number"
+          }
+        },
+        "title": "NetSettings",
+        "type": "object"
+      },
+      "TomlPartSettings": {
+        "additionalProperties": false,
+        "description": "[parts.REF]: one part.",
+        "properties": {
+          "heatsink": {
+            "description": "The part sheds its heat on a heatsink, not into the board.",
+            "title": "Heatsink",
+            "type": "boolean"
+          },
+          "power_w": {
+            "description": "Power the part dissipates, W.",
+            "minimum": 0,
+            "title": "Power W",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "sense_ref": {
+            "description": "Of a shunt: the ground pad (REF.NUM) its low side is measured from.",
+            "title": "Sense Ref",
+            "type": "string"
+          },
+          "sink": {
+            "description": "Name of its heatsink; absent: one of its own, named after the ref.",
+            "pattern": "\\S",
+            "title": "Sink",
+            "type": "string"
+          },
+          "soa": {
+            "description": "DC safe operating area from the datasheet: [V, A] points.",
+            "items": {
+              "items": {
+                "description": "Volts or amps.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "title": "Soa",
+            "type": "array"
+          },
+          "t_max_c": {
+            "description": "Highest temperature the part stands, \u00b0C.",
+            "title": "T Max C",
+            "type": "number"
+          },
+          "theta_cs": {
+            "description": "Thermal resistance case to heatsink (interface), K/W.",
+            "minimum": 0,
+            "title": "Theta Cs",
+            "type": "number"
+          },
+          "theta_jb": {
+            "description": "Thermal resistance junction to board, K/W; 0 reports the board temperature only.",
+            "minimum": 0,
+            "title": "Theta Jb",
+            "type": "number"
+          },
+          "theta_jc": {
+            "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
+            "minimum": 0,
+            "title": "Theta Jc",
+            "type": "number"
+          }
+        },
+        "title": "PartSettings",
+        "type": "object"
+      },
+      "TomlRegulatorSettings": {
+        "additionalProperties": false,
+        "description": "[regulators.REF]: one regulator; what is absent is inferred from the schematic where possible.",
+        "properties": {
+          "accuracy_pct": {
+            "description": "Accuracy of the voltage, \u00b1 %; 0 when absent.",
+            "maximum": 50,
+            "minimum": 0,
+            "title": "Accuracy Pct",
+            "type": "number"
+          },
+          "efficiency": {
+            "description": "Efficiency of a switching or isolated regulator, 0 to 1 (no unit); 0.85 when absent.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Efficiency",
+            "type": "number"
+          },
+          "ground": {
+            "description": "Ground pads (isolated: of the input side).",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Ground",
+            "type": "array"
+          },
+          "input": {
+            "description": "Pads the input current goes into the regulator through.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Input",
+            "type": "array"
+          },
+          "output": {
+            "description": "Pads the output current comes out of (of a switching one: the inductor pads on the output net).",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Output",
+            "type": "array"
+          },
+          "output_ground": {
+            "description": "Ground pads of the output side; isolated only.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Output Ground",
+            "type": "array"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "quiescent_a": {
+            "description": "Current a linear regulator draws for itself, A; 0 when absent.",
+            "minimum": 0,
+            "title": "Quiescent A",
+            "type": "number"
+          },
+          "sense": {
+            "description": "Remote sense: supply pads where the regulator holds its voltage, instead of its output pads.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Sense",
+            "type": "array"
+          },
+          "sense_ground": {
+            "description": "Remote sense: ground pads that voltage is measured from, instead of its ground pads.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Sense Ground",
+            "type": "array"
+          },
+          "type": {
+            "description": "Kind of regulator; an isolated one has two grounds.",
+            "enum": [
+              "linear",
+              "switching",
+              "isolated"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "volts": {
+            "description": "Output voltage, V.",
+            "exclusiveMinimum": 0,
+            "title": "Volts",
+            "type": "number"
+          }
+        },
+        "title": "RegulatorSettings",
+        "type": "object"
+      },
+      "TomlRunSettings": {
+        "additionalProperties": false,
+        "description": "[run]: how to run the checks.",
+        "properties": {
+          "checks": {
+            "description": "Ids of the checks to run; absent: all.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "jobs": {
+            "description": "Worker processes of a run.",
+            "minimum": 1,
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "keep": {
+            "description": "Runs kept in cuprum-results.",
+            "minimum": 1,
+            "title": "Keep",
+            "type": "integer"
+          },
+          "memory_gb": {
+            "description": "Memory the workers may use together, GB.",
+            "minimum": 0.5,
+            "title": "Memory Gb",
+            "type": "number"
+          },
+          "mesh": {
+            "description": "How the currents are solved: on triangles or on a grid.",
+            "enum": [
+              "triangles",
+              "grid"
+            ],
+            "title": "Mesh",
+            "type": "string"
+          }
+        },
+        "title": "RunSettings",
+        "type": "object"
+      },
+      "TomlSourceSettings": {
+        "additionalProperties": false,
+        "description": "[sources.name]: where the power comes into the board.",
+        "properties": {
+          "accuracy_pct": {
+            "description": "Accuracy of the voltage, \u00b1 %; 0 when absent.",
+            "maximum": 50,
+            "minimum": 0,
+            "title": "Accuracy Pct",
+            "type": "number"
+          },
+          "ground": {
+            "description": "Pads it goes back through.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Ground",
+            "type": "array"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "supply": {
+            "description": "Pads (REF.NUM) the current enters the board through.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Supply",
+            "type": "array"
+          },
+          "volts": {
+            "description": "Voltage of the source, V.",
+            "exclusiveMinimum": 0,
+            "title": "Volts",
+            "type": "number"
+          }
+        },
+        "title": "SourceSettings",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Via": {
+        "additionalProperties": false,
+        "properties": {
+          "dia": {
+            "title": "Dia",
+            "type": "number"
+          },
+          "drill": {
+            "title": "Drill",
+            "type": "number"
+          },
+          "layers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "net": {
+            "title": "Net",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "dia",
+          "drill",
+          "net",
+          "layers"
+        ],
+        "title": "Via",
+        "type": "object"
+      },
+      "Watch": {
+        "additionalProperties": false,
+        "properties": {
+          "board": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "mode": {
+            "enum": [
+              "full",
+              "quick"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "mode",
+          "run_id",
+          "running",
+          "board",
+          "error"
+        ],
+        "title": "Watch",
+        "type": "object"
+      },
+      "WatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "quick",
+            "enum": [
+              "full",
+              "quick"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "WatchRequest",
+        "type": "object"
+      },
+      "Where": {
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "refs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refs"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "title": "Where",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "cookie": {
+        "in": "cookie",
+        "name": "cuprum_token_0",
+        "type": "apiKey"
+      },
+      "header": {
+        "description": "token <session token>",
+        "in": "header",
+        "name": "Authorization",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "title": "Cuprum",
+    "version": "0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/board": {
+      "get": {
+        "operationId": "get_board",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Board"
+      }
+    },
+    "/api/browse": {
+      "get": {
+        "operationId": "browse",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dir",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dir"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hidden",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Hidden",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Browse"
+      }
+    },
+    "/api/bug-report": {
+      "post": {
+        "operationId": "make_bug_report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BugReportRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "The zip to attach to a bug report"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Make Bug Report"
+      }
+    },
+    "/api/checks": {
+      "get": {
+        "operationId": "get_checks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlannedCheck"
+                  },
+                  "title": "Response 200 Get Checks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Checks"
+      }
+    },
+    "/api/config": {
+      "get": {
+        "operationId": "get_config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Config"
+      },
+      "put": {
+        "operationId": "put_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclaredSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Errors"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Put Config"
+      }
+    },
+    "/api/infer": {
+      "get": {
+        "operationId": "get_inference",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inference"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Inference"
+      }
+    },
+    "/api/kicad": {
+      "get": {
+        "operationId": "get_kicad",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KiCadStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Kicad"
+      }
+    },
+    "/api/kicad/markers": {
+      "delete": {
+        "operationId": "clear_kicad_markers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KiCadCleared"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Clear Kicad Markers"
+      },
+      "post": {
+        "operationId": "mark_in_kicad",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KiCadMarkRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KiCadMarked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Mark In Kicad"
+      }
+    },
+    "/api/kicad/show": {
+      "post": {
+        "operationId": "show_in_kicad",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KiCadShowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KiCadShown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Show In Kicad"
+      }
+    },
+    "/api/open": {
+      "post": {
+        "operationId": "open_project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Opened"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Open Project"
+      }
+    },
+    "/api/recent": {
+      "delete": {
+        "operationId": "remove_recent",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "pro",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Pro",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Recent"
+                  },
+                  "title": "Response 200 Remove Recent",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Remove Recent"
+      },
+      "get": {
+        "operationId": "get_recent",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Recent"
+                  },
+                  "title": "Response 200 Get Recent",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Get Recent"
+      }
+    },
+    "/api/reload": {
+      "post": {
+        "operationId": "reload",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Reload"
+      }
+    },
+    "/api/report": {
+      "get": {
+        "operationId": "get_report",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "download",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Download",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The report of the last run"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Report"
+      }
+    },
+    "/api/resistance": {
+      "post": {
+        "description": "Works on the State it starts with and holds no lock while it solves.",
+        "operationId": "resistance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResistanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resistance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Resistance"
+      }
+    },
+    "/api/results": {
+      "get": {
+        "operationId": "get_history",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunInfo"
+                  },
+                  "title": "Response 200 Get History",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get History"
+      }
+    },
+    "/api/results/latest": {
+      "get": {
+        "operationId": "get_latest",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Latest"
+      }
+    },
+    "/api/results/{run_id}": {
+      "get": {
+        "operationId": "get_results",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Results"
+      }
+    },
+    "/api/results/{run_id}/findings": {
+      "get": {
+        "operationId": "get_findings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "check",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Check"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "net",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "new",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "New"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "minimum": 0,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Findings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Findings"
+      }
+    },
+    "/api/results/{run_id}/maps/{map_id}": {
+      "get": {
+        "operationId": "get_map",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "map_id",
+            "required": true,
+            "schema": {
+              "title": "Map Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "The map as a picture"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Map"
+      }
+    },
+    "/api/results/{run_id}/summary": {
+      "get": {
+        "operationId": "get_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Summary"
+      }
+    },
+    "/api/run": {
+      "post": {
+        "operationId": "start_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Start Run"
+      }
+    },
+    "/api/run-selection": {
+      "put": {
+        "operationId": "set_selection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSelection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Set Selection"
+      }
+    },
+    "/api/run/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cancelling"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Cancel Run"
+      }
+    },
+    "/api/run/{run_id}/events": {
+      "get": {
+        "operationId": "run_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-Sent Events: `progress` (ProgressEvent), `check` (CheckEvent) and `done` (DoneEvent)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Run Events"
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "root",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Root"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Search"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Search"
+      }
+    },
+    "/api/state": {
+      "get": {
+        "operationId": "get_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Get State"
+      }
+    },
+    "/api/watch": {
+      "get": {
+        "operationId": "get_watch",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Watch"
+      },
+      "put": {
+        "operationId": "set_watch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Set Watch"
+      }
+    }
+  },
+  "security": [
+    {
+      "header": []
+    },
+    {
+      "cookie": []
+    }
+  ]
+}

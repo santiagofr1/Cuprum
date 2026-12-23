@@ -284,3 +284,4 @@ details pre { background: #0d0d0d; border: 1px solid var(--line); padding: 8px; 
 #bug-dialog a { color: #58a6ff; }
 .bug-warning { color: #f0883e; font-size: 12px; }
 .bug-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+#new-interface { color: var(--accent); font-size: 12px; white-space: nowrap; }

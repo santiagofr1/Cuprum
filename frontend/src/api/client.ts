@@ -1,0 +1,78 @@
+// Typed fetch helpers over the server's API. The types come from its OpenAPI (schema.d.ts).
+import type { components, paths } from "./schema";
+
+type Schemas = components["schemas"];
+export type Board = Schemas["Board"];
+export type Pad = Schemas["Pad"];
+export type AppState = Schemas["AppState"];
+export type ProjectId = Schemas["ProjectId"];
+export type Opened = Schemas["Opened"];
+export type Recent = Schemas["Recent"];
+export type Folder = Schemas["Folder"];
+export type Entry = Schemas["Entry"];
+export type Search = Schemas["Search"];
+export type Found = Schemas["Found"];
+
+/** The JSON of the 200 answer of a route. */
+type Ok<P extends keyof paths, M extends keyof paths[P]> = paths[P][M] extends {
+  responses: { 200: { content: { "application/json": infer T } } };
+}
+  ? T
+  : never;
+
+/** An answer that is not 2xx; `message` is the server's own {"error"}. */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request(url: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.ok) return response;
+  let message = response.statusText || `HTTP ${response.status}`;
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object" && "error" in body && typeof body.error === "string") message = body.error;
+  } catch {
+    // not JSON: the status says it
+  }
+  throw new ApiError(response.status, message);
+}
+
+async function json<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await (await request(url, init)).json()) as T;
+}
+
+function post(body: unknown): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+function query(url: string, params: Record<string, string | null | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) q.set(key, value);
+  const text = q.toString();
+  return text ? `${url}?${text}` : url;
+}
+
+export const getState = () => json<Ok<"/api/state", "get">>("/api/state");
+export const getBoard = () => json<Ok<"/api/board", "get">>("/api/board");
+export const reload = () => json<Ok<"/api/reload", "post">>("/api/reload", { method: "POST" });
+export const open = (path: string) => json<Ok<"/api/open", "post">>("/api/open", post({ path } satisfies Schemas["OpenRequest"]));
+export const recent = () => json<Ok<"/api/recent", "get">>("/api/recent");
+export const removeRecent = (pro: string) =>
+  json<Ok<"/api/recent", "delete">>(query("/api/recent", { pro }), { method: "DELETE" });
+export const browse = (dir: string | null, hidden: boolean) =>
+  json<Ok<"/api/browse", "get">>(query("/api/browse", { dir, hidden: hidden ? "1" : null }));
+export const search = (q: string, root: string | null) =>
+  json<Ok<"/api/search", "get">>(query("/api/search", { q, root }));
+
+export async function bugReport(board: boolean): Promise<{ blob: Blob; filename: string }> {
+  const response = await request("/api/bug-report", post({ board } satisfies Schemas["BugReportRequest"]));
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+  return { blob: await response.blob(), filename: name ?? "cuprum-bug-report.zip" };
+}

@@ -93,7 +93,7 @@ def store_of(project, create=True):
 
 
 def check_plan(project, inp, selected=None, mode="full"):
-    """[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, last_elapsed_s}]
+    """[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, quick, last_elapsed_s}]
     of a run of `selected` (ids; None = the stored selection) in `mode`."""
     declared = load_declared(project)
     m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
@@ -108,7 +108,7 @@ def check_plan(project, inp, selected=None, mode="full"):
                 for n in c.needs if not has_need(n, project, declared, m, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None, "selectable": c.selectable,
-                    "selected": not c.selectable or c.id in chosen, "last_elapsed_s": times[c.id][1] if c.id in times else None})
+                    "selected": not c.selectable or c.id in chosen, "quick": is_quick(c), "last_elapsed_s": times[c.id][1] if c.id in times else None})
     return out
 
 

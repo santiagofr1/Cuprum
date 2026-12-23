@@ -237,7 +237,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
             "tree": tree,
             "regulators": [{"ref": r.ref, "type": r.type, "vin_net": r.vin_net, "vout_net": r.vout_net,
                             "sw_net": r.sw_net, "vout": r.vout.to_dict()} for r in inf.regulators.values()],
-            "fuses": inf.fuses, "declared": declared.to_dict(),
+            "fuses": inf.fuses, "declared": declared.to_dict(), "accepted": declared.accepted,
             "enums": {"kinds": KINDS, "airflow": AIRFLOW, "fab": FABS}}
 
 

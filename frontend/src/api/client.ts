@@ -87,3 +87,19 @@ export const runs = () => json<Ok<"/api/results", "get">>("/api/results");
 export const latestRun = () => json<Ok<"/api/results/latest", "get">>("/api/results/latest");
 export const resistance = (a: string, b: string) =>
   json<Ok<"/api/resistance", "post">>("/api/resistance", post({ a, b } satisfies Schemas["ResistanceRequest"]));
+export const checks = () => json<Ok<"/api/checks", "get">>("/api/checks");
+export const setSelection = (ids: string[]) =>
+  json<Ok<"/api/run-selection", "put">>("/api/run-selection", { ...post({ checks: ids } satisfies Schemas["SelectionRequest"]), method: "PUT" });
+export const startRun = (mode: Schemas["RunRequest"]["mode"]) => json<Ok<"/api/run", "post">>("/api/run", post({ mode }));
+export const cancelRun = (id: string) => request(`/api/run/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+export const getWatch = () => json<Ok<"/api/watch", "get">>("/api/watch");
+export const putWatch = (body: Schemas["WatchRequest"]) =>
+  json<Ok<"/api/watch", "put">>("/api/watch", { ...post(body), method: "PUT" });
+export const accept = (run: string, body: Schemas["AcceptRequest"]) =>
+  json<Ok<"/api/results/{run_id}/accept", "post">>(`/api/results/${encodeURIComponent(run)}/accept`, post(body));
+export const kicad = () => json<Ok<"/api/kicad", "get">>("/api/kicad");
+export const kicadShow = (id: string, run: string) =>
+  json<Ok<"/api/kicad/show", "post">>("/api/kicad/show", post({ id, run } satisfies Schemas["KiCadShowRequest"]));
+export const kicadMark = (run: string) =>
+  json<Ok<"/api/kicad/markers", "post">>("/api/kicad/markers", post({ run } satisfies Schemas["KiCadMarkRequest"]));
+export const kicadClear = () => json<Ok<"/api/kicad/markers", "delete">>("/api/kicad/markers", { method: "DELETE" });

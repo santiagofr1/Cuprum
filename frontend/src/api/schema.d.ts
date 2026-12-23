@@ -299,6 +299,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/results/{run_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Finding
+         * @description Accept a finding of a run with a reason ([[accept]] in cuprum.toml); it counts from the next run on.
+         */
+        post: operations["accept_finding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results/{run_id}/findings": {
         parameters: {
             query?: never;
@@ -495,6 +515,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptRequest */
+        AcceptRequest: {
+            /**
+             * Base Revision
+             * @default null
+             */
+            base_revision: string | null;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+        };
         /** AppState */
         AppState: {
             /** Commit */
@@ -1261,6 +1293,8 @@ export interface components {
             missing: components["schemas"]["Missing"][];
             /** Needs */
             needs: string[];
+            /** Quick */
+            quick: boolean;
             /** Selectable */
             selectable: boolean;
             /** Selected */
@@ -1490,6 +1524,10 @@ export interface components {
         };
         /** Settings */
         Settings: {
+            /** Accepted */
+            accepted: {
+                [key: string]: unknown;
+            }[];
             corners: components["schemas"]["Corners"];
             /** Currents */
             currents: components["schemas"]["CurrentCase"][];
@@ -2114,6 +2152,8 @@ export interface components {
              * @enum {string}
              */
             mode: "full" | "quick";
+            /** Modified */
+            modified: number | null;
             /** Run Id */
             run_id: string | null;
             /** Running */
@@ -3166,6 +3206,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    accept_finding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Errors"];
                 };
             };
             /** @description Unauthorized */

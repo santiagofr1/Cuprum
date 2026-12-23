@@ -1,6 +1,37 @@
 {
   "components": {
     "schemas": {
+      "AcceptRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Base Revision"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "title": "AcceptRequest",
+        "type": "object"
+      },
       "AppState": {
         "additionalProperties": false,
         "properties": {
@@ -2070,6 +2101,10 @@
             "title": "Needs",
             "type": "array"
           },
+          "quick": {
+            "title": "Quick",
+            "type": "boolean"
+          },
           "selectable": {
             "title": "Selectable",
             "type": "boolean"
@@ -2092,6 +2127,7 @@
           "has_fallback",
           "selectable",
           "selected",
+          "quick",
           "last_elapsed_s"
         ],
         "title": "PlannedCheck",
@@ -2752,6 +2788,14 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
+          "accepted": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
           "corners": {
             "$ref": "#/components/schemas/Corners"
           },
@@ -2856,6 +2900,7 @@
           "regulators",
           "fuses",
           "declared",
+          "accepted",
           "enums",
           "toml_path",
           "toml_revision"
@@ -3857,6 +3902,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "modified": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -3879,7 +3935,8 @@
           "run_id",
           "running",
           "board",
-          "error"
+          "error",
+          "modified"
         ],
         "title": "Watch",
         "type": "object"
@@ -5167,6 +5224,96 @@
           }
         },
         "summary": "Get Results"
+      }
+    },
+    "/api/results/{run_id}/accept": {
+      "post": {
+        "description": "Accept a finding of a run with a reason ([[accept]] in cuprum.toml); it counts from the next run on.",
+        "operationId": "accept_finding",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Errors"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Accept Finding"
       }
     },
     "/api/results/{run_id}/findings": {

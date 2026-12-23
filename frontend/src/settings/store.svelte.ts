@@ -113,6 +113,18 @@ export class SettingsStore {
     }
   }
 
+  /** cuprum.toml was rewritten keeping what the forms hold: saving after it is no conflict. */
+  noteRevision(previous: string, revision: string): void {
+    if (this.config && previous === this.config.toml_revision) this.config.toml_revision = revision;
+  }
+
+  /** A finding was accepted and the file written: take the new view, or only its revision over unsaved changes. */
+  accepted(view: Settings): void {
+    if (!this.config) return;
+    if (!this.dirty) return this.adopt(view);
+    this.config = { ...this.config, accepted: view.accepted, toml_revision: view.toml_revision };
+  }
+
   confirmAll(): void {
     for (const confirm of [...this.confirmers]) confirm();
   }

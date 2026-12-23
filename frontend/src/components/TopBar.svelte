@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { ProjectId } from "../api/client";
   import Icon from "./Icon.svelte";
 
@@ -10,7 +11,7 @@
     classic: "Classic interface",
   };
 
-  let { version, commit, project, status, canReload, onopen, onreload, onbug }: {
+  let { version, commit, project, status, canReload, onopen, onreload, onbug, run }: {
     version: string;
     commit: string | null;
     project: ProjectId | null;
@@ -19,6 +20,7 @@
     onopen: () => void;
     onreload: () => void;
     onbug: () => void;
+    run?: Snippet;
   } = $props();
 </script>
 
@@ -32,6 +34,7 @@
   <button id="reload" type="button" onclick={onreload} disabled={!canReload}><Icon name="reload" />{STRINGS.reload}</button>
   <button id="bug-report" type="button" onclick={onbug}><Icon name="bug" />{STRINGS.bug}</button>
   <a class="button" href="/">{STRINGS.classic}</a>
+  {@render run?.()}
 </header>
 
 <style>

@@ -1,6 +1,6 @@
 // What the interface needs of a board drawing. SvgBoard (svg.ts) is one; a WebGL one can take its place.
 import type {
-  Board, BoardEvents, ClickInfo, OverlayContent, Severity, Visibility, Where,
+  Board, BoardEvents, ClickInfo, Marker, OverlayContent, Severity, Visibility, Where,
 } from "./types";
 
 export interface BoardDrawing extends EventTarget {
@@ -23,7 +23,12 @@ export interface BoardDrawing extends EventTarget {
   selectNet(code: number): void;
   selectFootprint(refs: string | string[]): void;
   clearSelection(): void;
-  setOverlay(name: string, content: OverlayContent, layer?: string | null): void;
+  setOverlay(name: string, content: OverlayContent, layer?: string | null, opacity?: number): void;
+  setOverlayOpacity(name: string, opacity: number): void;
+  /** Numbered markers, as big on the screen at any zoom. */
+  setMarkers(markers: Marker[], selected?: string | null): void;
+  /** Is the board point on screen. */
+  isShown(x: number, y: number): boolean;
   clearOverlay(name: string): void;
   mark(id: string, x: number, y: number, severity?: Severity, r?: number): void;
   clearMarks(): void;

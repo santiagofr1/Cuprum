@@ -2023,6 +2023,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
           }
         },
         "required": [
@@ -2408,6 +2419,91 @@
           "budget"
         ],
         "title": "PowerTree",
+        "type": "object"
+      },
+      "Probe": {
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ProbeValue"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "net",
+          "layer",
+          "values"
+        ],
+        "title": "Probe",
+        "type": "object"
+      },
+      "ProbeValue": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "title": "Case",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "map_id": {
+            "title": "Map Id",
+            "type": "string"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "map_id",
+          "kind",
+          "label",
+          "value",
+          "unit",
+          "case",
+          "stored"
+        ],
+        "title": "ProbeValue",
         "type": "object"
       },
       "ProgressEvent": {
@@ -5206,6 +5302,7 @@
     },
     "/api/report": {
       "get": {
+        "description": "`scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with.",
         "operationId": "get_report",
         "parameters": [
           {
@@ -5217,6 +5314,16 @@
               "title": "Download",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "scales",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Scales",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5225,6 +5332,16 @@
               "text/html": {}
             },
             "description": "The report of the last run"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "401": {
             "content": {
@@ -5807,7 +5924,7 @@
     },
     "/api/results/{run_id}/maps/{map_id}": {
       "get": {
-        "description": "With `min` and `max`, coloured over that range: two maps shown side by side share one scale.",
+        "description": "Coloured again from the stored values: over `min` to `max` (two maps shown side by side share one scale), on a\nlinear or log scale, with a palette, and out of range saturated or hidden.",
         "operationId": "get_map",
         "parameters": [
           {
@@ -5858,6 +5975,68 @@
                 }
               ],
               "title": "Max"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scale",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "lin",
+                    "log"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scale"
+            }
+          },
+          {
+            "in": "query",
+            "name": "palette",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "default",
+                    "inferno",
+                    "viridis",
+                    "cividis"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Palette"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outside",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "clip",
+                    "hide"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outside"
             }
           }
         ],
@@ -5920,6 +6099,113 @@
           }
         },
         "summary": "Get Map"
+      }
+    },
+    "/api/results/{run_id}/probe": {
+      "get": {
+        "description": "The net and the values of the maps of a run at a point (mm) of a copper layer.",
+        "operationId": "get_probe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "x",
+            "required": true,
+            "schema": {
+              "title": "X",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "y",
+            "required": true,
+            "schema": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "layer",
+            "required": true,
+            "schema": {
+              "title": "Layer",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Probe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Get Probe"
       }
     },
     "/api/results/{run_id}/summary": {

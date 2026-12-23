@@ -2,7 +2,8 @@
 // progress, run on save, and the selection shared by the lists, the board and the inspector.
 import * as api from "../api/client";
 import type { BoardDrawing } from "../board/drawing";
-import { sharedScale } from "../board/split";
+import { views } from "../scales/logic";
+import { scales } from "../scales/store.svelte";
 import { settings } from "../settings/store.svelte";
 import {
   acceptedReason, allFilters, defaultMap, filtered, groupsOf, mapsOf, numbered, partnerMap, place, rowsOf, selectedIds, step,
@@ -89,7 +90,8 @@ export class ReviewStore {
   allMaps = $derived(mapsOf(this.stored));
   secondMap = $derived(!this.split || this.map2 === "" ? null
     : (this.allMaps.find((o) => o.id === this.map2) ?? partnerMap(this.chosenMap, this.allMaps)));
-  scale = $derived(this.split ? sharedScale(this.chosenMap, this.secondMap) : null);
+  /** The colour scales of the maps on the board. */
+  views = $derived(views(this.split ? [this.chosenMap, this.secondMap] : [this.chosenMap], scales.choices));
 
   reason(f: Parameters<typeof acceptedReason>[0]): string | null {
     return acceptedReason(f, this.accepted);

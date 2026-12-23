@@ -6,12 +6,15 @@ forbidden, so that they cannot drift.
 """
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 Box = Tuple[float, float, float, float]             # x0, y0, x1, y1 in mm
 Severity = Literal["error", "warning", "info"]
 Status = Literal["pass", "warn", "fail", "info", "skipped", "notrun"]
 Mode = Literal["full", "quick"]
+ScaleKind = Literal["lin", "log"]
+Palette = Literal["default", "inferno", "viridis", "cividis"]
+Outside = Literal["clip", "hide"]
 
 
 class Model(BaseModel):
@@ -451,6 +454,35 @@ class Overlay(Model):
     file: Optional[str] = None
     svg: Optional[str] = None
     points: Optional[List[Any]] = None
+    values: Optional[bool] = None                   # its values were kept: it can be coloured again and probed
+
+
+class Look(Model):
+    """How to colour a map (the `scales` of GET /api/report)."""
+    min: Optional[float] = Field(None, allow_inf_nan=False)
+    max: Optional[float] = Field(None, allow_inf_nan=False)
+    scale: Optional[ScaleKind] = None
+    palette: Optional[Palette] = None
+    outside: Optional[Outside] = None
+
+
+Looks = TypeAdapter(Dict[str, Look])
+
+
+class ProbeValue(Model):
+    map_id: str
+    kind: str                                       # potential, density, temperature, selfheat
+    label: str
+    value: Optional[float]                          # None outside the copper of the map
+    unit: str
+    case: str
+    stored: bool                                    # False: the run kept the picture only
+
+
+class Probe(Model):
+    net: Optional[str]
+    layer: str
+    values: List[ProbeValue]
 
 
 class Row(Model):

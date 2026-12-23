@@ -4,10 +4,12 @@
   import { untrack } from "svelte";
   import { mapUrl, type Board } from "../../api/client";
   import type { BoardDrawing } from "../../board/drawing";
-  import { putMap, type Scale } from "../../board/split";
+  import { putMap } from "../../board/split";
   import type { Marker } from "../../board/types";
   import { mapLabel, place, type GroupMap } from "../../review/logic";
   import { review } from "../../review/store.svelte";
+  import type { Look } from "../../scales/logic";
+  import ProbeTool from "../probe/ProbeTool.svelte";
 
   const STRINGS = {
     map: "Map", left: "Map A", right: "Map B", none: "No map", opacity: "Opacity", split: "Split view",
@@ -19,13 +21,13 @@
   const other = $derived(review.secondMap);
 
   // put again only for another map, run or scale: the lists are rebuilt far more often than that
-  const keyOf = (o: GroupMap | null, scale: Scale | null) => (o ? `${review.run?.id} ${o.id} ${scale?.min} ${scale?.max}` : "");
-  const key = $derived(keyOf(chosen, review.scale));
-  const key2 = $derived(keyOf(other, review.scale));
+  const keyOf = (o: GroupMap | null, look: Look | null | undefined) => (o ? `${review.run?.id} ${o.id} ${JSON.stringify(look)}` : "");
+  const key = $derived(keyOf(chosen, review.views.looks[0]));
+  const key2 = $derived(keyOf(other, review.views.looks[1]));
 
-  function put(d: BoardDrawing, o: GroupMap) {
-    const scale = review.scale;
-    putMap(d, "results", o, scale ? mapUrl(review.run!.id, o.id, scale) : `data:image/png;base64,${o.png_base64}`, review.opacity);
+  function put(d: BoardDrawing, o: GroupMap, view: number) {
+    const look = review.views.looks[view];
+    putMap(d, "results", o, look ? mapUrl(review.run!.id, o.id, look) : `data:image/png;base64,${o.png_base64}`, review.opacity);
   }
 
   $effect(() => {
@@ -34,7 +36,7 @@
     if (!key) return d.clearOverlay("results");
     untrack(() => {
       const o = chosen!;
-      put(d, o);
+      put(d, o, 0);
       if (o.kind === "svg") {
         const [x0, y0, x1, y1] = o.bbox;
         d.zoomTo((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) * 2.5 + 4);
@@ -46,7 +48,7 @@
     const d = second;
     if (!d) return;
     if (!key2) return d.clearOverlay("results");
-    untrack(() => put(d, other!));
+    untrack(() => put(d, other!, 1));
   });
 
   $effect(() => {
@@ -122,6 +124,7 @@
       disabled={!(chosen && chosen.kind !== "svg") && !(other && other.kind !== "svg")}
       oninput={(e) => (review.opacity = +e.currentTarget.value / 100)} />
   </label>
+  <ProbeTool {drawing} {second} />
   <button type="button" id="split-btn" aria-pressed={review.split} onclick={() => (review.split = !review.split)}>{STRINGS.split}</button>
 </div>
 

@@ -254,8 +254,8 @@ class Results:
         """{total, offset, findings}; `filter` may hold check, group, severity, net, ref and new."""
         return results.findings(self.project, self.id, offset, limit, **(filter or {}))
 
-    def map_png(self, map_id, scale=None):
-        return results.map_png(self.project, self.id, map_id, scale)
+    def map_png(self, map_id, look=None):
+        return results.map_png(self.project, self.id, map_id, look)
 
     def export(self, fmt):
         """The run as text in one of export.FORMATS."""
@@ -630,18 +630,31 @@ class Session:
                 raise NoResults(f"no run older than {b.id}: run the checks twice to compare")
         return compare.runs(self.results(before).read(maps=False), b.read(maps=False))
 
-    def report(self):
-        """The HTML report of the last run: the file the run wrote, or built now when it is missing or stale."""
+    def probe(self, run, x, y, layer):
+        """{net, layer, values} at a point of a copper layer: the net of the board's copper there (None outside it) and
+        the values the maps of the run have there. Raises NoResults and Invalid (no such layer)."""
+        st = self._need_state()
+        if layer not in st.board.layer_names:
+            raise Invalid([{"path": "layer", "message": f"No copper layer {layer}"}])
+        values = results.probe(st.project, self.results(run).id, x, y, layer)
+        at = Point(x, y)
+        net = next((n for n, g in st.board.copper_by_net(layer).items() if g.intersects(at)), None)
+        return {"net": net, "layer": layer, "values": values}
+
+    def report(self, looks=None):
+        """The HTML report of the last run: the file the run wrote, or built now when it is missing or stale. With
+        `looks` {map id: look, see results.drawn_scale} it is built with those colour scales, and not kept."""
         from . import report
         with self.report_lock:
             st = self._need_state()
             folder = run_folder(st.project, "latest")       # on disk: a run that is ending may be ahead of st
             path = folder / REPORT
-            if not report.stale(path, folder / "summary.json"):
+            if not looks and not report.stale(path, folder / "summary.json"):
                 return path.read_text(encoding="utf-8")
-            text = report.build(st.project.name, results.read(st.project, folder.name), json.loads(st.json_bytes),
-                                merged(st.project, st.facts, st.netlist, st.inferred), store=store_of(st.project))
-            if folder.is_dir():
+            text = report.build(st.project.name, results.read(st.project, folder.name, looks=looks), json.loads(st.json_bytes),
+                                merged(st.project, st.facts, st.netlist, st.inferred),
+                                store=None if looks else store_of(st.project))
+            if folder.is_dir() and not looks:
                 write_atomic(path, text)
             return text
 

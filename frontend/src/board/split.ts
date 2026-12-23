@@ -2,7 +2,6 @@
 import type { components } from "../api/schema";
 import type { BoardDrawing } from "./drawing";
 
-type ColorBar = components["schemas"]["ColorBar"];
 type Overlay = components["schemas"]["Overlay"];
 
 export interface Scale {
@@ -20,8 +19,6 @@ export function sharedScale(a: Overlay | null | undefined, b: Overlay | null | u
   if (x.unit !== y.unit || JSON.stringify(x.stops) !== JSON.stringify(y.stops)) return null;
   return { min: Math.min(x.min, y.min), max: Math.max(x.max, y.max) };
 }
-
-export const withScale = (bar: ColorBar, scale: Scale | null): ColorBar => (scale ? { ...bar, ...scale } : bar);
 
 /** Draw a map of a run on a board; `image` is the picture of one that is not a drawing. */
 export function putMap(d: BoardDrawing, name: string, map: Overlay, image: string, opacity = 1): void {

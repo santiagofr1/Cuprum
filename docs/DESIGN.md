@@ -545,6 +545,23 @@ missing, Review has the worst status of the checks).
   the runs store (`voltage.drop`, `thermal.map`, `switching.hotloop`, `voltage.clearance`). `Session.compare` (MCP) matches
   with the same function. Fixed findings are drawn from the older run, and everything on the board as it is read now: runs
   keep no board. Markers carry their state as colour and word, fixed ones a check mark.
+- Colour scales (`src/scales/`, `MapLegend.svelte`): per map id the person may set `min`, `max`, log, a palette and hiding
+  of what is out of range. `logic.ts` (no DOM) turns that into the legend and into the query of the map's picture; the server
+  does the same (`results.drawn_scale`, `checks/maps.colorize`) from the stored values, so only maps with `values: true` in
+  the run can be changed (the others show why). The palettes are written in both languages and a test compares them. A log
+  scale whose automatic minimum is not above zero starts three decades under the maximum; a map with nothing above zero (a
+  potential below its reference) stays linear. "Hide" lets a value pass within 1/4000 of an end, as stored values keep 13
+  bits. In a split view two maps of one quantity share what was chosen for the first. Choices are kept in `localStorage` per
+  project and sent to the report (`/api/report?scales={map id: {min, max, scale, palette, outside}}`), which is then built
+  for that request and not kept; the colour bar label says log, palette and hidden.
+- Probe (`src/probe/`, `src/components/probe/`): `GET /api/results/{run}/probe?x=&y=&layer=` gives the net of the board's
+  copper there (of the board as read now) and, for every map of that layer, the stored value of the pixel at the point
+  (`results.value_at`; null outside the copper, holes included; `stored: false` for a run that kept the picture only).
+  Current density is the stored quantity, the ratio to the allowed current. The layer is that of the map looked at, else of
+  the copper clicked, else the side in front. The pins (`BoardDrawing.setPins`) are read again for each new run;
+  `ProbeInspector` shows one table per kind of map, all pins from the same case or scenario (that of the map on the board
+  when the kind has it). A drawing says in a `tool` event that another tool took its clicks, so Probe and Resistance turn
+  each other off.
 - Split view (`board/split.ts`, `SecondBoard.svelte`): a second `SvgBoard` (`#viewer2`) linked to the first. A drawing says
   its view (centre, scale, side, what is shown) in a `view` event; `setView` takes one and says nothing, so nothing loops.
   Maps of the same unit and colours share the wider range: the server colours them again from the values the run stored

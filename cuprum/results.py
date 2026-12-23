@@ -102,7 +102,12 @@ def _summary_file(folder):
 
 def summary(project, run_id="latest"):
     """The run and its rows, with the number of findings of each severity (`n_findings`) instead of the findings."""
-    return _summary(run_folder(project, run_id))
+    folder = run_folder(project, run_id)
+    data = _summary(folder)
+    for o in (o for r in data["checks"] for o in r.get("overlays", [])):
+        if _has_values(folder, o):
+            o["values"] = True
+    return data
 
 
 def _summary(folder):
@@ -141,9 +146,9 @@ def _matches(f, name, wanted):
     return f.get(name) == wanted
 
 
-def map_png(project, run_id, map_id, scale=None):
-    """The picture of a map; `scale` = (lowest, highest) colours its values again over that range instead. A run that kept no
-    values gives the picture it has."""
+def map_png(project, run_id, map_id, look=None):
+    """The picture of a map; `look` (see drawn_scale) colours its values again. A run that kept no values gives the
+    picture it has."""
     folder = run_folder(project, run_id)
     data = json.loads(_summary_file(folder).read_text(encoding="utf-8"))
     for o in (o for r in data["checks"] for o in r.get("overlays", [])
@@ -151,23 +156,77 @@ def map_png(project, run_id, map_id, scale=None):
         if "png_base64" in o:
             return base64.b64decode(o["png_base64"])
         values = folder / "maps" / f"{o['file']}.npz"
-        if scale and o.get("colorbar") and values.is_file():
-            return _recolored(values, scale, o["colorbar"]["stops"])
+        if look and o.get("colorbar") and values.is_file():
+            return _recolored(values, drawn_scale(o["colorbar"], look))
         return (folder / "maps" / f"{o['file']}.png").read_bytes()
     raise NoResults(f"no map {map_id} in run {folder.name}")
 
 
-def _recolored(values, scale, stops):
+def drawn_scale(colorbar, look):
+    """What a map with this colour bar is drawn with under `look` = {min, max, scale: "lin" or "log", palette, outside:
+    "clip" or "hide"}, all optional: {min, max, stops, log, hide}. A log scale whose minimum was not given and is not
+    above zero starts three decades under its maximum; one with nothing above zero stays linear."""
+    from .checks.maps import LOG_DECADES, PALETTES
+
+    low, high = (colorbar[k] if look.get(k) is None else look[k] for k in ("min", "max"))
+    log = look.get("scale") == "log" and high > 0
+    if log and low <= 0:
+        if look.get("min") is not None:
+            raise ValueError("A log scale needs a minimum above zero")
+        low = high / LOG_DECADES
+    palette = look.get("palette") or "default"
+    stops = colorbar["stops"] if palette == "default" else [list(s) for s in PALETTES[palette]]
+    return {"min": float(low), "max": float(high), "stops": stops, "log": log, "hide": look.get("outside") == "hide"}
+
+
+def _recolored(values, drawn):
     import numpy as np                      # not needed to only read results
 
     from .checks.maps import colorize, png_base64
     with np.load(values) as z:
         v = z["values"]
-    return base64.b64decode(png_base64(colorize(v, np.isfinite(v), *scale, stops)))
+    picture = colorize(v, np.isfinite(v), drawn["min"], drawn["max"], drawn["stops"], log=drawn["log"], hide=drawn["hide"])
+    return base64.b64decode(png_base64(picture))
 
 
-def read(project, run_id="latest", maps=True):
-    """The whole run in one dict: rows with their findings and, with `maps`, the pictures (`png_base64`)."""
+def value_at(values, bbox, x, y):
+    """The value of a stored map at the board point (x, y) in mm: that of the pixel of its picture there, which covers
+    `bbox` as the viewer places it. None outside the picture and outside the copper."""
+    rows, cols = values.shape
+    x0, y0, x1, y1 = bbox
+    if not (x0 <= x < x1 and y0 <= y < y1):
+        return None
+    v = values[min(int((y - y0) / (y1 - y0) * rows), rows - 1), min(int((x - x0) / (x1 - x0) * cols), cols - 1)]
+    return float(v) if v == v else None
+
+
+def probe(project, run_id, x, y, layer):
+    """The values at (x, y) of the maps of a run over `layer`: [{map_id, kind, label, value, unit, case, stored}].
+    `stored` is False for a map of which the run kept the picture only."""
+    import numpy as np
+
+    folder = run_folder(project, run_id)
+    out = []
+    for o in (o for r in summary(project, folder.name)["checks"] for o in r.get("overlays", [])):
+        bar = o.get("colorbar")
+        if not bar or o.get("layer") not in (layer, "", None):
+            continue
+        value = None
+        if o.get("values"):
+            with np.load(folder / "maps" / f"{o['file']}.npz") as z:
+                value = value_at(z["values"], z["bbox"], x, y)
+        out.append({"map_id": o["id"], "kind": o["id"].split(":")[0], "label": bar.get("label", ""), "value": value,
+                    "unit": bar.get("unit", ""), "case": o.get("case", ""), "stored": bool(o.get("values"))})
+    return out
+
+
+def _has_values(folder, overlay):
+    return "file" in overlay and (folder / "maps" / f"{overlay['file']}.npz").is_file()
+
+
+def read(project, run_id="latest", maps=True, looks=None):
+    """The whole run in one dict: rows with their findings and, with `maps`, the pictures (`png_base64`). A map of
+    `looks` {map id: look, see drawn_scale} is coloured that way, and its colour bar says so."""
     folder = run_folder(project, run_id)
     data = json.loads(_summary_file(folder).read_text(encoding="utf-8"))
     if (folder / "findings.json").is_file():
@@ -177,9 +236,29 @@ def read(project, run_id="latest", maps=True):
         for r in data["checks"]:
             r.pop("n_findings")
             r["findings"] = of[r["id"]]
-            for o in (o for o in r["overlays"] if maps and "file" in o):
-                o["png_base64"] = base64.b64encode((folder / "maps" / f"{o.pop('file')}.png").read_bytes()).decode()
+            for o in r["overlays"]:
+                if not _has_values(folder, o):
+                    look = None
+                else:
+                    o["values"] = True
+                    look = (looks or {}).get(o["id"]) if o.get("colorbar") else None
+                if maps and "file" in o:
+                    name = o.pop("file")
+                    picture = (folder / "maps" / f"{name}.png").read_bytes()
+                    if look:
+                        picture = _scaled(folder / "maps" / f"{name}.npz", o["colorbar"], look)
+                    o["png_base64"] = base64.b64encode(picture).decode()
     return data
+
+
+def _scaled(values, colorbar, look):
+    """The picture of a map under `look`; `colorbar` is changed to say what it was drawn with."""
+    drawn = drawn_scale(colorbar, look)
+    colorbar.update({k: drawn[k] for k in ("min", "max", "stops")})
+    notes = ["log scale" if drawn["log"] else "", look.get("palette") if look.get("palette") != "default" else "",
+             "out of range hidden" if drawn["hide"] else ""]
+    colorbar["label"] = " · ".join([colorbar.get("label", ""), *(n for n in notes if n)])
+    return _recolored(values, drawn)
 
 
 def latest(project):
@@ -241,6 +320,7 @@ def write(project, data, values=None, report=None):
                 (aside / "maps" / f"{name}.png").write_bytes(base64.b64decode(o["png_base64"]))
                 if o["id"] in (values or {}):
                     (aside / "maps" / f"{name}.npz").write_bytes(values[o["id"]])
+                    o["values"] = True                  # in `data` too: it stays what read() gives
                 maps.append({k: v for k, v in o.items() if k != "png_base64"} | {"file": name})
             rows.append({k: v for k, v in r.items() if k != "findings"} | {"n_findings": _numbers(r["findings"]), "overlays": maps})
         write_atomic(aside / "findings.json", json.dumps(every, separators=(",", ":")))

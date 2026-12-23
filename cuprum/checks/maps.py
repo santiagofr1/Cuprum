@@ -10,14 +10,31 @@ MAX_SIDE = 1500
 # (position 0..1, colour)
 RATIO_STOPS = [(0.0, "#3fb950"), (0.8 / 1.5, "#d29922"), (1 / 1.5, "#f85149"), (1.0, "#f85149")]
 POTENTIAL_STOPS = [(0.0, "#2b3a8f"), (0.5, "#1f9ab0"), (1.0, "#f4e04d")]
+# what a map can be coloured with besides its own stops ("default"); colour-blind safe, sampled from matplotlib
+_PALETTES = {
+    "inferno": "000004 210c4a 57106e 8a226a bc3754 e45a31 f98e09 f9cb35 fcffa4",
+    "viridis": "440154 472d7b 3b528b 2c728e 21918c 28ae80 5ec962 addc30 fde725",
+    "cividis": "00224e 1a386f 434e6c 61656f 7d7c78 9b9476 bcae6c dec958 fee838",
+}
+PALETTES = {name: [(i / 8, "#" + c) for i, c in enumerate(colours.split())] for name, colours in _PALETTES.items()}
+LOG_DECADES = 1000          # a log scale over values that start at zero or below starts this far under its maximum
+HIDE_SLACK = 1 / 4000       # the stored values keep 13 bits: a value this close to an end is not out of range
 
 
 def _rgb(h):
     return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
 
 
-def colorize(values, valid, vmin, vmax, stops, alpha=215):
-    t = np.clip((np.nan_to_num(values) - vmin) / (vmax - vmin if vmax > vmin else 1.0), 0, 1)
+def colorize(values, valid, vmin, vmax, stops, alpha=215, log=False, hide=False):
+    """RGBA picture of `values`: out of range takes the colour of the end, or nothing with `hide`. `log` needs vmin > 0."""
+    v = np.nan_to_num(values)
+    if hide:
+        valid = valid & (v >= vmin - abs(vmin) * HIDE_SLACK - 1e-9) & (v <= vmax + abs(vmax) * HIDE_SLACK + 1e-9)
+    if log:
+        span = np.log(vmax / vmin) if vmax > vmin else 1.0
+        t = np.clip(np.log(np.maximum(v, vmin) / vmin) / span, 0, 1)
+    else:
+        t = np.clip((v - vmin) / (vmax - vmin if vmax > vmin else 1.0), 0, 1)
     pos = [p for p, _ in stops]
     cols = np.array([_rgb(c) for _, c in stops], float)
     img = np.zeros(values.shape + (4,), np.uint8)

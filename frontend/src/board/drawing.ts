@@ -1,6 +1,6 @@
 // What the interface needs of a board drawing. SvgBoard (svg.ts) is one; a WebGL one can take its place.
 import type {
-  Board, BoardEvents, ClickInfo, Marker, OverlayContent, Severity, ViewState, Visibility, Where,
+  Board, BoardEvents, ClickInfo, Marker, OverlayContent, Pin, Severity, ViewState, Visibility, Where,
 } from "./types";
 
 export interface BoardDrawing extends EventTarget {
@@ -38,7 +38,11 @@ export interface BoardDrawing extends EventTarget {
   clearMark(id: string): void;
   showFinding(where: Where, mark?: Severity): void;
   setPicker(fn: ((info: ClickInfo) => void) | null): void;
+  /** The tool that takes the clicks; a `tool` event says it was changed. */
   setTool(fn: ((info: ClickInfo) => void) | null): void;
+  readonly activeTool: ((info: ClickInfo) => void) | null;
+  /** Numbered pins, as big on the screen at any zoom. */
+  setPins(pins: Pin[]): void;
   destroy(): void;
 
   addEventListener<K extends keyof BoardEvents>(type: K, listener: (event: BoardEvents[K]) => void): void;

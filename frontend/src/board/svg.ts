@@ -1,7 +1,7 @@
 // The board as one SVG: drawn once, pan and zoom only change the viewBox.
 import type { BoardDrawing } from "./drawing";
 import type {
-  Board, Box, ClickInfo, Marker, OverlayContent, Pad, Severity, Size, View, ViewState, Visibility, Where,
+  Board, Box, ClickInfo, Marker, OverlayContent, Pad, Pin, Severity, Size, View, ViewState, Visibility, Where,
 } from "./types";
 import {
   displayX, fitView, flipTransform, frameView, toDisplay, viewBox, zoomAt, zoomToView,
@@ -87,6 +87,8 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
   private gMarkers: SVGGElement | null = null;
   private markers: Marker[] = [];
   private markerSelected: string | null = null;
+  private gPins: SVGGElement | null = null;
+  private pins: Pin[] = [];
   private padEls: SVGPathElement[] = [];
   private padDrilled: boolean[] = [];
   private footEls: SVGPathElement[] = [];
@@ -212,6 +214,9 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     this.gMarks.style.pointerEvents = "none";
     this.gMarkers = g("markers");
     this.drawMarkers();
+    this.gPins = g("pins");
+    this.gPins.style.pointerEvents = "none";
+    this.drawPins();
     for (const [name, overlay] of this.overlays) this.mountOverlay(name, overlay);
   }
 
@@ -363,9 +368,32 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
     this.placeMarkers();
   }
 
+  // ---- numbered pins ----
+  setPins(pins: Pin[]): void {
+    this.pins = pins;
+    this.drawPins();
+  }
+
+  private drawPins(): void {
+    if (!this.gPins) return;
+    this.gPins.replaceChildren();
+    for (const p of this.pins) {
+      const g = el("g", { class: "pin" }, this.gPins);
+      g.dataset.pin = String(p.n);
+      g.dataset.x = String(p.x);
+      g.dataset.y = String(p.y);
+      el("path", { d: "M0 0 L-6 -12 A 10 10 0 1 1 6 -12 Z" }, g); // its tip is on the point
+      el("text", { y: -19 }, g).textContent = String(p.n);
+    }
+    this.placeMarkers();
+  }
+
   private placeMarkers(): void {
-    if (!this.gMarkers) return;
     const k = 1 / (this.view.s || 1);
+    for (const g of this.gPins ? children(this.gPins) : []) {
+      g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) scale(${this.flipped ? -k : k} ${k})`);
+    }
+    if (!this.gMarkers) return;
     for (const g of children(this.gMarkers)) {
       const x = Number(g.dataset.x) + (this.flipped ? -1 : 1) * Number(g.dataset.beside) * MARKER_PX * 1.6 * k;
       g.setAttribute("transform", `translate(${x} ${g.dataset.y}) scale(${this.flipped ? -k : k} ${k})`);
@@ -463,6 +491,11 @@ export class SvgBoard extends EventTarget implements BoardDrawing {
   setTool(fn: ((info: ClickInfo) => void) | null): void {
     this.tool = fn;
     this.svg.classList.toggle("picking", !!(fn || this.picker));
+    this.dispatchEvent(new CustomEvent("tool", { detail: fn }));
+  }
+
+  get activeTool(): ((info: ClickInfo) => void) | null {
+    return this.tool;
   }
 
   private clickInfo(e: PointerEvent, t: EventTarget | null): ClickInfo {

@@ -41,6 +41,7 @@ RUN uv pip install --compile-bytecode --python /opt/venv/bin/python -r /tmp/requ
 COPY tests /opt/cuprum/tests
 COPY kicad_plugin /opt/cuprum/kicad_plugin
 COPY frontend/openapi.json /opt/cuprum/frontend/openapi.json
+COPY frontend/src/scales/logic.ts /opt/cuprum/frontend/src/scales/logic.ts
 COPY AGENTS.md CHANGELOG.md cuprum.sh requirements.txt /opt/cuprum/
 RUN chown 1000:1000 /opt/cuprum
 USER 1000

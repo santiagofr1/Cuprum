@@ -14,6 +14,12 @@
 
 ### Added
 
+- Probe in the new interface (Review, key P): click the board to place numbered pins and read the voltage, current density
+  and temperature of the run at each, with the difference from pin 1. New address: `GET /api/results/{run}/probe`.
+- Adjustable colour scale of each map in the new interface: manual or automatic minimum and maximum, out of range saturated
+  or hidden, linear or log, and the colour-blind safe palettes inferno, viridis and cividis. The choice is kept in the
+  browser and the report is drawn with it. `GET /api/results/{run}/maps/{map}` takes `scale`, `palette` and `outside`, and
+  `GET /api/report` takes `scales`.
 - Compare in the new interface: choose two runs and see on the board, and in a list under it, which errors and warnings are
   new, fixed and still there, with what changed in words and how the key values did (largest voltage drop per net, copper
   temperature under each part, hot loop areas, net pairs closer than their voltage asks). New address: `GET /api/compare`.

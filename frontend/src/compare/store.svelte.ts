@@ -2,6 +2,8 @@
 import * as api from "../api/client";
 import type { BoardDrawing } from "../board/drawing";
 import { defaultMap, mapsOf, type GroupMap, type Row } from "../review/logic";
+import { views } from "../scales/logic";
+import { scales } from "../scales/store.svelte";
 import { filtered, numbered, type Comparison, type Filter, type RunInfo } from "./logic";
 
 type Summary = Awaited<ReturnType<typeof api.runSummary>>;
@@ -33,6 +35,10 @@ export class CompareStore {
   maps = $derived<GroupMap[]>([...new Map([...this.beforeMaps, ...this.afterMaps].map((o) => [o.id, o])).values()]);
   mapId = $derived(this.map === "" ? ""
     : (this.maps.find((o) => o.id === this.map)?.id ?? defaultMap("Voltage", this.maps)?.id ?? ""));
+  /** The map of each view of the split, and their colour scales. */
+  shown = $derived((this.split ? [this.beforeMaps, this.afterMaps] : [[], []])
+    .map((all) => all.find((o) => o.id === this.mapId) ?? null));
+  views = $derived(views(this.shown, scales.choices));
 
   reset(): void {
     this.gen++;

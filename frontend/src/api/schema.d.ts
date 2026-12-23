@@ -238,7 +238,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Report */
+        /**
+         * Get Report
+         * @description `scales`: {map id: {min, max, scale, palette, outside}} as JSON, the colour scales to draw the maps with.
+         */
         get: operations["get_report"];
         put?: never;
         post?: never;
@@ -365,9 +368,30 @@ export interface paths {
         };
         /**
          * Get Map
-         * @description With `min` and `max`, coloured over that range: two maps shown side by side share one scale.
+         * @description Coloured again from the stored values: over `min` to `max` (two maps shown side by side share one scale), on a
+         *     linear or log scale, with a palette, and out of range saturated or hidden.
          */
         get: operations["get_map"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/results/{run_id}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Probe
+         * @description The net and the values of the maps of a run at a point (mm) of a copper layer.
+         */
+        get: operations["get_probe"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1290,6 +1314,8 @@ export interface components {
             svg?: string | null;
             /** Title */
             title: string;
+            /** Values */
+            values?: boolean | null;
         };
         /** Pad */
         Pad: {
@@ -1425,6 +1451,32 @@ export interface components {
             problems: string[];
             /** Scenarios */
             scenarios: unknown[];
+        };
+        /** Probe */
+        Probe: {
+            /** Layer */
+            layer: string;
+            /** Net */
+            net: string | null;
+            /** Values */
+            values: components["schemas"]["ProbeValue"][];
+        };
+        /** ProbeValue */
+        ProbeValue: {
+            /** Case */
+            case: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Map Id */
+            map_id: string;
+            /** Stored */
+            stored: boolean;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number | null;
         };
         /**
          * ProgressEvent
@@ -3127,6 +3179,7 @@ export interface operations {
         parameters: {
             query?: {
                 download?: string;
+                scales?: string;
             };
             header?: never;
             path?: never;
@@ -3141,6 +3194,15 @@ export interface operations {
                 };
                 content: {
                     "text/html": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Unauthorized */
@@ -3554,6 +3616,9 @@ export interface operations {
             query?: {
                 min?: number | null;
                 max?: number | null;
+                scale?: ("lin" | "log") | null;
+                palette?: ("default" | "inferno" | "viridis" | "cividis") | null;
+                outside?: ("clip" | "hide") | null;
             };
             header?: never;
             path: {
@@ -3571,6 +3636,77 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_probe: {
+        parameters: {
+            query: {
+                x: number;
+                y: number;
+                layer: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Probe"];
                 };
             };
             /** @description Bad Request */

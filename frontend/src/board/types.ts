@@ -71,6 +71,13 @@ export interface Marker {
   state?: "new" | "fixed" | "still";
 }
 
+/** A numbered pin placed by a tool. */
+export interface Pin {
+  n: number;
+  x: number;
+  y: number;
+}
+
 /** What two views of one board share: where they look, from which side and what they show. */
 export interface ViewState {
   view: View;
@@ -85,4 +92,5 @@ export interface BoardEvents {
   "pad-click": CustomEvent<PadClick>;
   "net-select": CustomEvent<NetSelect>;
   board: CustomEvent<null>;
+  tool: CustomEvent<((info: ClickInfo) => void) | null>;
 }

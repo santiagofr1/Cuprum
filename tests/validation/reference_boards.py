@@ -36,8 +36,9 @@ SOURCES = {
         "title": "ROHM 64AN140E Rev.001, TO-252, JESD51 boards: tables of sections 2-2 to 2-4, figures 3-1-1-1 and 3-1-2-1",
         "url": "https://fscdn.rohm.com/en/products/databook/applinote/ic/power/linear_regulator/to252_thermal_resistance_information_an-e.pdf",
         "kind": "manufacturer's value, measured or simulated not said",
-        "assumed": "power 1 W; θJC not given, so θJA is taken from the board under the tab; values of the curves read from "
-                   "their vector drawing (±1 K/W)"},
+        "assumed": "power 1 W; θJC is not in this note: 3 K/W to the tab, the value of the TO252-3/5 in ROHM's BDxxC0A "
+                   "datasheet (TSZ02201-0T2T0AN00030-1-2 Rev.004, page 7, https://www.farnell.com/datasheets/2296809.pdf); "
+                   "values of the curves read from their vector drawing (±1 K/W)"},
 }
 
 
@@ -249,6 +250,7 @@ def sot6(layout, watts=0.5):
 ROHM_1S = {49: 132.2, 300: 62.0, 600: 46.7, 1200: 35.0}       # mm² of top copper
 ROHM_2S = {100: 89.9, 600: 53.8, 1200: 43.1, 5505: 30.6}      # mm² of bottom copper, 2 layers with vias
 ROHM_2S2P = 23.2
+ROHM_THETA_JC = 3.0                 # K/W, junction to the tab (SOURCES)
 ROHM_TOP = {49: (7.0, 7.0), 300: (20.0, 15.0), 600: (30.0, 20.0), 1200: (40.0, 30.0)}   # mm, as drawn in figure 3-1-1-4
 ROHM_BOTTOM = {100: 10.0, 600: 24.5, 1200: 34.6, 5505: 74.2}  # mm, side of the square
 ROHM_X, ROHM_Y = 38.1, 35.6                                   # centre of the 7 x 7 mm tab pad, from the drawings
@@ -268,17 +270,17 @@ def rohm(area, layers=1, watts=1.0):
     plane = box(1.0, 1.0, 75.2, 75.2)
     if layers == 1:
         board = _board(outline, {"F.Cu": top, "B.Cu": [box(0, 0, 0.01, 0.01)]}, [tab])
-        return theta(board, {"F.Cu": 70.0, "B.Cu": 0.001}, 1.57, watts)
+        return theta(board, {"F.Cu": 70.0, "B.Cu": 0.001}, 1.57, watts, theta_jb=ROHM_THETA_JC)
     if layers == 2:
         side = ROHM_BOTTOM[area]
         bottom = plane if area == 5505 else box(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
         board = _board(outline, {"F.Cu": top, "B.Cu": [bottom]}, [tab], via)
-        return theta(board, {"F.Cu": 70.0, "B.Cu": 70.0}, 1.6, watts)
+        return theta(board, {"F.Cu": 70.0, "B.Cu": 70.0}, 1.6, watts, theta_jb=ROHM_THETA_JC)
     # the power plane keeps 0.6 mm or more from the vias (figure 2-4-2)
     copper = {"F.Cu": top, "In1.Cu": [plane], "In2.Cu": [plane.difference(box(cx - 3.8, cy - 3.8, cx + 3.8, cy + 3.8))],
               "B.Cu": [plane]}
     board = _board(outline, copper, [tab], via)
-    return theta(board, {"F.Cu": 70.0, "In1.Cu": 35.0, "In2.Cu": 35.0, "B.Cu": 70.0}, 1.6, watts)
+    return theta(board, {"F.Cu": 70.0, "In1.Cu": 35.0, "In2.Cu": 35.0, "B.Cu": 70.0}, 1.6, watts, theta_jb=ROHM_THETA_JC)
 
 
 def _an1028():

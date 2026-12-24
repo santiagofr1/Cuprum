@@ -9,6 +9,8 @@
 - Thermal map: a thick dielectric is solved in slabs of 0.5 mm. With one, a small heated area on little copper came out
   up to 27 % too cool against a 3D model; small parts on boards without planes now come out hotter. A large board takes
   more time and memory in the thermal solve (up to three times as much memory on a two layer board).
+- Accuracy: the reference boards are rebuilt with what their documents have and the first reconstruction left out (the thin
+  tracks of the Fairchild boards, the junction to tab resistance of the ROHM part).
 - Thermal map: every cell of the outer faces loses heat at its own temperature, not with one coefficient per face from the
   face's mean rise. Hot spots come out cooler than before (a few degrees on hot boards), and the report says what is
   assumed.

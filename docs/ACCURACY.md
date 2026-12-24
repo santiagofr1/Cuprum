@@ -18,7 +18,7 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | θJA of AN-1028 | 5 | 5 | 44.4 % | 56.8 % |
 | Thermal | θJA of LM1117 | 5 | 0 | 5.3 % | 6.9 % |
 | Thermal | θJA of AN-1026 | 5 | 5 | 21.4 % | 26.8 % |
-| Thermal | θJA of 64AN140E | 9 | 4 | 15.5 % | 27.2 % |
+| Thermal | θJA of 64AN140E | 9 | 3 | 10.5 % | 18.7 % |
 | Clearance by voltage | KiCad 10 DRC | 7 | 0 | 0.0 pairs | 0.0 pairs |
 | Creepage | KiCad 10 DRC | 11 | 0 | 0.0 mm | 0.0 mm |
 | Thermal reliefs | KiCad 10 DRC | 7 | 0 | 0.0 pads | 0.0 pads |
@@ -80,15 +80,15 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | SuperSOT-6, 0.1 in² top | θJA of AN-1026 | 107.00 K/W | 133.22 K/W | +24.5 % | ±15 % (**outside**) |
 | Thermal | SuperSOT-6, 0.25 in² top | θJA of AN-1026 | 92.80 K/W | 108.27 K/W | +16.7 % | ±15 % (**outside**) |
 | Thermal | SuperSOT-6, 0.4 in² top | θJA of AN-1026 | 85.40 K/W | 99.91 K/W | +17.0 % | ±15 % (**outside**) |
-| Thermal | TO-252, JESD51 1 layer, 49 mm² top | θJA of 64AN140E | 132.20 K/W | 116.50 K/W | -11.9 % | ±15 % |
-| Thermal | TO-252, JESD51 1 layer, 300 mm² top | θJA of 64AN140E | 62.00 K/W | 55.30 K/W | -10.8 % | ±15 % |
-| Thermal | TO-252, JESD51 1 layer, 600 mm² top | θJA of 64AN140E | 46.70 K/W | 42.57 K/W | -8.9 % | ±15 % |
-| Thermal | TO-252, JESD51 1 layer, 1200 mm² top | θJA of 64AN140E | 35.00 K/W | 34.81 K/W | -0.5 % | ±15 % |
-| Thermal | TO-252, 2 layers with vias, 100 mm² bottom | θJA of 64AN140E | 89.90 K/W | 83.55 K/W | -7.1 % | ±15 % |
-| Thermal | TO-252, 2 layers with vias, 600 mm² bottom | θJA of 64AN140E | 53.80 K/W | 42.05 K/W | -21.8 % | ±15 % (**outside**) |
-| Thermal | TO-252, 2 layers with vias, 1200 mm² bottom | θJA of 64AN140E | 43.10 K/W | 32.04 K/W | -25.7 % | ±15 % (**outside**) |
-| Thermal | TO-252, 2 layers with vias, 5505 mm² bottom | θJA of 64AN140E | 30.60 K/W | 22.74 K/W | -25.7 % | ±15 % (**outside**) |
-| Thermal | TO-252, JESD51 2s2p (4 layers) | θJA of 64AN140E | 23.20 K/W | 16.89 K/W | -27.2 % | ±15 % (**outside**) |
+| Thermal | TO-252, JESD51 1 layer, 49 mm² top | θJA of 64AN140E | 132.20 K/W | 119.50 K/W | -9.6 % | ±15 % |
+| Thermal | TO-252, JESD51 1 layer, 300 mm² top | θJA of 64AN140E | 62.00 K/W | 58.30 K/W | -6.0 % | ±15 % |
+| Thermal | TO-252, JESD51 1 layer, 600 mm² top | θJA of 64AN140E | 46.70 K/W | 45.57 K/W | -2.4 % | ±15 % |
+| Thermal | TO-252, JESD51 1 layer, 1200 mm² top | θJA of 64AN140E | 35.00 K/W | 37.81 K/W | +8.0 % | ±15 % |
+| Thermal | TO-252, 2 layers with vias, 100 mm² bottom | θJA of 64AN140E | 89.90 K/W | 86.55 K/W | -3.7 % | ±15 % |
+| Thermal | TO-252, 2 layers with vias, 600 mm² bottom | θJA of 64AN140E | 53.80 K/W | 45.05 K/W | -16.3 % | ±15 % (**outside**) |
+| Thermal | TO-252, 2 layers with vias, 1200 mm² bottom | θJA of 64AN140E | 43.10 K/W | 35.04 K/W | -18.7 % | ±15 % (**outside**) |
+| Thermal | TO-252, 2 layers with vias, 5505 mm² bottom | θJA of 64AN140E | 30.60 K/W | 25.74 K/W | -15.9 % | ±15 % (**outside**) |
+| Thermal | TO-252, JESD51 2s2p (4 layers) | θJA of 64AN140E | 23.20 K/W | 19.89 K/W | -14.3 % | ±15 % |
 | Clearance by voltage | `Load`: copper distance between two nets on a layer | KiCad 10 DRC | 100.00 pairs | 100.00 pairs | +0.0 pairs | ±0 pairs |
 | Clearance by voltage | `kelvin`: copper distance between two nets on a layer | KiCad 10 DRC | 10.00 pairs | 10.00 pairs | +0.0 pairs | ±0 pairs |
 | Clearance by voltage | `pairs`: copper distance between two nets on a layer | KiCad 10 DRC | 2.00 pairs | 2.00 pairs | +0.0 pairs | ±0 pairs |
@@ -162,14 +162,14 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 
 ## Against published boards: the thermal results are not validated
 
-The θJA of a part is often off by more than the ±15 % allowed, which was set before the first run. Cuprum's default
-constants were not changed to fit anything. Treat a junction temperature in still air as an estimate that can be wrong by a
-factor of 1.2 to 2 on a board like these, more for a small package on little copper.
+Many θJA are off by more than the ±15 % allowed, which was set before the first run. Cuprum's default constants were
+not changed to fit anything. Treat a junction temperature in still air as an estimate: on boards like these from about 20 %
+too cool to 60 % too hot.
 
 - `AN-1028`: [Fairchild/onsemi AN-1028, SOT-223 power MOSFET, fig. 3 (top copper curve), sections 3 and 5, appendix B](https://www.onsemi.com/pub/Collateral/AN-1028.pdf). Measured. Assumed here: power 1 W (not stated); the drawing says 1 oz, the text 2 oz (2 oz used); the tracks from the pads to their holes, drawn as lines, taken 0.25 mm wide.
 - `AN-1026`: [Fairchild/onsemi AN-1026, SuperSOT-6 power MOSFET, fig. 3 (top copper, single device), sections 3 and 5, appendix B](https://www.onsemi.com/pub/Collateral/AN-1026.pdf). Measured. Assumed here: power 0.5 W (not stated); 2 oz as in the text; the tracks from the pads to their holes, drawn as lines, taken 0.25 mm wide.
 - `LM1117`: [TI LM1117 datasheet SNOS412Q, table 9-2 (SOT-223), figures 9-15, 9-17, 9-18; thermal information](https://www.ti.com/lit/ds/symlink/lm1117.pdf). Measured. Assumed here: power 1 W (not stated); board and tracks of AN-1028, which it refers to; 1 oz as its figures say; θJB 10.4 and θJC(top) 42.5 K/W of the present part, newer than the table.
-- `64AN140E`: [ROHM 64AN140E Rev.001, TO-252, JESD51 boards: tables of sections 2-2 to 2-4, figures 3-1-1-1 and 3-1-2-1](https://fscdn.rohm.com/en/products/databook/applinote/ic/power/linear_regulator/to252_thermal_resistance_information_an-e.pdf). Manufacturer's value, measured or simulated not said. Assumed here: power 1 W; θJC not given, so θJA is taken from the board under the tab; values of the curves read from their vector drawing (±1 K/W).
+- `64AN140E`: [ROHM 64AN140E Rev.001, TO-252, JESD51 boards: tables of sections 2-2 to 2-4, figures 3-1-1-1 and 3-1-2-1](https://fscdn.rohm.com/en/products/databook/applinote/ic/power/linear_regulator/to252_thermal_resistance_information_an-e.pdf). Manufacturer's value, measured or simulated not said. Assumed here: power 1 W; θJC is not in this note: 3 K/W to the tab, the value of the TO252-3/5 in ROHM's BDxxC0A datasheet (TSZ02201-0T2T0AN00030-1-2 Rev.004, page 7, https://www.farnell.com/datasheets/2296809.pdf); values of the curves read from their vector drawing (±1 K/W).
 
 What the numbers show, and what they do not:
 
@@ -177,17 +177,16 @@ What the numbers show, and what they do not:
   against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
 - The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
   +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
-- Against the JESD51 boards of ROHM it reads **low** (unsafe side): all nine cases, -1 % to -27 %. ROHM does not give θJC,
-  which is left out, so part of that is the reference case and not the solver; it does not say either whether its values
-  are measured.
+- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -16 % to -19 % with 600 mm² or more on the
+  back, and -14 % on the four layer board (one layer and little copper: -10 % to +8 %). ROHM does not say whether its values are measured, and its θJC is taken from a
+  datasheet of one of its regulators, not from the note. What makes the rest is not known.
 - The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
   86 K/W for a SOT-223. No single correction fits both.
 - The copper of the TI board is one of the unknowns that matter: its figures say 1 oz, the board it refers to has 2 oz. With
   2 oz every LM1117 case would come out lower. The value was chosen before the first run and is kept.
-- The documents do not state the power. From 0.5 to 2 W, θJA of Cuprum changes by about ±5 %.
+- The documents do not state the power. From half to twice the assumed power, θJA of Cuprum changes by up to 10 %.
 - The in-plane conductivity of FR4 (0.8 W/mK, against 0.3 through the board) moves θJA of the cases with copper on one
-  face by up to a third. The cases of ROHM came out nearer with 0.3 in both directions, which is not what a laminate
-  measures: see the low readings above.
+  face by up to a third.
 - Not judged, because the documents do not fix them: layout 1 of the Fairchild boards (only pads and tracks of unstated width),
   layouts with copper on the back (number of vias not stated), the TO-252 column of LM1117 (drawing of another footprint), and
   D2PAK (Infineon AN-2021-02 and the TI copper area curves do not give the size of their boards).

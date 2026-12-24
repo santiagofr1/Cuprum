@@ -93,12 +93,13 @@ def _balance_findings(findings, tag, b, status):
     out = b["out"]
     top, bottom = out["top_convection"] + out["top_radiation"], out["bottom_convection"] + out["bottom_radiation"]
     sev = "warning" if b["error"] > BALANCE_WARN else "info"
+    barrels = f", via barrels {fmt(b['in']['via_barrels'])}" if b["in"].get("via_barrels") else ""
     findings.append(Finding(sev, f"{tag}Energy balance: {fmt(b['in_total'])} W in (parts {fmt(b['in']['parts'])}, copper "
-                            f"{fmt(b['in']['copper'])}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}), "
+                            f"{fmt(b['in']['copper'])}{barrels}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}), "
                             f"error {fmt(b['error'] * 100, 2)} %", {}, [], {"balance": b}))
     skipped = b["not_included"]
     parts = sum(skipped["parts_not_applied"].values())
-    pieces = {"via barrels": skipped["via_barrels"], "copper loss outside the outline": skipped["outside_outline"],
+    pieces = {"copper loss outside the outline": skipped["outside_outline"],
               "parts without a pad inside the outline": parts}
     total = sum(pieces.values())
     if total > NOT_INCLUDED_WARN * b["in_total"] and total > 0:

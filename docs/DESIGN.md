@@ -1305,18 +1305,18 @@ columns, high frequencies, coatings, component bodies and packages, and IEC 6236
   radiation `h_r = 4·0.9·σ·T_m³` with `T_m` the mean of ambient and face temperature. A single-copper-layer board puts
   both faces on that layer. Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
   spread over the cells of their pads on the layers they touch, plus the lateral copper loss per cell of every case of
-  the scenario from the DC solver (via barrel loss is reported but not injected: milliwatts). Two passes: the DC cases
+  the scenario from the DC solver, plus the loss of every via barrel segment (g·ΔV², `segment_loss_w` of the DC
+  result), half to each of the two layers it joins in the via's cell. Two passes: the DC cases
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
-  from the thermal one), the loss change is reported, and the network is solved again. Direct solve
+  from the thermal one; barrels at the mean of their two layers there), the loss change is reported, and the network is solved again. Direct solve
   (`splu`), multigrid-preconditioned CG (pyamg) above 100 k nodes (400 k in dc.py). Output per scenario: temperature per cell and layer, board
   temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance of the final
-  pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (`loss2_w - lost_w`, or `loss1_w` without a
+  pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (sheets) + via_barrels, the last two adding up to `loss2_w - lost_w` (or `loss1_w` without a
   second pass), `solver_in` = the heat the solver really put on the nodes and `unplaced` = `in_total - solver_in` (about 0: a part or copper
   cell that fell outside shows up here); `out` = top and bottom face heat (`Solution.q_top_w`, `q_bottom_w`) each split into convection and
-  radiation by the ratio of their coefficients, `out_total` = `q_out`; `error` = |out - in| / in. `not_included`: via barrel loss of the final
-  pass (not put in the board yet, #35), copper loss outside the outline, parts without a pad inside the outline, and heatsinked parts left out.
+  radiation by the ratio of their coefficients, `out_total` = `q_out`; `error` = |out - in| / in. `not_included`: copper loss outside the outline, parts without a pad inside the outline, and heatsinked parts left out.
   Thermal map finding per scenario "Energy balance: 2.41 W in (parts 2.05, copper 0.36), 2.41 W out (top 1.31, bottom 1.1), error 0.02 %":
-  warning above 1 % error, info otherwise; another warning when via barrels + outside outline + parts not applied exceed 5 % of the heat in,
+  warning above 1 % error, info otherwise; another warning when outside outline + parts not applied exceed 5 % of the heat in,
   naming the largest. A 120 x 90 mm board (2 layers, 61 k nodes) takes about 13 s cold
   (including the DC solves) and 8 s when the DC results are cached. Test-only knobs of `run_scenario`:
   `copper_loss`, `radiation`, `h_fixed`, `vertical_scale` (1e9 lumps the layers).

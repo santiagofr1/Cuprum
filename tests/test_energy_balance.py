@@ -67,17 +67,17 @@ def test_unplaced_heat_shows_up():
 def test_copper_and_not_included_terms():
     res, _ = result(loss1_w=0.3, loss2_w=0.4, lost_w=0.05, via_loss_w=0.02, parts_not_applied={"U1": 0.7}, heatsinks=["Q1"], second_pass=True)
     b = res.balance()
-    assert b["in"]["copper"] == pytest.approx(0.35)
-    assert b["not_included"] == {"via_barrels": 0.02, "outside_outline": 0.05, "parts_not_applied": {"U1": 0.7}, "heatsinks": ["Q1"]}
+    assert b["in"]["copper"] == pytest.approx(0.33) and b["in"]["via_barrels"] == 0.02 and b["in_total"] == pytest.approx(b["in"]["parts"] + 0.35)
+    assert b["not_included"] == {"outside_outline": 0.05, "parts_not_applied": {"U1": 0.7}, "heatsinks": ["Q1"]}
     res.second_pass = False
-    assert res.balance()["in"]["copper"] == pytest.approx(0.3)
+    assert res.balance()["in"]["copper"] == pytest.approx(0.28)
     assert res.summary()["balance"]["in_total"] == pytest.approx(res.balance()["in_total"])
 
 
 def balance(**kw):
     b = {"in": {"parts": 2.05, "copper": 0.36}, "in_total": 2.41, "solver_in": 2.41, "unplaced": 0.0,
          "out": {"top_convection": 1.0, "top_radiation": 0.31, "bottom_convection": 0.8, "bottom_radiation": 0.3}, "out_total": 2.41,
-         "error": 0.0002, "not_included": {"via_barrels": 0.0, "outside_outline": 0.0, "parts_not_applied": {}, "heatsinks": []}}
+         "error": 0.0002, "not_included": {"outside_outline": 0.0, "parts_not_applied": {}, "heatsinks": []}}
     b.update(kw)
     return b
 
@@ -91,12 +91,12 @@ def test_finding_text_and_severities():
     assert _balance_findings(findings, "[x] ", balance(error=0.0123), "pass") == "warn"
     assert [f.severity for f in findings] == ["warning"] and findings[0].message.startswith("[x] Energy balance:") and "error 1.2 %" in findings[0].message
     findings = []
-    ni = {"via_barrels": 0.05, "outside_outline": 0.0, "parts_not_applied": {"U1": 0.3}, "heatsinks": []}
+    ni = {"outside_outline": 0.05, "parts_not_applied": {"U1": 0.3}, "heatsinks": []}
     _balance_findings(findings, "", balance(not_included=ni), "pass")
     assert [f.severity for f in findings] == ["info", "warning"]
     assert "parts without a pad inside the outline" in findings[1].message and "0.3 W" in findings[1].message
     findings = []
-    ni = {"via_barrels": 0.05, "outside_outline": 0.0, "parts_not_applied": {}, "heatsinks": ["Q1"]}      # 2 %: below the 5 %
+    ni = {"outside_outline": 0.05, "parts_not_applied": {}, "heatsinks": ["Q1"]}      # 2 %: below the 5 %
     _balance_findings(findings, "", balance(not_included=ni), "pass")
     assert [f.severity for f in findings] == ["info"]
 

@@ -34,7 +34,7 @@ class ThermalResult:
     loss1_w: float = 0.0
     loss2_w: float = 0.0
     lost_w: float = 0.0                       # copper loss that fell outside the outline
-    via_loss_w: float = 0.0                   # barrel loss of vias in the final pass, not injected into the grid
+    via_loss_w: float = 0.0                   # barrel loss of the vias in the final pass, part of loss1_w / loss2_w
     parts_not_applied: Dict[str, float] = field(default_factory=dict)   # ref -> W of parts without a pad inside the outline
     heatsinks: List[str] = field(default_factory=list)          # parts on a heatsink, left out of the board heat (set by the caller)
     second_pass: bool = False
@@ -72,21 +72,22 @@ class ThermalResult:
         return best
 
     def balance(self):
-        """Energy balance of the final pass, in watts: what goes in, what the solver placed, what leaves through each face, and the
-        heat that is not in the board (via barrels are not put in the board yet, #35)."""
+        """Energy balance of the final pass, in watts: what goes in (the copper loss split into the sheets and the via barrels),
+        what the solver placed, what leaves through each face, and the heat that is not in the board."""
         s = self.sol
         copper = (self.loss2_w if self.second_pass else self.loss1_w) - (self.lost_w if self.second_pass else 0.0)
         parts = self.heat_parts_w
         in_total = parts + copper
+        barrels = min(self.via_loss_w, copper)
         h = s.h
         out = {}
         for face, q in (("top", s.q_top_w), ("bottom", s.q_bottom_w)):
             conv, rad = h[f"conv_{face}"], h[f"rad_{face}"]
             share = conv / (conv + rad) if conv + rad > 0 else 0.0
             out[f"{face}_convection"], out[f"{face}_radiation"] = q * share, q * (1 - share)
-        return {"in": {"parts": parts, "copper": copper}, "in_total": in_total, "solver_in": s.q_in, "unplaced": in_total - s.q_in,
+        return {"in": {"parts": parts, "copper": copper - barrels, "via_barrels": barrels}, "in_total": in_total, "solver_in": s.q_in, "unplaced": in_total - s.q_in,
                 "out": out, "out_total": s.q_out, "error": abs(s.q_out - in_total) / in_total if in_total > 0 else 0.0,
-                "not_included": {"via_barrels": self.via_loss_w, "outside_outline": self.lost_w,
+                "not_included": {"outside_outline": self.lost_w,
                                  "parts_not_applied": dict(self.parts_not_applied), "heatsinks": list(self.heatsinks)}}
 
     def summary(self):
@@ -149,7 +150,9 @@ def part_cells(board, grid, stack, inside, ref):
 
 
 def loss_to_grid(res, stack, grid, inside, q):
-    """Add the lateral copper loss of a DC result (W per cell on its own grid) to q (layer arrays); returns W lost outside."""
+    """Add the copper loss of a DC result to q (layer arrays): the sheet loss (W per cell on its own grid) and that of each
+    via barrel segment, half to each of the two layers it joins (exact for heat made evenly along a 1D conductor between two
+    nodes). Returns (W of barrels placed, W lost outside the outline)."""
     lost, ny, nx = 0.0, grid.ny, grid.nx
     for k, name in enumerate(stack.names):
         ii, jj = np.nonzero(res.loss_cell[name])
@@ -162,7 +165,18 @@ def loss_to_grid(res, stack, grid, inside, q):
         ok[ok] &= inside[ti[ok], tj[ok]]
         q[k] += np.bincount(ti[ok] * nx + tj[ok], weights=w[ok], minlength=ny * nx).reshape(ny, nx)
         lost += float(w[~ok].sum())
-    return lost
+    placed = 0.0
+    for v in res.vias:
+        i, j = grid.cell(v["x"], v["y"])
+        top = stack.names.index(v["layers"][0])
+        for s, w in enumerate(v["segment_loss_w"]):
+            if 0 <= i < ny and 0 <= j < nx and inside[i, j]:
+                q[top + s][i, j] += w / 2
+                q[top + s + 1][i, j] += w / 2
+                placed += w
+            else:
+                lost += w
+    return placed, lost
 
 
 def temperature_on(res, Ts, ambient, grid):
@@ -215,15 +229,17 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
         for case in cases:
             r = dc1.get(case.name)
             if r is not None:
-                res.lost_w += loss_to_grid(r, stack, grid, inside, model.q)
-                res.loss[case.name] = {"pass1_w": r.loss_w - r.via_loss_w}
+                placed, lost = loss_to_grid(r, stack, grid, inside, model.q)
+                res.via_loss_w += placed
+                res.lost_w += lost
+                res.loss[case.name] = {"pass1_w": r.loss_w}
         res.loss1_w = sum(v["pass1_w"] for v in res.loss.values())
     net = th.Network(model)
     sol = th.solve(model, net, 3, radiation=radiation, h_fixed=h_fixed, stop=stop)
     if dc1 and copper_loss:
         say("Second pass: copper resistance at the first temperature map")
         model.q = [a.copy() for a in q_parts]
-        res.lost_w = 0.0
+        res.lost_w = res.via_loss_w = 0.0
         res.second_pass = True
         for case in cases:
             r = dc1.get(case.name)
@@ -234,9 +250,10 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
             except ValueError as e:
                 res.warnings.append(f"Case '{case.name}' second pass failed: {e}")
                 r2 = r
-            res.lost_w += loss_to_grid(r2, stack, grid, inside, model.q)
-            res.via_loss_w += r2.via_loss_w
-            res.loss[case.name]["pass2_w"] = r2.loss_w - r2.via_loss_w
+            placed, lost = loss_to_grid(r2, stack, grid, inside, model.q)
+            res.via_loss_w += placed
+            res.lost_w += lost
+            res.loss[case.name]["pass2_w"] = r2.loss_w
         res.loss2_w = sum(v.get("pass2_w", 0.0) for v in res.loss.values())
         net.q = np.zeros(net.n)
         for k in range(L):

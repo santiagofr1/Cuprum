@@ -17,6 +17,8 @@
 
 ### Added
 
+- The loss of the via and plated hole barrels is heat in the thermal map, half in each layer they join, and in the energy
+  balance; in the second pass their resistance follows the temperature too.
 - Clearance by voltage of an assembled board (IPC-2221B): `[environment] assembly` (Setup, tab Environment) is `bare`
   (default, as before), `assembled` or `assembled_coated`. Exposed pads of the fitted parts are then judged by A6 (uncoated)
   or A7 (conformal coating). Uncoated, above 30 V two pads may be closer than on the bare board; between 16 and 30 V they

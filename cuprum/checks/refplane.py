@@ -129,8 +129,13 @@ def _where(net, layer, at):
     return {"x": at[0], "y": at[1], "layer": layer, "net": net}
 
 
+def _judged(ctx):
+    """covered() without what the filter of the running check leaves out."""
+    return {n: why for n, why in covered(ctx).items() if ctx.judges_net(n)}
+
+
 def _intro(ctx, what):
-    nets = covered(ctx)
+    nets = _judged(ctx)
     return nets, f"{what} of {len(nets)} nets checked: {covered_text(nets)}"
 
 
@@ -154,6 +159,8 @@ def return_path(ctx):
         return early
     findings, count, total = [], 0, 0.0
     for (net, layer), (_lines_, _width, ref) in routes(ctx).items():
+        if not ctx.judges_net(net):
+            continue
         gaps = sorted(_gaps(ctx, net, layer), key=lambda g: (-g.length, _mid(g)))
         if not gaps:
             continue
@@ -185,7 +192,7 @@ def plane_edge(ctx):
     margin = ctx.env("plane_edge_mm")
     findings, total, inner = [], 0.0, {}
     for (net, layer), (lines, width, ref) in routes(ctx).items():
-        if ref is None or margin <= 0:
+        if ref is None or margin <= 0 or not ctx.judges_net(net):
             continue
         ctx.progress(f"Plane edge near {net} on {layer}")
         plane = planes(ctx)[0][ref]
@@ -271,7 +278,7 @@ def layer_change(ctx):
     if early := _nothing(ctx):
         return early
     reach = ctx.env("stitch_mm")
-    nets = covered(ctx)
+    nets = _judged(ctx)
     bad, checked = {}, 0
     for via in ctx.board.vias:
         if via.net not in nets:

@@ -187,6 +187,16 @@
       "type": "number"
     }
   },
+  "TomlFilterSettings": {
+    "exclude": {
+      "description": "These are not judged, whatever include says; the same patterns.",
+      "type": "array"
+    },
+    "include": {
+      "description": "Only these are judged: `net:`, `kind:`, `class:` (of a net), `ref:`, `value:`, `field:NAME` or `field:NAME=value` (of a part), each followed by a glob.",
+      "type": "array"
+    }
+  },
   "TomlHeatsinkSettings": {
     "theta_sa": {
       "description": "Thermal resistance heatsink to ambient, K/W, with the airflow there is.",

@@ -12,7 +12,7 @@ from shapely.ops import unary_union
 from ..solvers import dc
 from ..solvers import width as W
 
-from . import Check, Finding, Result, fmt, register, worst_status
+from . import Check, Finding, Result, filters, fmt, register, worst_status
 from .context import Context
 
 WARN_RATIO = 0.8
@@ -322,6 +322,7 @@ def _no_current(ctx, found, currents):
 def _reliefs(ctx: Context):
     ctx.progress("Measuring the thermal reliefs")
     found, unknown = reliefs(ctx.board)
+    found = [r for r in found if ctx.judges_pin(r.ref, r.net)]
     if unknown and not found:
         return Result("skipped", "this snapshot was saved by an older Cuprum and does not say how its pours join the pads: save it again")
     if not found:
@@ -351,5 +352,12 @@ def _reliefs(ctx: Context):
     return Result(worst_status(findings), summary, findings, [], {"rows": rows, "reliefs": len(found)})
 
 
-register(Check("current.reliefs", "Current", "Thermal reliefs", [], _reliefs, corners=True,
+def _poured_pins(ctx):
+    """The pads a pour of their net may join: those reliefs() measures."""
+    poured = {(z.net, layer) for z in ctx.board.zones for layer, g in z.filled.items() if z.net and not g.is_empty}
+    return [(p.ref, p.net, p.number) for p in ctx.board.pads()
+            if p.number and p.net and p.kind != "npth" and any((p.net, layer) in poured for layer in p.shapes)]
+
+
+register(Check("current.reliefs", "Current", "Thermal reliefs", [], _reliefs, corners=True, scope=filters.pins(_poured_pins),
                inputs=("board", "settings.stackup", "settings.environment", "settings.nets", "settings.currents", "dc")))

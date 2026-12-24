@@ -84,6 +84,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `links` | table of table | Power tree: parts that join two nets, by reference. | Table below. |
 | `insulation` | table | what the isolation barriers share, for IEC 60664-1. | Table below. |
 | `barriers` | table of table | Isolation barriers, by name. | Table below. |
+| `filters` | table of table | Which nets and parts each check judges, by check id. | Table below. |
 | `accept` | list of table | Accepted findings. | Table below. |
 | `run` | table | how to run the checks. | Table below. |
 | `what_if` | table | thicknesses to try in a separate run; the runs of the real board never use them. | Table below. |
@@ -254,6 +255,15 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `working_v_rms` | number ≥ 0 | Working voltage across the barrier, V r.m.s.; absent: from the net voltages. | The circuit: r.m.s. voltage across the barrier in normal use. |
 | `working_v_peak` | number ≥ 0 | Peak working voltage across the barrier, V; absent: from the net voltages. | The circuit: highest repeated peak across the barrier. |
 | `transient_v` | number ≥ 0 | Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains. | Only where the circuit sets the transient (surge protection, internal source), not the mains. |
+
+### [filters."CHECK.ID"]
+
+`proposed` may name any of these keys.
+
+| Key | Value | Meaning and unit | Where to find it |
+| --- | --- | --- | --- |
+| `include` | list of text | Only these are judged: `net:`, `kind:`, `class:` (of a net), `ref:`, `value:`, `field:NAME` or `field:NAME=value` (of a part), each followed by a glob. | What the user wants judged; `list` gives the nets, parts, values and symbol fields. |
+| `exclude` | list of text | These are not judged, whatever include says; the same patterns. | What the user says to leave out; never to make a finding go away. |
 
 ### [[accept]]
 

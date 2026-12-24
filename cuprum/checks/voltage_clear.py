@@ -6,7 +6,7 @@ from shapely.ops import nearest_points
 from shapely.strtree import STRtree
 
 
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 
 MIN_DELTA_V = 15.0
 ADJACENT_MM = 0.6
@@ -100,19 +100,21 @@ def _clearance(ctx):
     for n in ctx.merged["nets"]:
         low = ctx.v_low(n["name"])
         reason = low and ctx.accepted("voltage.low", nets=[n["name"]])
-        if reason:                                    # accepted: the declared value stands
+        if reason and ctx.judges_net(n["name"]):      # accepted: the declared value stands
             findings.append(Finding("info",
                 f"accepted ({reason}): {n['name']} is declared at {fmt(vmax[n['name']])} V though {low['why']} could put "
                 f"{fmt(low['value'])} V on it", {"net": n["name"]},
                 [ctx.v_prov(n["name"]), ctx.prov("accepted in cuprum.toml", "declared")]))
-        elif low:                                     # distances are judged with what the circuit can put there
-            findings.append(Finding("warning",
-                f"{n['name']} is declared at {fmt(vmax[n['name']])} V but can reach {fmt(low['value'])} V "
-                f"({low['why']}): distances are judged with {fmt(low['value'])} V",
-                {"net": n["name"]}, [ctx.v_prov(n["name"])]))
+        elif low and not reason:                      # distances are judged with what the circuit can put there
+            if ctx.judges_net(n["name"]):
+                findings.append(Finding("warning",
+                    f"{n['name']} is declared at {fmt(vmax[n['name']])} V but can reach {fmt(low['value'])} V "
+                    f"({low['why']}): distances are judged with {fmt(low['value'])} V",
+                    {"net": n["name"]}, [ctx.v_prov(n["name"])]))
             vmax[n["name"]] = low["value"]
     missing = [n["name"] for n in ctx.merged["nets"] if n["v_max"]["value"] is None
-               and n["kind"]["value"] in ("power", "switching") and not n["name"].startswith("unconnected-")]
+               and n["kind"]["value"] in ("power", "switching") and not n["name"].startswith("unconnected-")
+               and ctx.judges_net(n["name"])]
     for name in missing:
         findings.append(Finding("warning", f"voltage of {name} is missing: its distances to other nets are not checked",
                                 {"net": name}, [ctx.v_prov(name)]))
@@ -131,6 +133,8 @@ def _clearance(ctx):
                 if a == b or (b, a) in done:
                     continue
                 done.add((a, b))
+                if not ctx.judges_net(a, b):
+                    continue
                 va, vb = vmax.get(a), vmax.get(b)
                 if va is not None and vb is not None:
                     dv = abs(va - vb)
@@ -188,7 +192,7 @@ def _clearance_without(ctx):
         best = None
         for i, a in enumerate(names):
             for j in tree.query(geoms[a], predicate="dwithin", distance=2.0):
-                if j <= i:
+                if j <= i or not ctx.judges_net(a, names[j]):
                     continue
                 d = geoms[a].distance(geoms[names[j]])
                 if best is None or d < best[0]:
@@ -210,5 +214,9 @@ def _clearance_without(ctx):
                   findings, [], {"rows": rows})
 
 
+def _copper_nets(ctx):
+    return sorted(ctx.board.nets)
+
+
 register(Check("voltage.clearance", "Voltage", "Clearance by voltage", ["v_max"], _clearance, _clearance_without,
-               ("board", "settings.nets", "settings.stackup", "settings.accepted")))
+               ("board", "settings.nets", "settings.stackup", "settings.accepted"), scope=filters.nets(_copper_nets)))

@@ -3,7 +3,7 @@ import numpy as np
 
 
 from ..model.settings import source_of
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .maps import POTENTIAL_STOPS, overlay
 
 DROP_WARN_FRACTION = 0.02
@@ -28,7 +28,7 @@ def _solved(ctx, case, findings):
 def _drop(ctx):
     findings, overlays, rows = [], [], []
     status_warn, any_known = False, False
-    for case in ctx.cases():
+    for case in ctx.judged_cases():
         res = _solved(ctx, case, findings)
         if res is None:
             continue
@@ -65,22 +65,30 @@ def _drop(ctx):
                           f"{fmt(sum(r['loss_w'] for r in rows), 3)} W", findings, overlays, {"rows": rows})
 
 
-def _ground(ctx):
-    findings, rows = [], []
-    analog_refs = set()
+def _analog_refs(ctx):
+    found = set()
     for p in ctx.facts["pads"]:
         part = ctx.inferred.parts.get(p["ref"])
         if part and part.role in ANALOG_PART_ROLES and ctx.kind(p["net"]) == "analog":
-            analog_refs.add(p["ref"])
+            found.add(p["ref"])
+    return found
+
+
+def _ground(ctx):
+    findings, rows = [], []
+    analog_refs = _analog_refs(ctx)
     n_cases = 0
     for case in ctx.cases():
         if ctx.kind(case.net) != "ground":
             continue
         n_cases += 1
+        judged = [ref for ref in sorted(analog_refs) if ctx.judges_pin(ref, case.net)]
+        if ctx.selection and not judged:
+            continue
         res = _solved(ctx, case, findings)
         if res is None:
             continue
-        for ref in sorted(analog_refs):
+        for ref in judged:
             for pad in sorted((p for p in ctx.facts["pads"] if p["ref"] == ref and p["net"] == case.net), key=lambda p: p["id"]):
                 v = res.pad_potential(ctx.pads(pad["id"]))
                 if v is None:
@@ -160,10 +168,14 @@ def _low_side(ctx, shunt, ground, scenario, ref, findings):
     return None
 
 
+def _shunts(ctx):
+    return {r: p for r, p in ctx.inferred.parts.items()
+            if p.role == "resistor" and p.num is not None and 0 < p.num <= SHUNT_MAX_OHM}
+
+
 def _kelvin(ctx):
     findings, rows, unverified = [], [], set()
-    shunts = {r: p for r, p in ctx.inferred.parts.items()
-              if p.role == "resistor" and p.num is not None and 0 < p.num <= SHUNT_MAX_OHM}
+    shunts = _shunts(ctx)
     analog_pins = {}
     for p in ctx.facts["pads"]:
         if ctx.kind(p["net"]) == "analog":
@@ -174,7 +186,7 @@ def _kelvin(ctx):
         res = None
         for ref, shunt in sorted(shunts.items()):
             spads = [p for p in _pads_of(ctx, ref) if p["net"] == case.net]
-            if not spads:
+            if not spads or not ctx.judges_pin(ref, case.net):
                 continue
             if res is None:
                 res = _solved(ctx, case, findings)
@@ -236,11 +248,29 @@ def _kelvin(ctx):
     return Result(status, summary, findings, [], {"rows": rows, "unverified": sorted(unverified)})
 
 
+def _case_nets(ctx):
+    return [c.net for c in ctx.cases()]
+
+
+def _analog_ground_pins(ctx):
+    grounds = {c.net for c in ctx.cases() if ctx.kind(c.net) == "ground"}
+    refs = _analog_refs(ctx)
+    return [(p["ref"], p["net"], p["num"]) for p in ctx.facts["pads"] if p["ref"] in refs and p["net"] in grounds]
+
+
+def _shunt_pins(ctx):
+    nets = {c.net for c in ctx.cases() if ctx.kind(c.net) != "ground"}
+    shunts = _shunts(ctx)
+    return list(dict.fromkeys((p["ref"], p["net"]) for p in ctx.facts["pads"] if p["ref"] in shunts and p["net"] in nets))
+
+
 CASES = ("board", "settings.stackup", "settings.currents", "settings.nets", "dc")
 register(
-    Check("voltage.drop", "Voltage", "DC drop", ["currents"], _drop, inputs=CASES, cost="slow", corners=True),
-    Check("voltage.ground", "Voltage", "Ground offset", ["currents", "schematic"], _ground, inputs=(*CASES, "inferred"), corners=True),
-    Check("voltage.kelvin", "Voltage", "Kelvin sense", ["currents", "schematic"], _kelvin, inputs=(*CASES, "inferred", "netlist", "settings.parts"), corners=True),
+    Check("voltage.drop", "Voltage", "DC drop", ["currents"], _drop, inputs=CASES, cost="slow", corners=True, scope=filters.nets(_case_nets)),
+    Check("voltage.ground", "Voltage", "Ground offset", ["currents", "schematic"], _ground, inputs=(*CASES, "inferred"), corners=True,
+          scope=filters.pins(_analog_ground_pins)),
+    Check("voltage.kelvin", "Voltage", "Kelvin sense", ["currents", "schematic"], _kelvin, inputs=(*CASES, "inferred", "netlist", "settings.parts"), corners=True,
+          scope=filters.pins(_shunt_pins)),
 )
 
 from . import budget, voltage_clear  # noqa: E402,F401  (register their checks after the others)

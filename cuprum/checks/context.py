@@ -111,6 +111,7 @@ class Context:
         self.store = store or Store()
         self.cache = {}             # of this run: geometry, graphs, artifacts already read
         self.reads = set()
+        self.selection = None       # filters.Selection of the check that is running
         self._keys = {}
         self._declared = _Noted(declared, registry.DECLARED, self.note)
         self._merged = _NotedDict(merged, registry.MERGED, self.note)
@@ -126,11 +127,31 @@ class Context:
 
     @contextlib.contextmanager
     def unnoted(self):
-        before = set(self.reads)
+        before, chosen = set(self.reads), self.selection
+        self.selection = None       # what is shared between checks is worked out of everything
         try:
             yield
         finally:
-            self.reads = before
+            self.reads, self.selection = before, chosen
+
+    # ---- what the check that is running judges (filters.py) ----
+    def judges(self, *objects):
+        """Is what these (net, ref) objects make judged? Always without a filter."""
+        return self.selection is None or self.selection.covers(*objects)
+
+    def judges_net(self, *nets):
+        """Of a net, or of what is between several."""
+        return self.judges(*((n, None) for n in nets))
+
+    def judges_part(self, *refs):
+        return self.judges(*((None, r) for r in refs))
+
+    def judges_pin(self, ref, net):
+        return self.judges((net, ref))
+
+    def judged_cases(self):
+        """The current cases whose net is judged. The solvers take cases(): a filter never changes what is solved."""
+        return [c for c in self.cases() if self.judges_net(c.net)]
 
     def _read(name, *inputs):           # noqa: N805 (makes the properties below)
         def get(self):

@@ -160,6 +160,7 @@ class BoardModel:
     drawings: Tuple[Drawing, ...] = ()      # on copper layers
     min_spokes: int = 2                     # a thermal relief with fewer is starved (a setting of the project)
     outline_closed: bool = True             # False: the edges do not close, `outline` is the rectangle around them
+    net_classes: Dict[str, Tuple[str, ...]] = field(default_factory=dict)    # net -> its net classes; absent: Default
 
     def __post_init__(self):
         self._index = None              # (net, layer) -> {kind: [shapes]}

@@ -30,7 +30,7 @@ from .. import power_tree
 from ..engine import keys
 from ..engine.store import MISS
 from ..solvers import dc
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .maps import arrows, overlay
 
 MIN_AMPS = 0.1          # a load that returns less is not told apart: it is part of "the rest"
@@ -262,7 +262,7 @@ def _map(ctx, results, inside, net, scenario, label):
 
 
 def _return(ctx):
-    on_ground = [c for c in ctx.cases() if ctx.kind(c.net) == "ground"]
+    on_ground = [c for c in ctx.judged_cases() if ctx.kind(c.net) == "ground"]
     tree = ctx.merged["tree"]
     missing = [p for p in tree["problems"] if p.startswith("Ground net")]
     if not on_ground:
@@ -364,8 +364,12 @@ def _return(ctx):
     return Result(status, f"{summary}. DC only", findings, overlays, {"rows": rows, "nets": nets, "parts": refs})
 
 
+def _ground_nets(ctx):
+    return [c.net for c in ctx.cases() if ctx.kind(c.net) == "ground"]
+
+
 register(
     Check("current.return", "Current", "Return under sensing", ["currents"], _return,
           inputs=("board", "netlist", "inferred", "settings.stackup", "settings.environment", "settings.currents", "settings.nets", "dc"),
-          cost="slow", corners=True),
+          cost="slow", corners=True, scope=filters.nets(_ground_nets)),
 )

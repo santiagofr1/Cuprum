@@ -115,13 +115,13 @@ def click_pad(page, pad_id, mm=14):
 
 def test_tabs_are_an_aria_tablist(app):
     page = app[0]
-    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup", "Isolation"]
+    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup", "Isolation", "Checks"]
     page.get_by_role("tab", name="Environment").focus()
     page.keyboard.press("ArrowRight")
     assert page.get_by_role("tab", name="Nets").get_attribute("aria-selected") == "true"
     assert page.evaluate("document.activeElement.textContent") == "Nets"
     page.keyboard.press("End")
-    assert page.get_by_role("tab", name="Isolation").get_attribute("aria-selected") == "true"
+    assert page.get_by_role("tab", name="Checks").get_attribute("aria-selected") == "true"
     page.keyboard.press("ArrowRight")  # around to the first
     assert page.get_by_role("tab", name="Power tree").get_attribute("aria-selected") == "true"
     page.keyboard.press("ArrowRight")
@@ -474,3 +474,27 @@ def test_edits_in_every_tab_write_the_file(app):
     assert all(part == plain for part in data["parts"].values())
     assert data["heatsinks"] == {"main": {"theta_sa": 1.2}}
     assert not page.errors, page.errors
+
+
+def test_filters_of_a_check(app):
+    page, toml, _ = app
+    toml.write_text(SEED, encoding="utf-8")
+    tab(page, "Environment")
+    page.click("#reload")
+    page.wait_for_function("document.querySelector('[data-path=\"environment.ambient_c\"] input').value === '30'")
+    tab(page, "Checks")
+    page.locator("#filter-check").select_option("assembly.courtyards")
+    page.click("#filter-add")
+    page.get_by_label("Include assembly.courtyards").fill("ref:U*\nref:NOPE")
+    save(page)
+    assert saved(toml)["filters"] == {"assembly.courtyards": {"include": ["ref:U*", "ref:NOPE"]}}
+    coverage = page.locator('[data-coverage="assembly.courtyards"]')
+    page.wait_for_selector('.field-err:has-text("Matches nothing: ref:NOPE")')
+    assert coverage.inner_text().startswith("covers ") and " parts" in coverage.inner_text()
+    page.get_by_label("Include assembly.courtyards").fill("kind:power")
+    page.click("#save")
+    page.wait_for_selector("#form-status.err")
+    assert page.locator("[data-filter] .field-err").count()
+    page.get_by_role("button", name="Remove assembly.courtyards").click()
+    save(page)
+    assert "filters" not in saved(toml)

@@ -46,6 +46,10 @@ const SETUP_TAB = [1, 2, 6, 3];
 export const setupTab = (tab: number | null | undefined): number | null =>
   tab === null || tab === undefined ? null : (SETUP_TAB[tab] ?? null);
 
+/** "12 of 40 nets": how much of the board a check judges. */
+export const coverageText = (c: { covered: number; total: number }, objects: string): string =>
+  `covers ${c.covered} of ${c.total} ${c.total === 1 ? objects.replace(/s$/, "") : objects}`;
+
 export const groupsOf = (checks: { group: string }[]): string[] => [...new Set(checks.map((c) => c.group))];
 
 /** The rows of the plan (so unticked and never run checks count too), with what `state` says of each. */

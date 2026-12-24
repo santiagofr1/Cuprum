@@ -1068,6 +1068,9 @@ thickness; the points where it may do so are 0.25 mm apart. Solder mask is not c
 to twice the required one (at least 5 mm more); beyond that the finding says "more than". An error or note carries the path
 (`data.path`, straight pieces with their layer) and its middle point as position.
 
+When the lines of `Edge.Cuts` do not close, the reader takes the rectangle around them (`BoardModel.outline_closed`): slots
+and cutouts may be lost and distances between faces may be overstated, so every barrier gets a warning.
+
 **Not checked, and never passed as if it were:** solid insulation (copper of the two sides closer than required, seen from
 above, on different or inner layers: a warning), working voltages above 1000 V, pollution degree 4, the printed wiring
 columns, high frequencies, coatings, component bodies and packages, and IEC 62368-1.

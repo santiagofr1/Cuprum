@@ -4,6 +4,7 @@ Skipped where that library is not installed. Curves are compared finer than in u
 import pytest
 
 from boards_common import BOARDS
+from cuprum.model.encode import pack, unpack
 from cuprum.ingest.kicad_files import load, shapes
 from parity import differences
 from pcb_text import edges, footprint, line, rect, track, via, write_board
@@ -109,3 +110,5 @@ def test_an_open_outline_gives_the_rectangle_around_it(reference, tmp_path):
     path = write_board(tmp_path / "T.kicad_pcb", edges(0, 0, 10, 8)[:3])
     a, b = reference(path), load(path)
     assert b.outline.bounds == pytest.approx(a.outline.bounds, abs=0.06) and b.bbox == pytest.approx(a.bbox)
+    assert not b.outline_closed and not unpack(*pack(b)).outline_closed
+    assert load(write_board(tmp_path / "C.kicad_pcb", edges(0, 0, 10, 8))).outline_closed

@@ -150,7 +150,7 @@ class _Faces:
                 oval = abs(p.drill[0] - p.drill[1]) > 1e-6
                 hole = unary_union(list(p.openings.values())) if oval and p.openings else Point(p.x, p.y).buffer(min(p.drill) / 2, 32)
                 holes.append(hole)
-        self.air = S.air_of(board.outline, holes)
+        self.air = None if board.outline.is_empty else S.air_of(board.outline, holes)
         self.thickness = ctx.merged["board_stack"]["board_thickness_mm"]
         self.plated = [(v.x, v.y, v.net) for v in board.vias] + [(p.x, p.y, p.net) for p in board.pads() if p.plated_hole]
         self._walls = {}
@@ -254,6 +254,10 @@ def _check_barrier(ctx, faces, b):
         if b.missing[distance]:
             findings.append(Finding("warning", f"{b.name}: {distance} is not evaluated, missing {'; '.join(b.missing[distance])}",
                                     where, [], {"rule_id": "insulation.not_evaluated", "barrier": b.name}))
+    if ctx.board.outline.is_empty and b.required:
+        findings.append(Finding("warning", f"{b.name}: the board has no outline: nothing is measured", where, [],
+                                {"rule_id": "insulation.not_evaluated", "barrier": b.name}))
+        b.required = {}
     empty = [side for side, names in (("a", b.barrier.a), ("b", b.barrier.b))
              if not any(n in copper for copper in faces.nets.values() for n in names or ())]
     if empty and b.required:
@@ -270,6 +274,10 @@ def _check_barrier(ctx, faces, b):
         value, path, limit = _measure(ctx, faces, b, distance)
         row[f"{distance}_mm"] = value
         findings.append(_finding(faces, b, distance, value, path, limit))
+    if b.required and not ctx.board.outline_closed:
+        findings.append(Finding("warning", f"{b.name}: the board outline does not close, so the rectangle around it is used: "
+                                "slots and cutouts may be lost and distances between faces may be overstated", where, [],
+                                {"rule_id": "insulation.outline", "barrier": b.name}))
     solid = _solid(ctx, b)
     if solid:
         findings.append(solid)

@@ -204,6 +204,17 @@ def test_solid_insulation_is_not_passed(tmp_path):
     assert any(f.data["rule_id"] == "insulation.solid" and f.severity == "warning" for f in res.findings)
 
 
+def test_open_outline_gives_no_pass(tmp_path):
+    """The reader took the rectangle around the board: its slots may be lost."""
+    from dataclasses import replace
+    ctx = load_env(copy_board(tmp_path, "creepage_ok"))[2]
+    assert ctx.raw.board.outline_closed
+    ctx.raw.board = replace(ctx.raw.board, outline_closed=False)
+    res = run_check(ctx, "voltage.creepage")
+    assert res.status == "warn" and any(f.data["rule_id"] == "insulation.outline" and "does not close" in f.message
+                                        for f in res.findings)
+
+
 # ---------------------------------------------------------------------------------------------- the settings
 def test_validation():
     ctx = config.Ctx(["/L", "/N", "SELV"], ["F.Cu", "B.Cu"], lambda pad: None, lambda *a: False)

@@ -19,7 +19,8 @@
 
 - Creepage and clearance check (Voltage group) by IEC 60664-1: isolation barriers between groups of nets
   (`[insulation]` and `[barriers.NAME]` of cuprum.toml), creepage along the surface around slots and over the edges,
-  clearance through the air, functional, basic and reinforced insulation, altitude. IEC 62368-1 is not implemented.
+  clearance through the air, functional, basic and reinforced insulation, altitude. Setup has an Isolation tab for both tables. A board whose outline does not close cannot pass it.
+  IEC 62368-1 is not implemented.
 - Thermal reliefs check (Current group): counts and measures the spokes on the filled copper around every pad, warns of
   starved reliefs on any net (fewer spokes than `min_resolved_spokes` of the project) and compares the current of a pad with
   what its spokes and tracks carry by IPC-2221, with the resistance and drop they add. Snapshots are now format 2; older ones

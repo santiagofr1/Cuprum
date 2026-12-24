@@ -41,8 +41,7 @@ def checks(monkeypatch):
         return Result("pass", "")
     made = [Check("assembly.quick", "Assembly", "Quick", [], quick, inputs=("board",)),
             Check("assembly.slow", "Assembly", "Slow", [], slow, inputs=("board",), cost="slow")]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: made)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: made)
     return seen, gate
 
 

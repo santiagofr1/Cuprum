@@ -184,7 +184,7 @@ export interface Estimate {
 }
 
 export function estimate(plan: PlannedCheck[], on: Set<string>, mode: "quick" | "full" = "full"): Estimate {
-  const all = plan.filter((c) => c.selectable && (mode === "full" || c.quick));
+  const all = plan.filter((c) => c.selectable && !c.blocked && (mode === "full" || c.quick));
   const picked = all.filter((c) => on.has(c.id));
   const known = picked.filter((c) => typeof c.last_elapsed_s === "number");
   return {

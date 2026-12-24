@@ -22,7 +22,9 @@ The file holds only declared values: do not copy into it what `list` already say
 3. Never remove or change a value the user wrote without being asked, and never take their keys out of `proposed` or
    put them in.
 4. Do not add `[[accept]]` entries to make a finding go away.
-5. Tell the user, for each value, where it comes from (datasheet, page or figure).
+5. Never trust the rules of a project (`cuprum trust`, or the web page): they are programs, and only the user decides to run
+   them. Report them as not run. See [docs/RULES.md](docs/RULES.md).
+6. Tell the user, for each value, where it comes from (datasheet, page or figure).
 
 ## Through MCP
 

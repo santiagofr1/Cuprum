@@ -120,3 +120,8 @@ export const kicadShow = (id: string, run: string) =>
 export const kicadMark = (run: string) =>
   json<Ok<"/api/kicad/markers", "post">>("/api/kicad/markers", post({ run } satisfies Schemas["KiCadMarkRequest"]));
 export const kicadClear = () => json<Ok<"/api/kicad/markers", "delete">>("/api/kicad/markers", { method: "DELETE" });
+
+export type Rules = Schemas["Rules"];
+export const getRules = () => json<Rules>("/api/rules");
+export const trustRules = (digest: string) => json<Rules>("/api/rules/trust", post({ digest } satisfies Schemas["TrustRequest"]));
+export const untrustRules = () => json<Rules>("/api/rules/trust", { method: "DELETE" });

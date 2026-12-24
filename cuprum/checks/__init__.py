@@ -14,7 +14,7 @@ from ..values import fmt as _fmt
 
 STATUSES = ("pass", "warn", "fail", "info", "skipped", "notrun")
 SEVERITIES = ("error", "warning", "info")
-GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "History"]
+GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "Rules", "History"]
 
 
 @dataclass
@@ -47,6 +47,9 @@ class Check:
     cost: str = "fast"
     corners: bool = False               # also run in the worst case (corners.py)
     scope: Optional[object] = None      # filters.Scope: what [filters] of cuprum.toml chooses from; None: it cannot be filtered
+    local: bool = False                 # it starts a process of its own (user rules): never sent to a worker
+    version: str = ""                   # of code that code_version() does not cover: part of the key of its result
+    blocked: str = ""                   # why it does not run (a rule that is not trusted); its row is "notrun"
 
     @property
     def selectable(self):
@@ -67,8 +70,18 @@ def all_checks() -> List[Check]:
     """Every registered check in group order (registration order inside a group)."""
     from . import (assembly, circuit, creepage, current, dfm, emc, history, integrity, kicad_happy, parts, parts_semi,  # noqa: F401
                    reliefs, returncurrent, switching, thermal, voltage)  # importing registers their checks
+    return _in_order(_REGISTRY)
+
+
+def checks_of(project) -> List[Check]:
+    """all_checks() and the rules of the project (user.py). Never runs any of their code."""
+    from . import user
+    return _in_order(all_checks() + user.checks(project))
+
+
+def _in_order(checks):
     order = {g: i for i, g in enumerate(GROUPS)}
-    return sorted(_REGISTRY, key=lambda c: order.get(c.group, 99))
+    return sorted(checks, key=lambda c: order.get(c.group, 99))
 
 
 def selection(stored, checks=None) -> List[str]:

@@ -144,8 +144,7 @@ def fake(tmp_path, monkeypatch):
             return Result("warn" if found else "pass", "ran", found)
         return Check(cid, "Assembly", cid, [], run)
     checks = [make("assembly.x"), make("assembly.y")] + [c for c in all_checks() if c.id == HISTORY]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: checks)
     store = opened(make_project(tmp_path / "p", "A"))
 
     def go(selected=None, **kw):
@@ -245,8 +244,7 @@ def test_cli_errors(tmp_path, capsys):
 def test_cli_exit_code_only_counts_checks_that_ran(tmp_path, capsys, monkeypatch):
     checks = [Check("assembly.bad", "Assembly", "Bad", [], lambda ctx: Result("fail", "broken")),
               Check("assembly.good", "Assembly", "Good", [], lambda ctx: Result("pass", "fine"))]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: checks)
     pro = make_project(tmp_path / "p", "A")
     assert cli(capsys, pro, "--run", "--skip", "assembly.bad")[0] == 0
     assert cli(capsys, pro, "--run")[0] == 1

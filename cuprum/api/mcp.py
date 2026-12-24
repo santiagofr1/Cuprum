@@ -184,6 +184,11 @@ def build(session: Session) -> MCPServer:
                    sum(1 for n in values["nets"] if n["v_max"]["value"] is None)}
         out = {"project": info["name"], "dir": info["dir"], "board": info["board"], "settings": counted,
                "missing": clip(missing), "toml": view.path, "revision": view.revision}
+        untrusted = [c["id"] for c in plan.checks if c["blocked"]]
+        if untrusted:
+            out["rules_not_trusted"] = clip({"checks": untrusted, "note": "Rules of the project that do not run. Only the "
+                                             "person can trust them (Rules in the web page, or cuprum trust): do not do it "
+                                             "for them."})
         history = [r for r in session.history() if not r.get("what_if")]
         if history:
             out["last_run"] = {k: history[0].get(k) for k in ("id", "started", "mode", "counts")}

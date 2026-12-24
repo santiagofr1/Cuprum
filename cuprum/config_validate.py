@@ -10,10 +10,11 @@ TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client m
 class Ctx:
     """What validation needs to know about the board."""
 
-    def __init__(self, net_names, layers, pad_net, point_in_net, refs=None, dielectrics=()):
+    def __init__(self, net_names, layers, pad_net, point_in_net, refs=None, dielectrics=(), checks=None):
         self.net_names, self.layers, self.pad_net, self.point_in_net = set(net_names), list(layers), pad_net, point_in_net
         self.refs = None if refs is None else set(refs)
         self.dielectrics = list(dielectrics)
+        self.checks = checks            # those of the project, with its rules; None: the built-in ones
 
     def pad(self, ref):
         return self.pad_net(ref) if isinstance(ref, str) else None
@@ -87,7 +88,7 @@ def validate(raw, ctx: Ctx):
     _what_if(dict_of("what_if"), ctx, err)
     _fields("insulation", InsulationSettings, dict_of("insulation"), err)
     for check_id, s in dict_of("filters").items():
-        _filter(check_id, s, err)
+        _filter(check_id, s, ctx.checks, err)
     for name, s in dict_of("barriers").items():
         _barrier(f"barriers.{name}", name, s, ctx, err)
     for name, s in dict_of("nets").items():
@@ -128,13 +129,15 @@ def validate(raw, ctx: Ctx):
     return declared_from_dict(raw), []
 
 
-def _filter(check_id, s, err):
+def _filter(check_id, s, checks, err):
     """One [filters."check.id"]: the check can be filtered and every pattern is about what it judges."""
     from .checks import all_checks, filters                    # the checks import the configuration
     p = f'filters."{check_id}"'
-    check = next((c for c in all_checks() if c.id == check_id), None)
+    check = next((c for c in (all_checks() if checks is None else checks) if c.id == check_id), None)
     if check is None:
         return err(p, f"Unknown check id: {check_id}")
+    if check.blocked:
+        return                      # an untrusted rule: what it judges is not read from its file
     if check.scope is None:
         return err(p, f"The check {check_id} cannot be filtered")
 

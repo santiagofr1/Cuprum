@@ -13,6 +13,7 @@ class Task:
     waits: set = field(default_factory=set)     # ids of other tasks
     corner: str = ""                    # the context it works in
     owner: str = ""                     # check it is shown as, and its time counted in: the first one that needs it
+    local: bool = False                 # done here, after the tasks for the workers were handed out
 
 
 def plan(contexts, checks):
@@ -43,6 +44,6 @@ def plan(contexts, checks):
                 continue
             waits = {need(ctx, corner, n, a, c.id) for n, a in registry.artifacts_of(c, ctx)} - {None}
             tid = ("check", c.id, corner)
-            tasks[tid] = Task(tid, c.cost == "slow", key, waits, corner, c.id)
+            tasks[tid] = Task(tid, c.cost == "slow" and not c.local, key, waits, corner, c.id, c.local)
         nominal = nominal or {c.id: registry.check_key(c, ctx) for c in checks if c.corners} or {"": None}
     return list(tasks.values()), kept

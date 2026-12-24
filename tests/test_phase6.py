@@ -180,7 +180,7 @@ SUBSET = ("assembly.testpoints", "switching.hotloop", "circuit.sims", "history.c
 @pytest.fixture
 def subset(monkeypatch):
     chosen = [c for c in all_checks() if c.id in SUBSET]
-    monkeypatch.setattr("cuprum.runner.all_checks", lambda: chosen)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: chosen)
 
 
 def test_history_new_and_fixed_and_report(tmp_path, subset):

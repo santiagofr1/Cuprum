@@ -18,11 +18,11 @@ from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, bug_report, compare, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch
+from . import agents, bug_report, compare, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch, trust
 from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
-from .checks import all_checks, selection
+from .checks import checks_of, selection
 from .config import (dielectric_names, inferred_json, load_declared, merged, migrate_project, save_declared, toml_path,
                      toml_revision, what_if_run)
 from .config_validate import Ctx, validate, validate_selection
@@ -119,7 +119,7 @@ class State:
     def validation_context(self):
         pads = {p["id"]: p["net"] for p in self.facts["pads"]}
         return Ctx(self.facts["nets"], self.facts["layers"], pads.get, self.point_in_net, {p["ref"] for p in self.facts["pads"]},
-                   dielectric_names(self.facts))
+                   dielectric_names(self.facts), checks_of(self.project))
 
 
 @dataclass(frozen=True)
@@ -499,7 +499,7 @@ class Session:
         """Ids to run: `only` (or the stored selection) minus `skip`, both lists of comma separated group names (any case)
         or check ids. Raises ValueError on an unknown token or when nothing is left."""
         project = self._need_project()
-        checks = [c for c in all_checks() if c.selectable]
+        checks = [c for c in checks_of(project) if c.selectable]
 
         def ids(values):
             out = set()
@@ -512,7 +512,7 @@ class Session:
                                      f"Checks: {', '.join(c.id for c in checks)}")
                 out.update(match)
             return out
-        chosen = ids(only) if only is not None else set(selection(load_declared(project).checks))
+        chosen = ids(only) if only is not None else set(selection(load_declared(project).checks, checks))
         chosen -= ids(skip)
         if not chosen:
             raise ValueError("no checks selected")
@@ -522,14 +522,15 @@ class Session:
         """Save which checks to run (None = all), keeping every other declared value. Needs no board, so it never waits
         for one; raises Busy during a run and ValueError for unknown ids. It merges into the file it has just read, so an
         outside change is no conflict, but the client must know the file changed: hence both revisions."""
-        _ids, error = validate_selection({"checks": ids}, {c.id for c in all_checks()})
+        project = self._need_project()
+        found = checks_of(project)
+        _ids, error = validate_selection({"checks": ids}, {c.id for c in found})
         if error:
             raise ValueError(error)
-        project = self._need_project()
         with self.toml_lock:
             self._check_idle("changing the selection")
-            every = selection(None)
-            checks = None if ids is None or set(every) <= set(ids) else selection(ids)
+            every = selection(None, found)
+            checks = None if ids is None or set(every) <= set(ids) else selection(ids, found)
             before = toml_revision(project)
             declared = load_declared(project)
             if checks != declared.checks:
@@ -544,7 +545,7 @@ class Session:
         self.reload_if_changed(wait=False)
         st = self.state
         checks = check_plan(st.project, st.run_input(), selection, mode)
-        chosen = [c for c in checks if c["selected"]]
+        chosen = [c for c in checks if c["selected"] and not c["blocked"]]
         missing = {}
         for c in chosen:
             for m in c["missing"]:
@@ -560,7 +561,7 @@ class Session:
         with self.toml_lock:
             if self._running():
                 raise Busy("a run is already active")
-            chosen = _selectable(load_declared(self.project).checks if selection is None else selection)
+            chosen = _selectable(load_declared(self.project).checks if selection is None else selection, self.project)
             if not chosen:
                 raise ValueError(NOTHING_SELECTED)
             if what_if and not load_declared(self.project).what_if:
@@ -706,6 +707,34 @@ class Session:
             found = dict(found, png_base64=base64.b64encode(png).decode())
         return report_static.map_picture(json.loads(st.json_bytes), found)
 
+    # ---- user rules ----
+    def rules(self):
+        """The rule files of the project and whether the user trusts them: {folder, digest, trusted, problem, files:
+        [{name, check, text}]}. `text` is what would run, with nothing hidden. Runs nothing."""
+        project = self._need_project()
+        bundle = trust.read(project.dir)
+        found = bundle or trust.Bundle((), {})
+        ids = {c.id for c in checks_of(project)}
+        files = [{"name": trust.visible(n), "check": f"user.{n[:-3]}" if f"user.{n[:-3]}" in ids else None,
+                  "text": trust.visible(found.files[n].decode("utf-8", "replace")) if n in found.files else ""}
+                 for n in found.names]
+        return {"folder": trust.FOLDER, "digest": bundle and bundle.digest, "trusted": trust.is_trusted(project.dir, bundle),
+                "problem": found.problem, "files": files}
+
+    def trust_rules(self, digest):
+        """The user trusts the rule files that rules() showed with `digest`. Raises Conflict when they changed since,
+        ValueError when they cannot be trusted."""
+        project = self._need_project()
+        try:
+            trust.trust(project.dir, digest)
+        except trust.Changed as e:
+            raise Conflict(str(e)) from None
+        return self.rules()
+
+    def untrust_rules(self):
+        trust.revoke(self._need_project().dir)
+        return self.rules()
+
     # ---- KiCad ----
     def kicad_status(self):
         """{available, reason}: is the board of this project open in a KiCad that can be reached?"""
@@ -804,6 +833,6 @@ def _check_mode(mode):
         raise ValueError("mode must be full or quick")
 
 
-def _selectable(ids):
+def _selectable(ids, project):
     """checks.selection, for where a parameter has its name."""
-    return selection(ids)
+    return selection(ids, checks_of(project))

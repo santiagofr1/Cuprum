@@ -35,7 +35,7 @@ def ambient(store):
 
 def run(store, monkeypatch):
     history = [c for c in all_checks() if c.id == "history.changes"]
-    monkeypatch.setattr("cuprum.runner.all_checks", lambda: history)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: history)
     return run_all(store.project, store.state.run_input())
 
 

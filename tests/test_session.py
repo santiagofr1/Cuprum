@@ -48,8 +48,7 @@ def fake(monkeypatch):
         status = "fail" if any(s == "error" for s, _m in state.findings) else "pass"
         return Result(status, "done", [Finding(s, m, {"net": "/STRIP"}) for s, m in state.findings])
     checks = [Check("assembly.fake", "Assembly", "Fake", [], run)]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: checks)
     return state
 
 

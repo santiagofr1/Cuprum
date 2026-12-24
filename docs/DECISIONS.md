@@ -193,3 +193,25 @@ adoption of 2002 and a committee draft of edition 3) that agree; no source that 
 printed wiring material. What is not covered is said in the result and gives no pass.
 **Why.** The printed wiring columns ask for protection against pollution that a board file cannot show; erring large costs
 board space, erring small costs safety.
+
+## D24 · User rules run only when their exact bytes are trusted on this computer (2026-12-24)
+
+**Context.** Rules are Python next to the project (#46). Projects are downloaded and shared, so a file that runs because a
+project was opened, listed or checked is remote code execution.
+**Decision.**
+- Nothing of `cuprum_rules/` runs until the user trusts it: `cuprum trust` (shows the files, asks; `--yes` for a script) or
+  the web page (shows the files; the request names the hash of what was shown). No MCP tool grants it.
+- Trust is the SHA-256 of the names and contents of every `.py` of the folder, for that project folder, kept in the data folder
+  of the user. A trust file inside the project is ignored; `cuprum.toml` has no key for it.
+- The server and the command line never import a rule. The files are read once (no symbolic links, UTF-8, at most 256 KiB),
+  hashed, and those bytes go to a process started for the rule, which compiles them from memory: no `__pycache__`, no import
+  from the project folder, nothing read again between the check and the run.
+- One file is one check, `user.<file>`, so listing needs no code and no id collides with a built-in one. Title, objects and time
+  limit are read from the syntax tree, only once trusted.
+- The public API is `cuprum.rules` (version 1); a file declares the version it was written for.
+**Why.** A process per rule costs a start-up, but it is what makes a hang or a crash an error of one row and cancelling work,
+and it keeps rule code out of the server, which holds the session token and every project the page opens. The kept result
+makes unchanged runs free of it.
+**What this does not do.** It is no sandbox: a trusted rule can do whatever the user can, and can read or import files that
+are not part of the hash. Whoever can run commands as the user (an agent with a shell included) can trust rules or write the
+trust file. Look-alike characters can deceive a reader; control and direction characters are shown written out.

@@ -15,7 +15,7 @@ from . import __version__
 
 from .board import board_facts
 from .board_json import board_to_json
-from .checks import GROUPS, Finding, Result, all_checks, filters, selection
+from .checks import GROUPS, Finding, Result, checks_of, filters, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .config import load_declared, merged, results_dir, what_if_changes, what_if_run
 from .corners import NOMINAL, WORST, combine, worst_case
@@ -97,7 +97,7 @@ def check_plan(project, inp, selected=None, mode="full"):
     of a run of `selected` (ids; None = the stored selection) in `mode`."""
     declared = load_declared(project)
     m = merged(project, inp.facts, inp.netlist, inp.inferred, declared)
-    checks = all_checks()
+    checks = checks_of(project)
     chosen = selection(declared.checks if selected is None else selected, checks)
     if mode == "quick":
         chosen = [c.id for c in checks if c.id in chosen and is_quick(c)]
@@ -109,7 +109,7 @@ def check_plan(project, inp, selected=None, mode="full"):
                 for n in c.needs if not has_need(n, project, declared, m, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None, "selectable": c.selectable,
-                    "selected": not c.selectable or c.id in chosen, "quick": is_quick(c), "last_elapsed_s": times[c.id][1] if c.id in times else None,
+                    "selected": not c.selectable or c.id in chosen, "quick": is_quick(c), "blocked": c.blocked or None, "last_elapsed_s": times[c.id][1] if c.id in times else None,
                     "objects": c.scope.objects if c.scope else None, "coverage": coverage(c, ctx)})
     return out
 
@@ -144,12 +144,13 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
     worst = worst_context(ctx, config)
     if worst:
         contexts[WORST] = worst
-    checks = all_checks()
+    checks = checks_of(project)             # the rule files are read once per run: what was hashed is what runs
     chosen = selection(ctx.raw.declared.checks if selected is None else selected, checks)
     if mode == "quick":
         chosen = [c.id for c in checks if c.id in chosen and is_quick(c)]
     if not chosen and any(c.selectable for c in checks):
         raise ValueError(NOTHING_SELECTED)
+    chosen = [c.id for c in checks if c.id in chosen and not c.blocked]
     emit("progress", {"phase": "start", "id": stamp,
                       "checks": [{"id": c.id, "group": c.group, "title": c.title} for c in checks]})
     rows, spent, values = {}, collections.Counter(), {}
@@ -205,7 +206,9 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
         ready = {i for i, got in parts.items() if None not in got.values()}
         before = last_ran(project, ready)
         for c in checks:
-            if c.selectable and c.id not in chosen:
+            if c.blocked:
+                add(c, Result("notrun", c.blocked, data={"untrusted": True}))
+            elif c.selectable and c.id not in chosen:
                 add(c, Result("notrun", NOT_SELECTED if mode == "full" or c.id not in selection(selected, checks) else NOT_QUICK))
             elif c.id in ready:
                 add(c, whole(c.id), kept=True, took=before[c.id][1] if c.id in before else 0.0)

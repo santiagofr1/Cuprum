@@ -152,7 +152,7 @@ def test_formulas():
 def test_runner_errors_are_caught(env, monkeypatch):
     from cuprum.checks import Check
     boom = Check("test.boom", "Integrity", "Boom", [], lambda ctx: 1 / 0)
-    monkeypatch.setattr("cuprum.runner.all_checks", lambda: [boom])
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: [boom])
     res = run_all(env[0], env[1])
     row = res["checks"][0]
     assert row["status"] == "fail" and "internal error" in row["summary"] and "ZeroDivisionError" in row["data"]["traceback"]
@@ -227,7 +227,7 @@ def test_invalid_case_is_skipped(env, tmp_path, monkeypatch):
     ctx = make_context(project, env[1])
     assert "Bad" not in [c.name for c in ctx.cases()] and ctx.skipped[0][0] == "Bad"
     density = next(c for c in all_checks() if c.id == "current.density")
-    monkeypatch.setattr("cuprum.runner.all_checks", lambda: [density])
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: [density])
     res = run_all(project, env[1])
     row = res["checks"][0]
     notes = [f for f in row["findings"] if f["severity"] == "info" and "'Bad' skipped" in f["message"]]

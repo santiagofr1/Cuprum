@@ -189,7 +189,7 @@ def test_an_input_that_is_not_declared_is_not_kept(load, tmp_path, monkeypatch):
     calls = []
     sly = Check("assembly.sly", "Assembly", "Sly", [], lambda ctx: calls.append(ctx.board) or Result("pass", "ok"), inputs=("netlist",))
     slow = Check("assembly.late", "Assembly", "Late", [], lambda ctx: calls.append(1) or Result("skipped", "timeout", data={"try_again": True}), inputs=())
-    monkeypatch.setattr("cuprum.runner.all_checks", lambda: [sly, slow])
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: [sly, slow])
     for _ in range(2):
         run_all(project, inp)
     assert len(calls) == 4

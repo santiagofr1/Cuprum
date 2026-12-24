@@ -70,4 +70,6 @@ def check_key(check, ctx):
     rules, chosen = filters.rules_of(check, ctx.raw.declared), filters.selection(check, ctx)
     # only a filtered check gets more in its key: what it chooses, however it got to choose it
     extra = [[rules, chosen and chosen.key()]] if rules else []
+    if check.version:
+        extra.append(check.version)
     return keys.fingerprint(check.id, keys.code_version(), ctx.missing(check.needs), [[i, ctx.input_key(i)] for i in check.inputs], *extra)

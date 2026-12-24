@@ -225,8 +225,44 @@ def run_checks(session, only=None, skip=None, mode=None, jobs=None, fmt=Format.t
             raise Failure(str(e)) from None
         text = _deliver(session, results, fmt, output)
     _write(output, text)
+    untrusted = sum(bool((r.get("data") or {}).get("untrusted")) for r in results["checks"])
+    if untrusted:
+        print(f"Cuprum: {untrusted} rule{'s' if untrusted > 1 else ''} of this project did not run: not trusted. "
+              "Read and trust them with: cuprum trust PROJECT", file=sys.stderr)
     counts = results["counts"]
     return FINDINGS if counts["fail"] or (fail_on == FailOn.warn and counts["warn"]) else OK
+
+
+def trust_rules(session, yes=False, revoke=False):
+    """Show the rule files of the project and, after the person says so, trust them."""
+    from . import trust
+    if revoke:
+        session.untrust_rules()
+        print("These rules are no longer trusted.")
+        return OK
+    found = session.rules()
+    if not found["files"] and not found["problem"]:
+        raise Failure(f"there are no rules in {found['folder']}/ of this project")
+    for f in found["files"]:
+        print(f"===== {found['folder']}/{f['name']} =====\n{f['text'].rstrip()}")
+    if found["problem"]:
+        raise Failure(f"these rules cannot be trusted: {found['problem']}")
+    print(f"===== sha256 {found['digest']} =====")
+    if found["trusted"]:
+        print("These rules are trusted already.")
+        return OK
+    print("These files are programs: trusted, they can do anything you can do on this computer.")
+    if not yes:
+        if not sys.stdin.isatty():
+            raise Failure("not a terminal: pass --yes once you have read the files")
+        if input("Run them in this project from now on? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise Failure("not trusted")
+    try:
+        session.trust_rules(found["digest"])
+    except Exception as e:
+        raise Failure(str(e)) from None
+    print("Trusted. A change to any of these files asks again.")
+    return OK
 
 
 def save_snapshot(session, path):
@@ -402,6 +438,14 @@ def run_command(project: Project,
                 watch: Annotated[bool, typer.Option("--watch", help="run again after every save of the board or schematic, until Ctrl-C")] = False):
     """Run the checks, write the results and the report."""
     _with_project(run_checks, project, only, skip, mode, jobs, fmt, output, fail_on, watch)
+
+
+@app.command("trust")
+def trust_command(project: Project,
+                  yes: Annotated[bool, typer.Option("--yes", help="do not ask; for a script of yours, after reading the files")] = False,
+                  revoke: Annotated[bool, typer.Option("--revoke", help="stop trusting them")] = False):
+    """Show the rules of a project (cuprum_rules/*.py) and trust them, so that runs execute them."""
+    _with_project(trust_rules, project, yes, revoke)
 
 
 @app.command("snapshot")

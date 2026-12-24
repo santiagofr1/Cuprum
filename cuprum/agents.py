@@ -7,7 +7,7 @@ from shapely.geometry import Point
 
 from . import config, power_tree
 from .board import board_facts
-from .checks import all_checks, selection
+from .checks import all_checks, checks_of, selection
 from .checks.context import MISSING_TEXT, has_need
 from .config_validate import Ctx, validate
 from .infer import infer
@@ -60,17 +60,17 @@ def _file_errors(data, ctx, refs) -> list:
                 err(f'nets."{name}"', f"Net '{name}' does not exist on the board")
             elif key != "nets" and name not in refs and not (key == "links" and isinstance(table, dict) and table.get("enabled") is False):
                 err(f"{key}.{name}", f"Part {name} does not exist on the board")
-    _run_errors(data.get("run", {}), err)
+    _run_errors(data.get("run", {}), err, ctx.checks)
     _accept_errors(data.get("accept", []), err)
     return list({(e["path"], e["message"]): e for e in errors}.values())
 
 
-def _run_errors(run, err):
+def _run_errors(run, err, checks):
     if not isinstance(run, dict):
         return err("run", "Must be a table")
     for e in _problems(RunSettings, run):
         err(".".join(["run", *map(str, e["loc"])]), e["msg"])
-    known = {c.id for c in all_checks()}
+    known = {c.id for c in (all_checks() if checks is None else checks)}
     for i in run.get("checks", []) if isinstance(run.get("checks", []), list) else []:
         if isinstance(i, str) and i not in known:
             err("run.checks", f"Unknown check id: {i}")
@@ -113,7 +113,7 @@ def validate_project(project) -> dict:
     def point_in_net(x, y, layer, net):
         return board.copper(net, layer).buffer(1e-6).contains(Point(x, y))
     refs = {p["ref"] for p in facts["pads"]} | set(netlist.components)
-    ctx = Ctx(facts["nets"], facts["layers"], pad_net.get, point_in_net, {p["ref"] for p in facts["pads"]})
+    ctx = Ctx(facts["nets"], facts["layers"], pad_net.get, point_in_net, {p["ref"] for p in facts["pads"]}, checks=checks_of(project))
     out["errors"] = _file_errors(data, ctx, refs)
     if out["errors"]:
         return out

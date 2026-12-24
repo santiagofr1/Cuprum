@@ -83,6 +83,16 @@ def _overlays(res):
     return out
 
 
+_RADIATES = "it radiates to surroundings at the ambient"
+ASSUMPTION = {
+    "natural": "Assumption: each cell of an outer face loses heat by the laminar correlation of a horizontal plate at its own "
+               f"temperature rise, and {_RADIATES}; air already warmed by its neighbours, enclosures and nearby parts are not "
+               "modelled. Textbook coefficients, not measured on this board: expect several degrees of error.",
+    "forced": "Assumption: the same forced convection coefficient over the whole of both faces (flow along x), and each cell "
+              f"{_RADIATES.replace('it radiates', 'radiates')} at its own temperature; the air heating up along the board and "
+              "parts in the flow are not modelled. Textbook coefficients, not measured on this board.",
+    "fixed": "Assumption: a fixed convection coefficient on both faces.",
+}
 BALANCE_WARN = 0.01            # energy balance error above this is a warning
 NOT_INCLUDED_WARN = 0.05       # heat that is not in the board, as a share of what goes in
 
@@ -153,8 +163,10 @@ def _map(ctx):
             findings.append(Finding("info", f"{tag}Copper loss {fmt(res.loss1_w, 3)} W at 20 °C, {fmt(res.loss2_w, 3)} W after the second pass "
                                     f"at the solved temperature ({fmt((res.loss2_w / res.loss1_w - 1) * 100, 3)} %)"))
         h = res.sol.h
-        findings.append(Finding("info", f"{tag}{h['model'].capitalize()} convection: top {fmt(h['top'], 3)} W/m²K, bottom {fmt(h['bottom'], 3)} W/m²K "
-                                f"(radiation included)"))
+        findings.append(Finding("info", f"{tag}{h['model'].capitalize()} convection: top {fmt(h['top'], 3)} W/m²K, bottom "
+                                f"{fmt(h['bottom'], 3)} W/m²K on average, {fmt(min(h['top_min'], h['bottom_min']), 3)} to "
+                                f"{fmt(max(h['top_max'], h['bottom_max']), 3)} across the cells (radiation included)"))
+        findings.append(Finding("info", f"{tag}{ASSUMPTION[h['model']]}"))
         status = _balance_findings(findings, tag, res.balance(), status)
         for w in res.warnings:
             findings.append(Finding("warning", f"{tag}{w}"))

@@ -158,6 +158,22 @@ def thermal_formulas(_tmp):
                   watts * math.cosh(m * (length - step * 5e-4 - x)) / (sheet * w * m * math.sinh(m * length)), T[j], THERMAL_TOL)
 
 
+def thermal_balance(_tmp):
+    """An evenly heated copper plate with natural convection and radiation, against the root of its own balance."""
+    from scipy.optimize import brentq
+
+    from cuprum.solvers import thermal as th
+    n, side, watts, ambient = 40, 0.04, 4.0, 25.0
+    ones, q = np.ones((n, n)), np.full((n, n), watts / 2 / n ** 2)
+    sol = th.solve(th.Model(1.0, ones.astype(bool), [35e-6] * 2, [ones, ones], [1.5], 0.8e-3, [q, q], ambient))
+    ta, c = ambient + 273.15, th.NATURAL_C / (side / 4) ** 0.25        # L = area / perimeter; the bottom face has half of c
+
+    def out(x):
+        return side ** 2 * (1.5 * c * x ** 1.25 + 2 * th.EMISSIVITY * th.SIGMA * ((ta + x) ** 4 - ta ** 4))
+    yield Row("Thermal", "plate heated evenly, 4 W, natural convection and radiation", "heat balance, by hand", "K",
+              brentq(lambda x: out(x) - watts, 0.01, 1000), float(np.mean([t.mean() for t in sol.T])) - ambient, 1.0)
+
+
 def thermal_fem(tmp):
     """`heat`: 1 W into a pour over a ground plane, against a 3D finite element model."""
     import fem3d
@@ -174,7 +190,7 @@ def thermal_fem(tmp):
                       res.temp_at(*p, layer) - res.ambient, FEM_TOL_K, absolute=True)
 
 
-GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_fem)}
+GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_balance, thermal_fem)}
 
 
 def table(rows):
@@ -218,8 +234,9 @@ pull request and daily, and fails when one leaves its tolerance.
 - kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
   board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
 - The 3D model has the same materials and a fixed 10 W/m²K on both faces. It checks conduction and spreading, **not** the
-  convection and radiation coefficients, which are textbook correlations: a real board in still air can be several degrees off.
-  Comparing with measurements is issue #52.
+  convection and radiation coefficients, which are textbook correlations applied to each cell at its own temperature: a real
+  board in still air can be several degrees off. `[[measurements]]` and `cuprum calibrate` compare and fit them against a
+  board; the fit itself is only tested with made-up measurements, never against a real board.
 - Not covered yet: temperature of vias under a part, inner layers, and the checks that are rules rather than numbers.
 """
 

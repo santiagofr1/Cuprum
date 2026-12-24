@@ -39,8 +39,8 @@
     layer: "Layer",
     copper: "Copper (µm)",
     model: "Convection model",
-    modelNatural: "natural: top h = 1.32 (ΔT/L)^0.25, bottom half of it, plus radiation (ε 0.9)",
-    modelForced: "forced: h = 3.9 √(v / L) on both faces (L = board length along x), plus radiation",
+    modelNatural: "natural: top h = 1.32 (ΔT/L)^0.25, bottom half of it, plus radiation (ε 0.9), each cell at its own temperature",
+    modelForced: "forced: h = 3.9 √(v / L) on both faces (L = board length along x), plus radiation of each cell at its own temperature",
     hLast: (m: string, top: string, bottom: string) =>
       `Last run (${m}): top ${top} W/m²K, bottom ${bottom} W/m²K, radiation included`,
   };

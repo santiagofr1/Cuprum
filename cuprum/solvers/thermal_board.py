@@ -79,12 +79,9 @@ class ThermalResult:
         parts = self.heat_parts_w
         in_total = parts + copper
         barrels = min(self.via_loss_w, copper)
-        h = s.h
         out = {}
-        for face, q in (("top", s.q_top_w), ("bottom", s.q_bottom_w)):
-            conv, rad = h[f"conv_{face}"], h[f"rad_{face}"]
-            share = conv / (conv + rad) if conv + rad > 0 else 0.0
-            out[f"{face}_convection"], out[f"{face}_radiation"] = q * share, q * (1 - share)
+        for face, q, rad in (("top", s.q_top_w, s.rad_top_w), ("bottom", s.q_bottom_w, s.rad_bottom_w)):
+            out[f"{face}_convection"], out[f"{face}_radiation"] = q - rad, rad
         return {"in": {"parts": parts, "copper": copper - barrels, "via_barrels": barrels}, "in_total": in_total, "solver_in": s.q_in, "unplaced": in_total - s.q_in,
                 "out": out, "out_total": s.q_out, "error": abs(s.q_out - in_total) / in_total if in_total > 0 else 0.0,
                 "not_included": {"outside_outline": self.lost_w,
@@ -235,7 +232,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
                 res.loss[case.name] = {"pass1_w": r.loss_w}
         res.loss1_w = sum(v["pass1_w"] for v in res.loss.values())
     net = th.Network(model)
-    sol = th.solve(model, net, 3, radiation=radiation, h_fixed=h_fixed, stop=stop)
+    sol = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, stop=stop)
     if dc1 and copper_loss:
         say("Second pass: copper resistance at the first temperature map")
         model.q = [a.copy() for a in q_parts]
@@ -258,15 +255,14 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
         net.q = np.zeros(net.n)
         for k in range(L):
             net.q[net.idx[k][inside]] = model.q[k][inside]
-        sol = th.solve(model, net, 2, sol.dT_faces, radiation=radiation, h_fixed=h_fixed, stop=stop)
+        sol = th.solve(model, net, sol.rise, radiation=radiation, h_fixed=h_fixed, stop=stop)
     res.sol, res.nodes = sol, sol.n_nodes
-    # superposition: the network is linear within a pass, so the copper's own rise is the solve with only its sources
-    # (same conductances and same face h as the final pass)
+    # superposition: with the final pass's coefficient of every cell held, the network is linear, so the copper's own rise is
+    # the solve with only its sources (and the rest of the rise is the parts')
     cu_q = np.zeros(net.n)
     for k in range(L):
         cu_q[net.idx[k][inside]] = (model.q[k] - q_parts[k])[inside]
-    hu = {k: v for k, v in sol.h.items() if k in ("model", "conv_top", "conv_bottom", "rad_top", "rad_bottom")}
-    only = th.solve(model, net, 1, q=cu_q, h_use=hu, stop=stop) if cu_q.any() else None
+    only = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, q=cu_q, hA=sol.hA, stop=stop) if cu_q.any() else None
     res.self_heat = {n: (only.T[k] - env["ambient"] if only else np.where(inside, 0.0, np.nan)) for k, n in enumerate(stack.names)}
     res.T = {n: sol.T[k] for k, n in enumerate(stack.names)}
     for ref, masks in cells.items():

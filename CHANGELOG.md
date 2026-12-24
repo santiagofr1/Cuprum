@@ -17,6 +17,11 @@
 
 ### Added
 
+- Manufacturing checks (Integrity group), with the figures of the fab of Fab rules: solder mask bridges between pads too
+  narrow to stay, copper slivers narrower than the minimum track, and acid traps where a track meets a pad, via or track
+  at a sharp angle. The Fab rules check now also covers silkscreen to pad distance and hole to copper for JLCPCB (and
+  PCBWay's inner layers), whatever severity the project gives them, and says what the fab publishes no value for (PCBWay
+  ends as info, not pass). Expect new silkscreen warnings on boards that passed before.
 - Creepage and clearance check (Voltage group) by IEC 60664-1: isolation barriers between groups of nets
   (`[insulation]` and `[barriers.NAME]` of cuprum.toml), creepage along the surface around slots and over the edges,
   clearance through the air, functional, basic and reinforced insulation, altitude. Setup has an Isolation tab for both tables. A board whose outline does not close cannot pass it.

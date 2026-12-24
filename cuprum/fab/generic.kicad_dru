@@ -4,6 +4,7 @@
 # Rule names start with "fab:" so Cuprum can pick these violations out of the DRC report.
 # Reviewed 2026-12-03. Track/space 0.15 mm (1 oz), 0.20 mm (2 oz), 0.30 mm (3 oz or more), drill 0.3 mm, annular ring 0.15 mm,
 # hole to copper 0.3 mm, hole to hole 0.5 mm, edge 0.3 mm, text 1.0 mm.
+# Silkscreen to pad 0.15 mm (the only figure published, by JLCPCB; its capability page, read 2026-12-24).
 # The annular ring rules (vias, PTH pads) and the per-layer track/space rules are appended by cuprum/fab_rules.py.
 (rule "fab: min track width"
   (constraint track_width (min 0.15mm)))
@@ -28,3 +29,5 @@
 (rule "fab: silkscreen text width"
   (constraint text_thickness (min 0.15mm))
   (condition "A.Layer == 'F.Silkscreen' || A.Layer == 'B.Silkscreen'"))
+(rule "fab: silkscreen to pad"
+  (constraint silk_clearance (min 0.15mm)))

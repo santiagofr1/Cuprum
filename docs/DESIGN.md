@@ -981,7 +981,10 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 |---|---|---|---|
 | Integrity | DRC + schematic parity | `kicad-cli pcb drc --schematic-parity --severity-all --refill-zones --format json` | no errors |
 | Integrity | ERC | `kicad-cli sch erc --format json`; schematic coordinates are not board coordinates, so a finding carries `where.sheet`, `where.refs` (the symbols it names that have a footprint on the board; power symbols have none) and, for two names on one net, `where.net` (the first of them that is a board net) | no errors |
-| Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole-to-copper, silk text) plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors |
+| Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole to copper, silk text, silkscreen to pad; see "Manufacturing checks") plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors; info when the fab publishes no value for something |
+| Integrity | Solder mask bridges | the mask left between openings of pads and untented vias of different nets (see "Manufacturing checks") | no web narrower than the fab minimum (warn) |
+| Integrity | Copper slivers | the copper a disc of the minimum track width cannot reach (see "Manufacturing checks") | none (warn) |
+| Integrity | Acid traps | sharp wedges of bare board where a track meets a pad, a via or a track (see "Manufacturing checks") | none (warn) |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding), then the cross section through every live cell (`solvers/sections.py`): the signed current that crosses it vs the IPC-2221 current (k 0.048 outer, 0.024 inner) of its width for `copper_rise_c`; cells within 1 mm of an injection pad get no verdict (sections of other cells may cross those zones); a finding gives the width, the current, x, y and the nearest pad of the case net ("near J1.2 at (x, y)"), one per hot region and per section. Concentration peaks apart, as info (at most 10): a cell at least 2.5 times denser than the average of its own section and denser than IPC allows per mm of that section | max section ratio ≤ 1 (warn > 0.8); peaks never change it |
 | Current | Power tree | what `power_tree.build` could and could not compute (see "Power tree") | fail on errors, warn on anything not computed |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
@@ -1013,6 +1016,41 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
 | History | Changes | compares each check that ran with the newest earlier run in which that same check ran (status not `notrun`), walking back over them; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (by their id, see "Results"; one accepted since then counts as none of them). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+
+## Manufacturing checks (checks/dfm.py, fab rules)
+
+Figures of the manufacturers' capability pages, https://jlcpcb.com/capabilities/pcb-capabilities and
+https://www.pcbway.com/capabilities.html, read 2026-12-24 (mm). "generic" takes the stricter published figure.
+
+| | jlcpcb | pcbway | generic |
+|---|---|---|---|
+| Mask web, outer copper under 2 oz, green / black | 0.10 / 0.13 | 0.1016 / 0.1143 | 0.1016 / 0.13 |
+| Mask web, 2 oz or more | 0.20 | 0.127 | 0.20 |
+| Silkscreen to pad | 0.15 | not published | 0.15 |
+| Hole to copper | to tracks: via 0.2, plated pad 0.28, unplated 0.2; inner layers: via 0.2, plated pad 0.3 | inner layers only, by layer count: 0.178 (3-4), 0.203 (5-6), 0.229 (7-8), 0.254 (10+) | 0.3 |
+| Sliver | minimum track width | minimum track width | minimum track width |
+
+**Silkscreen and holes are KiCad's DRC**, as `silk_clearance` and `hole_clearance` rules of the fab `.kicad_dru`: KiCad has
+the exact outlines of the texts, so `BoardModel` keeps no silkscreen and these two need `kicad-cli` (a snapshot skips them).
+The project's `silk_over_copper` and `hole_clearance` severities are set back in the temporary copy, so ignoring them in
+the project does not hide the fab's limit. Silkscreen violations are grouped per footprint. KiCad reports a hole violation
+only for a pair that has no copper clearance violation. What a fab publishes no value for is named in the summary and the
+result is info, not pass (`fab_rules.unchecked`). jlcpcb speaks of tracks on the outer layers: pads and pours near holes
+are not checked there.
+
+The other three are geometry on `BoardModel`, and also run on snapshots:
+
+- **Mask bridges**: distance between openings of pads and untented vias on one side, different nets. Openings that touch
+  are left to the DRC (`solder_mask_bridge`), as is any place where the mask layer is drawn open. Narrower than the green
+  figure is a warning; between green and black only, an info, since the mask colour is not read.
+- **Slivers**: per layer, copper minus its morphological opening with a disc of the minimum track width. No fab publishes a
+  sliver width; the narrowest copper it says it can etch is used. Left out: pieces under 2 widths long (tips of corners),
+  under 0.01 mm thick (artifacts of fill and polygons) and tracks narrower than the minimum (DRC). KiCad's `copper_sliver`
+  looks at zone angles with fixed tolerances and `connection_width` at necks between items; neither takes a fab width.
+- **Acid traps**: per net and layer, vertices of the union of tracks, pads and vias where the two sides, measured 0.05 mm
+  along the outline, close less than 80 degrees of bare board. Left out: wedges a pour of the net covers, and pairs of tracks
+  that meet outside pads and vias, which Track angles judges (with its exception for chamfered tees). No fab publishes a
+  figure; 80 is Cuprum's choice.
 
 ## Thermal reliefs (checks/reliefs.py)
 

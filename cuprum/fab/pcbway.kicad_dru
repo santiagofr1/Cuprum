@@ -7,6 +7,8 @@
 # for component holes and 11 mil (0.279 mm) for vias <= 0.45 mm, line to board edge 0.25 mm (CNC milling).
 # Heavier copper (Advanced PCB table, outer layers, tighter column): 2 oz 6/7 mil (0.152/0.178 mm), 3 oz or more
 # 8/10 mil (0.203/0.254 mm); its other column is 7/8 and 10/12 mil. The same numbers apply to any layer count.
+# Hole to copper is published only for inner layers ("isolation ring", appended by cuprum/fab_rules.py) and no silkscreen
+# to pad distance is published (read 2026-12-24): the check says both are not checked.
 # The annular ring rules and the per-layer track/space rules are appended by cuprum/fab_rules.py.
 # The page gives no hole-to-copper or minimum via diameter figure, so a via diameter of drill + 2 x ring is used.
 (rule "fab: min track width"

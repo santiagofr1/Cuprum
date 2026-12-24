@@ -55,6 +55,8 @@ def pairs(ctx):
 
 
 def _why(ctx, net):
+    if net.startswith("unconnected-"):
+        return None                                 # a pin left open, whatever it is called
     kind, declared = ctx.kind(net), _declared(ctx, net)
     if declared and declared not in ("highspeed", "switching"):
         return None                                 # the user said what it is

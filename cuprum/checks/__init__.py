@@ -14,7 +14,7 @@ from ..values import fmt as _fmt
 
 STATUSES = ("pass", "warn", "fail", "info", "skipped", "notrun")
 SEVERITIES = ("error", "warning", "info")
-GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "Rules", "History"]
+GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Mechanics", "Circuit", "Rules", "History"]
 
 
 @dataclass
@@ -68,7 +68,7 @@ def register(*checks):
 
 def all_checks() -> List[Check]:
     """Every registered check in group order (registration order inside a group)."""
-    from . import (assembly, circuit, creepage, current, dfm, emc, history, integrity, kicad_happy, parts, parts_semi,  # noqa: F401
+    from . import (assembly, circuit, creepage, current, dfm, emc, history, integrity, kicad_happy, mechanics, parts, parts_semi,  # noqa: F401
                    reliefs, returncurrent, switching, thermal, voltage)  # importing registers their checks
     return _in_order(_REGISTRY)
 

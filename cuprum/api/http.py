@@ -22,7 +22,7 @@ from fastapi.responses import Response, StreamingResponse, RedirectResponse
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
-from .. import __version__, bug_report, instances, picker
+from .. import __version__, bug_report, datasheets, instances, picker
 from .. import log as session_log
 from ..export import NoTable
 from ..kicad import KiCadError
@@ -259,6 +259,17 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
         except Conflict as e:
             return reply({"error": str(e), "conflict": True}, 409)
         return reply(view.to_dict())
+
+    @app.post("/api/import-datasheets", dependencies=project, responses=_gives(m.DatasheetImport, 400, 409))
+    def import_datasheets():
+        """Write to cuprum.toml the ratings of <project>/datasheets/extracted, marked as proposed; the folder is not chosen
+        by the client."""
+        try:
+            result = session.import_datasheets()
+        except datasheets.DatasheetError as e:
+            return error(400, str(e))
+        return reply({"imported": sum(len(v) - 1 for v in result["written"].values()),
+                      "report": datasheets.report(result)})
 
     @app.post("/api/tree", dependencies=project, responses=_gives(m.PowerTree, 400, 409),
               openapi_extra=_takes("DeclaredSettings"))

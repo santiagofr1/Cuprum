@@ -16,7 +16,7 @@ CHECKS = ["thermal.map", "thermal.junction", "current.density", "current.capacit
 TOML = TOML5.replace("[parts.Q1]\nheatsink = true\n",
                      '[parts.Q1]\nheatsink = true\npower_w = 65\ntheta_jc = 0.5\ntheta_cs = 0.5\nsink = "main"\n') \
     + f"\n[heatsinks.main]\ntheta_sa = 0.4\n\n[run]\nchecks = {json.dumps(CHECKS)}\n"
-VIEWS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "History"]
+VIEWS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Mechanics", "Circuit", "History"]
 ORDER = {"error": 0, "warning": 1, "info": 2}
 GROUPS = ".review-list #groups button"
 

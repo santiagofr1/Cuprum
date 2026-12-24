@@ -38,7 +38,7 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
 
 ### 1 · Setup
 
-- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**, **Isolation**, **Checks**.
+- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**, **Isolation**, **Checks**, **Mechanics**.
 - **Power tree**: four columns, Sources → Regulators → Series links → Loads. A block shows its name,
   one line of values and its provenance chip. Clicking it rings its pins on the board and fills the
   inspector with every field (value, chip, why) and the actions **Confirm values** and
@@ -47,6 +47,8 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
   unlocks ("Fan current (J2): unlocks Thermal map and DC drop on +12V"). The step nav shows the count.
 - **Parts, Nets, Loads, Heatsinks**: spreadsheet-style tables (#91), one row per item, a chip per value;
   pasting a range from a spreadsheet fills cells.
+- **Parts** also has **Import from datasheets** (#88) and, per part, a **Rating** row: rated voltage and power with
+  their chips and the citation of each imported value.
 - **Stackup**: cross-section to scale, copper exaggerated, every layer with thickness, material, εr,
   conductivity and provenance; "Use the board's stackup" unticked turns it into a what-if (#44, #94).
 - **Isolation**: the board and equipment values of `[insulation]`, and one box per barrier of
@@ -55,6 +57,8 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
   line, the patterns that check takes, and how many objects it covers as saved. A filter is added by
   choosing among the checks that can be filtered. The **Checks** picker of the run bar shows the coverage
   of every such check ("covers 12 of 40 nets").
+- **Mechanics**: the enclosure zones (face, height, area as `x1, y1, x2, y2`), the screws, one screw head
+  per mounting hole, the area under each heatsink and a table of part heights (#85).
 
 ### Run (top bar)
 

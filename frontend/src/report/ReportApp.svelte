@@ -34,7 +34,7 @@
     inputsNote: "Every value the checks used, with where it came from and why.",
     cols: ["Name", "Value", "Source", "Why"],
   };
-  const GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Circuit", "Rules", "History"];
+  const GROUPS = ["Integrity", "Current", "Voltage", "Thermal", "Parts", "Switching", "EMC", "Assembly", "Mechanics", "Circuit", "Rules", "History"];
   const FILTERS: readonly string[] = STATUSES.slice(0, 4); // the others are the "Not run" section
   const MARK = { error: "fail", warning: "warn", info: "info" } as const;
 

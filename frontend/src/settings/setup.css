@@ -38,7 +38,7 @@
 .setup tr.pick.sel td { background: #24201a; }
 .setup button.rowname { justify-content: flex-start; min-width: 0; padding: 0; background: none; border: 0; text-align: left;
   overflow-wrap: anywhere; }
-.setup .soa-toggle, .setup .hs-toggle { padding: 4px 8px; white-space: nowrap; }
+.setup .soa-toggle, .setup .hs-toggle, .setup .rating-toggle { padding: 4px 8px; white-space: nowrap; }
 .setup .msg.err { color: var(--fail); }
 .setup .field-err { color: var(--fail); font-size: 12px; width: 100%; }
 .setup .has-err input, .setup .has-err select, .setup [data-path].has-err { outline: 1px solid var(--fail); }

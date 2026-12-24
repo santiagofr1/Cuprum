@@ -325,7 +325,7 @@ def test_cli_run_lines(tmp_path):
     p = subprocess.run([sys.executable, "-m", "cuprum", str(project.dir), "--run"], cwd=REPO, capture_output=True, text=True, timeout=600)
     print(f"\n--run took {time.time() - t:.1f}s exit {p.returncode}\n{p.stdout}")
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[") and ("Thermal ·" in ln or "Parts ·" in ln)]
-    assert len(lines) == 7
+    assert len(lines) == 8
     import json
     data = saved(project.dir)
     for row in data["checks"]:

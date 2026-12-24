@@ -2,10 +2,11 @@
 import math
 import re
 
+from ..config import rating
 from ..model.settings import source_of
 from ..infer_parts import through_current
 from . import Check, Finding, Result, filters, fmt, register
-from .parts import _net_source, _sev_status, listed, part_where, volts_across
+from .parts import _net_source, _sev_status, cited, listed, part_where, volts_across
 from .thermal_data import part_rows
 
 TVS = re.compile(r"TVS|SMAJ|SMBJ|SMCJ|SMDJ|SMF\d|P6KE|P4KE|1\.5KE|PESD|TPD\d|ESD", re.I)
@@ -31,7 +32,8 @@ def _voltage(ctx):
             continue
         p = ctx.inferred.parts[ref]
         across = volts_across(ctx, ref)
-        rated = p.rated_volts.value if p.rated_volts.source == "field" else None
+        value, cite = rating(ctx.declared, ref, p, "v_rated")
+        rated = value.value if value.source != "inferred" else None       # never a voltage read from the value text
         if rated is None:
             unknown.append((ref, across[0] if across else None))
             continue
@@ -40,7 +42,7 @@ def _voltage(ctx):
         v, tvs = across[0], is_tvs(p)
         rows.append({"ref": ref, "v": v, "rated": rated, "tvs": tvs})
         prov = [ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1])), ctx.prov(f"v_max of {across[2]}", _net_source(ctx, across[2])),
-                ctx.prov(f"Vmax of {ref}", p.rated_volts.source)]
+                ctx.prov(f"Vmax of {ref}" + cited(cite), value.source)]
         if tvs:
             if v > rated:
                 findings.append(Finding("warning", f"{ref} ({p.value}, TVS): the protected net can reach {fmt(v, 4)} V, above its {fmt(rated)} V "
@@ -137,8 +139,45 @@ def _soa(ctx):
                   findings, [], {"rows": rows})
 
 
+# ---- dissipation against the rated power ----
+def _rated_parts(ctx):
+    """Refs, but resistors (they have their own check), whose rated power cuprum.toml says."""
+    return [r for r, d in sorted(ctx.declared.parts.items())
+            if d.p_rated_w is not None and (p := ctx.inferred.parts.get(r)) is not None and p.role != "resistor"]
+
+
+def _dissipation(ctx):
+    refs = [r for r in _rated_parts(ctx) if ctx.judges_part(r)]
+    if not refs:
+        return Result("info", "no part but the resistors has a rated power ([parts.REF] p_rated_w)")
+    findings, rows = [], []
+    for name in ctx.scenarios():
+        tag = f"[{name}] " if len(ctx.scenarios()) > 1 else ""
+        for row in part_rows(ctx, name)[0]:
+            if row["ref"] not in refs:
+                continue
+            ref, power = row["ref"], row["power"].value
+            value, cite = rating(ctx.declared, ref, ctx.inferred.parts[ref], "p_rated_w")
+            ratio = power / value.value
+            rows.append({"scenario": name, "ref": ref, "power_w": power, "rated_w": value.value})
+            findings.append(Finding("error" if ratio > 1 else "warning" if ratio > 0.5 else "info",
+                f"{tag}{ref}: {fmt(power, 3)} W against {fmt(value.value)} W rated ({fmt(ratio * 100, 3)} %), not derated "
+                "for the temperature", part_where(ctx, ref),
+                [ctx.prov(f"power of {ref}", row["power"].source), ctx.prov(f"rated power of {ref}" + cited(cite), value.source)],
+                {"ratio": ratio}))
+    unknown = sorted(set(refs) - {r["ref"] for r in rows})
+    if unknown:
+        findings.append(Finding("warning", f"the dissipation of {listed(unknown)} is unknown: not checked against its rating",
+                                {"refs": unknown}, [ctx.prov("part powers", "missing")]))
+    return Result(_sev_status(findings), f"{len(rows)} operating points against a rated power, {len(unknown)} parts of unknown power",
+                  findings, [], {"rows": rows, "unknown": unknown})
+
+
 register(
-    Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage, inputs=("board", "inferred", "settings.nets"),
+    Check("parts.dissipation", "Parts", "Semiconductor power", [], _dissipation,
+          inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents"), corners=True,
+          scope=filters.parts(_rated_parts)),
+    Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage, inputs=("board", "inferred", "settings.nets", "settings.parts"),
           scope=filters.parts(semis)),
     Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents"), corners=True,
           scope=filters.parts(_soa_parts)),

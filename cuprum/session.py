@@ -18,11 +18,12 @@ from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, bug_report, compare, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch, trust
+from . import agents, bug_report, compare, datasheets, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch, trust
 from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
 from .checks import checks_of, selection
+from .checks.mechanics import field_height
 from .config import (dielectric_names, inferred_json, load_declared, merged, migrate_project, save_declared, toml_path,
                      toml_revision, what_if_run)
 from .config_validate import Ctx, validate, validate_selection
@@ -109,6 +110,9 @@ class State:
         """{(table, name, key)} of the values of cuprum.toml that the person gave in a Cuprum_* symbol field."""
         given = {("parts", ref, key) for ref, part in self.inferred.parts.items()
                  for key in ("power_w", "heatsink", "theta_jb", "theta_jc", "t_max_c") if getattr(part, key).source == "field"}
+        given |= {("parts", ref, "v_rated") for ref, part in self.inferred.parts.items()
+                  if part.rated_volts.source == "field" and "Cuprum_Vmax" in part.fields}
+        given |= {("parts", ref, "height_mm") for ref, c in self.netlist.components.items() if field_height(c.fields)[0] is not None}
         given |= {("links", ref, "ohms") for ref, c in self.netlist.components.items()
                   if parse_value(c.fields.get("Cuprum_R")) is not None}
         return given
@@ -420,7 +424,8 @@ class Session:
 
     def update_settings(self, body, base_rev=None):
         """Replace the declared values with `body` (the structure of the file). [run], [[accept]] and, when the body has
-        no table of it, the power tree, [what_if], [insulation], [barriers], [filters] and [measurements] are kept. Raises Invalid, or Conflict when the file is not at `base_rev`."""
+        no table of it, the power tree, [what_if], [insulation], [barriers], [filters], [measurements], [enclosure],
+        [mounting] and [holes] are kept. Raises Invalid, or Conflict when the file is not at `base_rev`."""
         st = self._editable(base_rev)
         declared, errors = validate(body, st.validation_context())
         if errors:
@@ -429,7 +434,7 @@ class Session:
             self._check_revision(base_rev)
             old = load_declared(st.project)
             declared.checks, declared.accepted, declared.run = old.checks, old.accepted, old.run
-            for key in (*TREE, "what_if", "insulation", "barriers", "filters", "measurements"):
+            for key in (*TREE, "what_if", "insulation", "barriers", "filters", "measurements", "enclosure", "mounting", "holes"):
                 if key not in body:
                     setattr(declared, key, getattr(old, key))
             save_declared(st.project, declared)
@@ -811,6 +816,12 @@ class Session:
     def validate(self):
         """Is cuprum.toml right for this board (agents.validate_project). Writes nothing."""
         return agents.validate_project(self._need_project())
+
+    def import_datasheets(self, folder=None):
+        """Add to cuprum.toml the ratings of the datasheet extractions, marked as proposed (datasheets.import_datasheets)."""
+        project = self._need_project()
+        with self.toml_lock:
+            return datasheets.import_datasheets(project, folder)
 
     def import_kipi(self, path):
         """Add to cuprum.toml the power tree of a KiPI setup, marked as proposed (kipi.import_setup)."""

@@ -110,6 +110,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/import-datasheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Datasheets
+         * @description Write to cuprum.toml the ratings of <project>/datasheets/extracted, marked as proposed; the folder is not chosen
+         *     by the client.
+         */
+        post: operations["import_datasheets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/infer": {
         parameters: {
             query?: never;
@@ -933,6 +954,13 @@ export interface components {
             /** Scenario */
             scenario: string;
         };
+        /** DatasheetImport */
+        DatasheetImport: {
+            /** Imported */
+            imported: number;
+            /** Report */
+            report: string;
+        };
         /**
          * DeclaredSettings
          * @description A whole cuprum.toml.
@@ -958,6 +986,13 @@ export interface components {
              * @description DC current cases.
              */
             currents?: components["schemas"]["TomlCurrentCase"][];
+            /**
+             * Enclosure
+             * @description Zones of the enclosure, by name.
+             */
+            enclosure?: {
+                [key: string]: components["schemas"]["TomlEnclosureSettings"];
+            };
             environment?: components["schemas"]["TomlEnvironment"];
             /**
              * Filters
@@ -972,6 +1007,13 @@ export interface components {
              */
             heatsinks?: {
                 [key: string]: components["schemas"]["TomlHeatsinkSettings"];
+            };
+            /**
+             * Holes
+             * @description Mounting holes, by reference.
+             */
+            holes?: {
+                [key: string]: components["schemas"]["TomlHoleSettings"];
             };
             insulation?: components["schemas"]["TomlInsulationSettings"];
             /**
@@ -995,6 +1037,7 @@ export interface components {
             measurements?: {
                 [key: string]: components["schemas"]["TomlMeasurementSettings"];
             };
+            mounting?: components["schemas"]["TomlMountingSettings"];
             /**
              * Nets
              * @description By net name.
@@ -1218,6 +1261,19 @@ export interface components {
             parts: string[];
             theta_sa: components["schemas"]["NumberValue"];
         };
+        /** HeightRow */
+        HeightRow: {
+            height_mm: components["schemas"]["NumberValue"];
+            /** Ref */
+            ref: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "front" | "back";
+            /** Value */
+            value: string;
+        };
         /** Inference */
         Inference: {
             environment: components["schemas"]["Environment"];
@@ -1359,6 +1415,12 @@ export interface components {
             need: string;
             /** Tab */
             tab: number;
+        };
+        /** MountingHole */
+        MountingHole: {
+            head_mm: components["schemas"]["NumberValue"];
+            /** Ref */
+            ref: string;
         };
         /** Net */
         Net: {
@@ -1847,6 +1909,10 @@ export interface components {
             fuses: unknown[];
             /** Heatsinks */
             heatsinks: components["schemas"]["Heatsink"][];
+            /** Heights */
+            heights: components["schemas"]["HeightRow"][];
+            /** Mounting Holes */
+            mounting_holes: components["schemas"]["MountingHole"][];
             /** Nets */
             nets: components["schemas"]["NetRow"][];
             /** Pad Proposals */
@@ -2100,6 +2166,33 @@ export interface components {
             scenario: string;
         };
         /**
+         * EnclosureSettings
+         * @description [enclosure.name]: one zone of the enclosure, with the height it leaves over the board.
+         */
+        TomlEnclosureSettings: {
+            /**
+             * Area
+             * @description The zone, [x1, y1, x2, y2] in board mm; absent: the whole face.
+             */
+            area?: number[];
+            /**
+             * Max Height Mm
+             * @description Height the enclosure leaves over that face of the board, mm.
+             */
+            max_height_mm?: number;
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
+            /**
+             * Side
+             * @description Face of the board.
+             * @enum {string}
+             */
+            side?: "front" | "back";
+        };
+        /**
          * Environment
          * @description [environment]: where the board works.
          */
@@ -2232,15 +2325,47 @@ export interface components {
          */
         TomlHeatsinkSettings: {
             /**
+             * Area
+             * @description What of the board the heatsink covers, [x1, y1, x2, y2] in board mm.
+             */
+            area?: number[];
+            /**
+             * Clear Height Mm
+             * @description Tallest part that fits under the heatsink inside its area, mm.
+             */
+            clear_height_mm?: number;
+            /**
              * Proposed
              * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
              */
             proposed?: string[];
             /**
+             * Side
+             * @description Face of the board.
+             * @enum {string}
+             */
+            side?: "front" | "back";
+            /**
              * Theta Sa
              * @description Thermal resistance heatsink to ambient, K/W, with the airflow there is.
              */
             theta_sa?: number;
+        };
+        /**
+         * HoleSettings
+         * @description [holes.REF]: one mounting hole.
+         */
+        TomlHoleSettings: {
+            /**
+             * Head Mm
+             * @description Outer diameter of its screw head or washer, mm; absent: that of [mounting]; 0: no screw head.
+             */
+            head_mm?: number;
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
         };
         /**
          * Injection
@@ -2433,6 +2558,27 @@ export interface components {
             y?: number;
         };
         /**
+         * MountingSettings
+         * @description [mounting]: the screws that hold the board.
+         */
+        TomlMountingSettings: {
+            /**
+             * Chassis V
+             * @description Voltage of the screws and the chassis relative to ground, V; 0 when absent.
+             */
+            chassis_v?: number;
+            /**
+             * Head Mm
+             * @description Outer diameter of the screw head or washer (the larger one), mm; 0: no screw head.
+             */
+            head_mm?: number;
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
+        };
+        /**
          * NetSettings
          * @description [nets."name"]: one net.
          */
@@ -2475,10 +2621,27 @@ export interface components {
          */
         TomlPartSettings: {
             /**
+             * Cite
+             * @description Where the value of a key comes from, by key.
+             */
+            cite?: {
+                [key: string]: string;
+            };
+            /**
              * Heatsink
              * @description The part sheds its heat on a heatsink, not into the board.
              */
             heatsink?: boolean;
+            /**
+             * Height Mm
+             * @description Height of the part above its side of the board, mm.
+             */
+            height_mm?: number;
+            /**
+             * P Rated W
+             * @description Power the part is rated for, W.
+             */
+            p_rated_w?: number;
             /**
              * Power W
              * @description Power the part dissipates, W.
@@ -2524,6 +2687,11 @@ export interface components {
              * @description Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with θjb, to the top of the case (two-resistor model).
              */
             theta_jc?: number;
+            /**
+             * V Rated
+             * @description Voltage the part is rated for, V.
+             */
+            v_rated?: number;
         };
         /**
          * RegulatorSettings
@@ -3118,6 +3286,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Errors"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    import_datasheets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasheetImport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Unauthorized */

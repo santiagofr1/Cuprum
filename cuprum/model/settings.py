@@ -21,6 +21,7 @@ RegulatorType = Literal["linear", "switching", "isolated"]
 MaterialGroup = Literal["I", "II", "IIIa", "IIIb"]
 Category = Literal["I", "II", "III", "IV"]
 Insulation = Literal["functional", "basic", "reinforced"]
+Side = Literal["front", "back"]
 
 _NOTE = "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet."
 
@@ -65,6 +66,22 @@ def _pads(description):
 
 def _volts(description):
     return _num(description, "Must be a finite number > {gt}", gt=0)
+
+
+def _length(description, **limits):
+    limits = limits or {"ge": 0}
+    out = "Must be above {gt}" if "gt" in limits else "Must be a finite number ≥ {ge}"
+    return _num(description, out, **limits)
+
+
+def _side():
+    return Annotated[Side, Field(description="Face of the board."), Msg("Must be {choices}")]
+
+
+def _area(description):
+    coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+    return Annotated[List[coordinate], Field(min_length=4, max_length=4, description=description),
+                     Msg("Must be [x1, y1, x2, y2] in board millimetres")]
 
 
 def _percent(description):
@@ -185,6 +202,11 @@ class PartSettings:
     sense_ref: _text("Of a shunt: the ground pad (REF.NUM) its low side is measured from.", "Must be a pad of the board") = None
     soa: Annotated[List[SoaPoint], Field(description="DC safe operating area from the datasheet: [V, A] points."),
                    Msg("Must be a list of [V, A] pairs ≥ 0")] = None
+    height_mm: _length("Height of the part above its side of the board, mm.") = None
+    v_rated: _num("Voltage the part is rated for, V.", "Must be above {gt}", gt=0) = None
+    p_rated_w: _num("Power the part is rated for, W.", "Must be above {gt}", gt=0) = None
+    cite: Annotated[Dict[str, str], Field(description="Where the value of a key comes from, by key."),
+                    Msg("Must be a table {{key = text}}")] = None
     proposed: Proposed = _proposed()
 
 
@@ -193,6 +215,36 @@ class HeatsinkSettings:
     """[heatsinks.name]: one heatsink."""
     __pydantic_config__ = _table
     theta_sa: _num("Thermal resistance heatsink to ambient, K/W, with the airflow there is.", _FINITE_MIN, ge=0) = None
+    side: _side() = None
+    area: _area("What of the board the heatsink covers, [x1, y1, x2, y2] in board mm.") = None
+    clear_height_mm: _length("Tallest part that fits under the heatsink inside its area, mm.") = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class EnclosureSettings:
+    """[enclosure.name]: one zone of the enclosure, with the height it leaves over the board."""
+    __pydantic_config__ = _table
+    side: _side() = None
+    max_height_mm: _length("Height the enclosure leaves over that face of the board, mm.") = None
+    area: _area("The zone, [x1, y1, x2, y2] in board mm; absent: the whole face.") = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class MountingSettings:
+    """[mounting]: the screws that hold the board."""
+    __pydantic_config__ = _table
+    head_mm: _length("Outer diameter of the screw head or washer (the larger one), mm; 0: no screw head.") = None
+    chassis_v: _num("Voltage of the screws and the chassis relative to ground, V; 0 when absent.", _FINITE) = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class HoleSettings:
+    """[holes.REF]: one mounting hole."""
+    __pydantic_config__ = _table
+    head_mm: _length("Outer diameter of its screw head or washer, mm; absent: that of [mounting]; 0: no screw head.") = None
     proposed: Proposed = _proposed()
 
 
@@ -367,6 +419,9 @@ class Settings:
     barriers: Annotated[Dict[str, BarrierSettings], Field(description="Isolation barriers, by name.")] = None
     filters: Annotated[Dict[str, FilterSettings], Field(description="Which nets and parts each check judges, by check id.")] = None
     measurements: Annotated[Dict[str, MeasurementSettings], Field(description="Temperatures measured on the real board, by name.")] = None
+    enclosure: Annotated[Dict[str, EnclosureSettings], Field(description="Zones of the enclosure, by name.")] = None
+    mounting: MountingSettings = None
+    holes: Annotated[Dict[str, HoleSettings], Field(description="Mounting holes, by reference.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
     what_if: WhatIf = None
@@ -379,7 +434,7 @@ def names(cls):
 
 
 def proposable(cls):
-    return ["injections", "fault_amps"] if cls is CurrentCase else names(cls)
+    return ["injections", "fault_amps"] if cls is CurrentCase else [k for k in names(cls) if k != "cite"]
 
 
 @lru_cache(maxsize=None)
@@ -461,6 +516,9 @@ class Declared:
     barriers: Dict[str, BarrierSettings] = field(default_factory=dict)
     filters: Dict[str, FilterSettings] = field(default_factory=dict)
     measurements: Dict[str, MeasurementSettings] = field(default_factory=dict)
+    enclosure: Dict[str, EnclosureSettings] = field(default_factory=dict)
+    mounting: MountingSettings = field(default_factory=MountingSettings)
+    holes: Dict[str, HoleSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -482,6 +540,11 @@ class Declared:
             optional["measurements"] = tables(self.measurements)
         if tables(self.filters):
             optional["filters"] = tables(self.filters)
+        for key in ("enclosure", "holes"):
+            if tables(getattr(self, key)):
+                optional[key] = tables(getattr(self, key))
+        if clean(self.mounting):
+            optional["mounting"] = clean(self.mounting)
         if clean(self.insulation):
             optional["insulation"] = clean(self.insulation)
         return {**{k: v for k, v in optional.items() if v},
@@ -564,4 +627,7 @@ def declared_from_dict(d: dict) -> Declared:
                     insulation=_make(InsulationSettings, d.get("insulation", {})),
                     barriers={n: _make(BarrierSettings, s) for n, s in d.get("barriers", {}).items()},
                     filters={n: _make_filter(s) for n, s in d.get("filters", {}).items()},
-                    measurements={n: _make(MeasurementSettings, s) for n, s in d.get("measurements", {}).items()})
+                    measurements={n: _make(MeasurementSettings, s) for n, s in d.get("measurements", {}).items()},
+                    enclosure={n: _make(EnclosureSettings, s) for n, s in d.get("enclosure", {}).items()},
+                    mounting=_make(MountingSettings, d.get("mounting", {})),
+                    holes={n: _make(HoleSettings, s) for n, s in d.get("holes", {}).items()})

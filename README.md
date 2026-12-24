@@ -51,6 +51,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh calibrate <project> [--write]    # fit the thermal model to temperatures measured on the board
 ./cuprum.sh bug-report <project>             # zip of logs, versions and cuprum.toml to attach to an issue
 ./cuprum.sh import-kipi <project> board.kipi-setup.yml  # power tree of a KiPI setup into cuprum.toml, as proposed values
+./cuprum.sh import-datasheets <project>                    # part ratings from kicad-happy datasheet extractions, as proposed values
 ```
 
 The "Resistance" button over the board does the same by clicking the two ends, and draws the current on the board.
@@ -194,10 +195,11 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
 | Current | current density of the real copper, vias, thermal reliefs, fusing, the capacity of each power net, and the power return under the analog nets |
 | Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B, bare or assembled board), creepage and clearance across isolation barriers (IEC 60664-1) |
 | Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |
-| Parts | resistor power, capacitor and semiconductor voltage, safe operating area |
+| Parts | resistor power, capacitor and semiconductor voltage, semiconductor power, safe operating area |
 | Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |
 | EMC | tracks of fast nets over gaps or near the edge of their reference plane, plane changes without a return via, stubs, differential pairs, distance from IC power pins to decoupling capacitors, kicad-happy screening |
 | Assembly | fiducials, test points, courtyard overlaps, polarity marks on the silkscreen |
+| Mechanics | part heights against enclosure zones and under a heatsink, copper around mounting holes and screw heads by voltage |
 | Circuit | SPICE operating point of the schematic, your own simulations |
 | History | what is new, fixed or unchanged since the previous run of each check (always runs) |
 

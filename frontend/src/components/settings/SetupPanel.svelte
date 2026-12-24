@@ -9,6 +9,7 @@
   import HeatsinksTab from "./HeatsinksTab.svelte";
   import IsolationTab from "./IsolationTab.svelte";
   import LoadsTab from "./LoadsTab.svelte";
+  import MechanicsTab from "./MechanicsTab.svelte";
   import NetsTab from "./NetsTab.svelte";
   import PartsTab from "./PartsTab.svelte";
   import PowerTreeTab from "./PowerTreeTab.svelte";
@@ -16,7 +17,7 @@
 
   const STRINGS = {
     title: "Setup",
-    tabs: ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup", "Isolation", "Checks"],
+    tabs: ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup", "Isolation", "Checks", "Mechanics"],
     loading: "Reading the settings…",
     noBoard: "No board yet. Use \"Open project\" to load one.",
     loadError: "Could not read the settings",
@@ -76,7 +77,8 @@
       {:else if settings.tab === 6}<CurrentsTab {board} />
       {:else if settings.tab === 7}<StackupTab onrun={onrunwhatif} />
       {:else if settings.tab === 8}<IsolationTab />
-      {:else}<FiltersTab />{/if}
+      {:else if settings.tab === 9}<FiltersTab />
+      {:else}<MechanicsTab />{/if}
     {:else if settings.loadError}
       <p class="msg err">{STRINGS.loadError}: {settings.loadError}</p>
     {:else}

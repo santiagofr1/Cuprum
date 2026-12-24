@@ -1118,6 +1118,21 @@
           },
           "fab": {
             "$ref": "#/components/schemas/TextValue"
+          },
+          "pair_mismatch_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "pair_uncoupled_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "plane_edge_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "stitch_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "stub_mm": {
+            "$ref": "#/components/schemas/NumberValue"
           }
         },
         "required": [
@@ -1125,7 +1140,12 @@
           "airflow",
           "air_speed_ms",
           "copper_rise_c",
-          "fab"
+          "fab",
+          "plane_edge_mm",
+          "stitch_mm",
+          "stub_mm",
+          "pair_mismatch_mm",
+          "pair_uncoupled_mm"
         ],
         "title": "Environment",
         "type": "object"
@@ -1893,6 +1913,17 @@
             "title": "Name",
             "type": "string"
           },
+          "pair": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pair"
+          },
           "proposed": {
             "items": {
               "type": "string"
@@ -1923,6 +1954,7 @@
           "v_max",
           "v_min",
           "moves_with",
+          "pair",
           "proposed"
         ],
         "title": "NetRow",
@@ -3831,6 +3863,24 @@
             "title": "Fab",
             "type": "string"
           },
+          "pair_mismatch_mm": {
+            "description": "Largest length difference between the two nets of a differential pair, mm.",
+            "minimum": 0,
+            "title": "Pair Mismatch Mm",
+            "type": "number"
+          },
+          "pair_uncoupled_mm": {
+            "description": "Longest length of a differential pair that may run uncoupled, mm.",
+            "minimum": 0,
+            "title": "Pair Uncoupled Mm",
+            "type": "number"
+          },
+          "plane_edge_mm": {
+            "description": "A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it.",
+            "minimum": 0,
+            "title": "Plane Edge Mm",
+            "type": "number"
+          },
           "proposed": {
             "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
             "items": {
@@ -3838,6 +3888,18 @@
             },
             "title": "Proposed",
             "type": "array"
+          },
+          "stitch_mm": {
+            "description": "Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",
+            "minimum": 0,
+            "title": "Stitch Mm",
+            "type": "number"
+          },
+          "stub_mm": {
+            "description": "Longest stub tolerated on a fast net, mm.",
+            "minimum": 0,
+            "title": "Stub Mm",
+            "type": "number"
           }
         },
         "title": "Environment",
@@ -4097,6 +4159,11 @@
           "moves_with": {
             "description": "Another net that rises and falls together with this one.",
             "title": "Moves With",
+            "type": "string"
+          },
+          "pair": {
+            "description": "The other net of its differential pair, when their names do not say it.",
+            "title": "Pair",
             "type": "string"
           },
           "proposed": {

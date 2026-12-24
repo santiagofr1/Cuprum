@@ -183,6 +183,11 @@ class Environment(Model):
     air_speed_ms: NumberValue
     copper_rise_c: NumberValue
     fab: TextValue
+    plane_edge_mm: NumberValue
+    stitch_mm: NumberValue
+    stub_mm: NumberValue
+    pair_mismatch_mm: NumberValue
+    pair_uncoupled_mm: NumberValue
 
 
 class Corners(Model):
@@ -220,6 +225,7 @@ class NetRow(Model):
     v_max: NumberValue
     v_min: NumberValue
     moves_with: Optional[str]
+    pair: Optional[str]
     proposed: List[str]
     v_low: Optional[LowVoltage] = None
 

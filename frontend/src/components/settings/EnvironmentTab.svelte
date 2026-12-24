@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ambient temperature, airflow, copper rise, fab, the worst case and the copper of each layer.
+  // Ambient temperature, airflow, copper rise, fab, the routing limits, the worst case and the copper of each layer.
   import { onMount } from "svelte";
   import { getPath, P } from "../../settings/draft";
   import { settings } from "../../settings/store.svelte";
@@ -15,6 +15,13 @@
     rise: "Allowed copper temperature rise (°C)",
     fab: "Fab rules",
     fabs: { generic: "Generic", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
+    routing: "Routing of fast nets",
+    routingNote: "Limits of the reference plane, stub and differential pair checks. The defaults are Cuprum's own choice.",
+    planeEdge: "Least distance to the plane edge (mm)",
+    stitch: "Farthest stitching via or capacitor (mm)",
+    stub: "Longest stub (mm)",
+    mismatch: "Pair length difference (mm)",
+    uncoupled: "Pair uncoupled length (mm)",
     corners: "Worst case",
     cornersNote: "The checks that depend on these values run twice, with the normal values and with these. The result is the worse one.",
     thinner: "Copper thinner by (%)",
@@ -41,6 +48,10 @@
     ["ambient_c", STRINGS.ambient], ["airflow", STRINGS.airflow], ["air_speed_ms", STRINGS.speed],
     ["copper_rise_c", STRINGS.rise], ["fab", STRINGS.fab],
   ] as const;
+  const ROUTING = [
+    ["plane_edge_mm", STRINGS.planeEdge], ["stitch_mm", STRINGS.stitch], ["stub_mm", STRINGS.stub],
+    ["pair_mismatch_mm", STRINGS.mismatch], ["pair_uncoupled_mm", STRINGS.uncoupled],
+  ] as const;
   const CORNERS = [
     ["copper_tolerance_pct", STRINGS.thinner], ["ambient_max_c", STRINGS.hottest],
     ["current_factor", STRINGS.factor], ["resistivity_factor", STRINGS.rho],
@@ -63,6 +74,14 @@
   {STRINGS.model}: {forced && Number(speed) > 0 ? STRINGS.modelForced : STRINGS.modelNatural}
 </p>
 <p class="muted small" id="convection-last">{h ? STRINGS.hLast(h.model, h.top.toFixed(1), h.bottom.toFixed(1)) : ""}</p>
+<h3>{STRINGS.routing}</h3>
+<p class="muted small">{STRINGS.routingNote}</p>
+{#each ROUTING as [key, label] (key)}
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)} />
+  </div>
+{/each}
 <h3>{STRINGS.corners}</h3>
 <p class="muted small">{STRINGS.cornersNote}</p>
 {#each CORNERS as [key, label] (key)}

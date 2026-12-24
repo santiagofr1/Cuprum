@@ -53,10 +53,93 @@ def test_board_is_clean(tmp_path, name):
     kinds = sorted(v["type"] for s in erc["sheets"] for v in s["violations"])
     assert kinds == (["lib_symbol_mismatch"] * 3 if name == "multi_unit" else []), kinds
     drc = kicad(["pcb", "drc", "--refill-zones", "--schematic-parity", str(folder / f"{name}.kicad_pcb")], tmp_path / "drc.json")
+    if name == "stubs":         # its dead end is the one thing KiCad also reports
+        assert [v["type"] for v in drc["violations"]] == ["track_dangling"]
+        drc["violations"] = []
     assert [(k, len(drc[k])) for k in ("violations", "unconnected_items", "schematic_parity") if drc[k]] == []
 
 
 # ---------------------------------------------------------------------------------------------- one case per defect
+def test_split(tmp_path):
+    exp = C.split_expected()
+    res = run_check(env(tmp_path, "split"), "emc.returnpath")
+    assert res.status == "warn" and len(res.findings) == 1, messages(res)
+    f = res.findings[0]
+    assert f.data["gaps"] == 1 and f.data["reference"] == "B.Cu" and f.data["longest_mm"] == pytest.approx(exp["gap_mm"], abs=0.02)
+    assert (f.where["x"], f.where["net"]) == (pytest.approx(exp["x"], abs=0.05), "/CLK")
+    assert res.data["nets"] == {"/CLK": "high speed by name"} and "/CLK (high speed by name)" in res.summary
+    res = run_check(env(tmp_path, "split_ok"), "emc.returnpath")
+    assert res.status == "pass" and not res.findings
+
+
+def test_declared_kind_decides_what_is_checked(tmp_path):
+    toml = C._toml(C._net("/CLK", kind="signal"))
+    res = run_check(env(tmp_path, "split", toml), "emc.returnpath")
+    assert res.status == "info" and not res.findings
+
+
+def test_plane_edge(tmp_path):
+    exp = C.plane_edge_expected()
+    res = run_check(env(tmp_path, "plane_edge"), "emc.planeedge")
+    assert res.status == "warn" and len(res.findings) == 1, messages(res)
+    assert res.findings[0].data["length_mm"] == pytest.approx(exp["length_mm"], abs=0.1)
+    res = run_check(env(tmp_path, "plane_edge_ok"), "emc.planeedge")
+    assert res.status == "pass" and not res.findings
+    res = run_check(env(tmp_path / "off", "plane_edge", C._toml("plane_edge_mm = 0.1\n")), "emc.planeedge")
+    assert res.status == "pass"
+
+
+def test_layer_change(tmp_path):
+    exp = C.layer_change_expected()
+    res = run_check(env(tmp_path, "layer_change"), "emc.layerchange")
+    assert res.status == "warn" and len(res.findings) == 1 and res.data["changes"] == 1, messages(res)
+    assert f"{exp['nearest_mm']:.3g} mm away" in res.findings[0].message, messages(res)
+    res = run_check(env(tmp_path, "layer_change_ok"), "emc.layerchange")
+    assert res.status == "pass" and res.data["changes"] == 1 and not res.findings
+    for name in ("layer_change", "layer_change_ok"):        # the via of the net itself is no gap in the plane
+        assert run_check(env(tmp_path / "path", name), "emc.returnpath").status == "pass"
+
+
+def test_stubs(tmp_path):
+    exp = C.stubs_expected()
+    ctx = env(tmp_path, "stubs")
+    res = run_check(ctx, "emc.stubs")
+    assert res.status == "warn" and len(res.findings) == 1, messages(res)
+    f = res.findings[0]
+    assert f.data["length_mm"] == pytest.approx(exp["test_point_mm"], abs=0.01) and "test point TP1" in f.message
+    assert res.data["in_drc"] == 1 and "DRC" in res.summary                # the dead end is KiCad's to report
+    ctx = env(tmp_path / "bare", "stubs")
+    ctx.has = lambda need: False                                           # without kicad-cli both are Cuprum's
+    res = run_check(ctx, "emc.stubs")
+    assert res.data["stubs"] == 2 and res.data["in_drc"] == 0 and res.findings[0].data["places"] == 2
+    assert res.findings[0].data["length_mm"] == pytest.approx(exp["test_point_mm"], abs=0.01)
+    assert [35, pytest.approx(10 - exp["dead_mm"])] in res.findings[0].data["at"]
+    res = run_check(env(tmp_path, "stubs_ok"), "emc.stubs")
+    assert res.status == "pass" and not res.findings
+
+
+def test_pairs(tmp_path):
+    exp = C.pairs_expected()
+    res = run_check(env(tmp_path, "pairs"), "emc.pairs")
+    assert res.status == "warn", res.summary
+    row = res.data["pairs"][0]
+    assert (row["a"], row["b"], row["how"]) == ("/D_P", "/D_N", "pair by name")
+    assert row["length_a_mm"] == pytest.approx(exp["length_p_mm"], abs=0.01)
+    assert row["length_b_mm"] == pytest.approx(exp["length_n_mm"], abs=0.01)
+    assert row["gap_mm"] == pytest.approx(exp["gap_mm"], abs=0.005)
+    assert row["uncoupled_mm"] == pytest.approx(exp["uncoupled_mm"], abs=0.3)
+    assert sorted(f.data["rule_id"] for f in res.findings) == ["pair_length", "pair_spacing"]
+    res = run_check(env(tmp_path, "pairs_ok"), "emc.pairs")
+    assert res.status == "pass" and not res.findings and res.data["pairs"][0]["mismatch_mm"] < 0.1
+
+
+def test_declared_pair(tmp_path):
+    """Nets whose names do not say they are a pair."""
+    toml = C._toml(C._net("/CLK", pair="GND", kind="highspeed"))
+    res = run_check(env(tmp_path, "stubs", toml), "emc.pairs")
+    assert [(r["a"], r["b"], r["how"]) for r in res.data["pairs"]] == [("/CLK", "GND", "declared pair")]
+
+
 def test_clearance(tmp_path):
     exp = C.clearance_expected()
     res = run_check(env(tmp_path, "clearance"), "voltage.clearance")

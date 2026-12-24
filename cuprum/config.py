@@ -278,6 +278,7 @@ def _merged_nets(inf, declared) -> list:
                else Value(0, "default", "can fall to 0 V"))
         row["v_min"] = _pick(d, "v_min", low)
         row["moves_with"] = d.moves_with if d else None
+        row["pair"] = d.pair if d else None
         row["proposed"] = list(d.proposed) if d else []
         guess = own[n]
         if d and d.v_max is not None and guess.known and n not in inf.guessed and d.v_max < NEAR * guess.value - 0.05:

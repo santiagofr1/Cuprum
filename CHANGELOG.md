@@ -17,6 +17,13 @@
 
 ### Added
 
+- Routing checks of fast nets (EMC group): tracks crossing a gap of their reference plane (the Return path check, now against
+  the nearest layer with a poured plane and on the exact geometry), tracks close to the edge of the plane, layer changes with
+  no stitching via or capacitor nearby, stubs to test points and dead ends the DRC did not report, and length and spacing of
+  differential pairs. The limits are `plane_edge_mm`, `stitch_mm`, `stub_mm`, `pair_mismatch_mm` and `pair_uncoupled_mm` of
+  `[environment]` (Setup); `[nets."NAME"] pair` declares a pair the names do not show. Return path now gives one finding per
+  net and layer, and finds splits it missed before (narrower than about 1.5 mm): expect new warnings, and accepted findings
+  of that check need accepting again.
 - Manufacturing checks (Integrity group), with the figures of the fab of Fab rules: solder mask bridges between pads too
   narrow to stay, copper slivers narrower than the minimum track, and acid traps where a track meets a pad, via or track
   at a sharp angle. The Fab rules check now also covers silkscreen to pad distance and hole to copper for JLCPCB (and

@@ -492,9 +492,172 @@ def creepage_expected():
                 ok_creepage_mm=2 * (dx * dx + dy * dy) ** 0.5 + ok["slot_w"], ok_clearance_mm=ok["gap"])
 
 
+# ---------------------------------------------------------------------------------------------- routing of fast nets
+def _fast(name, nets=("/CLK", "GND"), w=60, h=30, y=10):
+    """A board with a two pin header at each end: `nets` on pins 1 and 2."""
+    p = _P(name, w, h, toml=_toml())
+    for ref, x in (("J1", 10), ("J2", w - 10)):
+        p.add(ref, "Conn_01x02", HEADER, ref, x, y, nets={"1": nets[0], "2": nets[1]})
+    return p
+
+
+def split_dims(ok=False):
+    return dict(slot=0.0 if ok else 1.0, x=30.0, depth=18.0)
+
+
+def _split(name, ok):
+    d = split_dims(ok)
+    p = _fast(name)
+    outline = _box(2, 2, 58, 28)
+    if not ok:      # a slot in the ground plane, open to its top edge, under the track
+        a, b = d["x"] - d["slot"] / 2, d["x"] + d["slot"] / 2
+        outline = [(2, 2), (a, 2), (a, d["depth"]), (b, d["depth"]), (b, 2), (58, 2), (58, 28), (2, 28)]
+    p.zone("GND", "B.Cu", outline)
+    p.track("/CLK", "F.Cu", [(10, 10), (50, 10)])
+    return p
+
+
+def split():
+    return _split("split", False)
+
+
+def split_ok():
+    return _split("split_ok", True)
+
+
+def split_expected():
+    d = split_dims()
+    return dict(gap_mm=d["slot"], x=d["x"])
+
+
+def plane_edge_dims(ok=False):
+    return dict(width=0.3, inside=1.85 if ok else 0.2, limit=0.5, top=2.0)
+
+
+def _plane_edge(name, ok):
+    d = plane_edge_dims(ok)
+    p = _fast(name, y=8)
+    p.zone("GND", "B.Cu", _box(2, d["top"], 58, 28))
+    y = d["top"] + d["inside"] + d["width"] / 2
+    p.track("/CLK", "F.Cu", [(10, 8), (10 + 8 - y, y), (50 - 8 + y, y), (50, 8)], d["width"])
+    return p
+
+
+def plane_edge():
+    return _plane_edge("plane_edge", False)
+
+
+def plane_edge_ok():
+    return _plane_edge("plane_edge_ok", True)
+
+
+def plane_edge_expected():
+    """The flat part of the track, and of each 45 degree leg what rises the last (limit - inside) mm."""
+    d = plane_edge_dims()
+    y = d["top"] + d["inside"] + d["width"] / 2
+    return dict(length_mm=(50 - 8 + y) - (10 + 8 - y) + 2 * (d["limit"] - d["inside"]) * 2 ** 0.5)
+
+
+def layer_change_dims(ok=False):
+    return dict(x=30.0, y=10.0, stitch=1.5 if ok else None)
+
+
+def _layer_change(name, ok):
+    d = layer_change_dims(ok)
+    p = _fast(name)
+    for layer in ("F.Cu", "B.Cu"):
+        p.zone("GND", layer, _box(2, 2, 58, 28))
+    p.track("/CLK", "F.Cu", [(10, d["y"]), (d["x"], d["y"])])
+    p.via("/CLK", d["x"], d["y"])
+    p.track("/CLK", "B.Cu", [(d["x"], d["y"]), (50, d["y"])])
+    if ok:
+        p.via("GND", d["x"], d["y"] + d["stitch"])
+    return p
+
+
+def layer_change():
+    return _layer_change("layer_change", False)
+
+
+def layer_change_ok():
+    return _layer_change("layer_change_ok", True)
+
+
+def layer_change_expected():
+    """Without the stitching via the nearest way between the planes is the ground pin of a header, 2.54 mm below pin 1."""
+    d = layer_change_dims()
+    return dict(nearest_mm=((d["x"] - 10) ** 2 + 2.54 ** 2) ** 0.5)
+
+
+def stubs_dims(ok=False):
+    return dict(test_point=2.0 if ok else 8.0, dead=0.0 if ok else 6.0, limit=3.0)
+
+
+def _stubs(name, ok):
+    d = stubs_dims(ok)
+    p = _fast(name)
+    p.add("TP1", "Conn_01x01", "TestPad_Rect_1.5x1.5mm", "CLK", 25, 10 + d["test_point"], nets={"1": "/CLK"})
+    p.track("/CLK", "F.Cu", [(10, 10), (50, 10)])
+    p.track("/CLK", "F.Cu", [(25, 10), (25, 10 + d["test_point"])])
+    if d["dead"]:
+        p.track("/CLK", "F.Cu", [(35, 10), (35, 10 - d["dead"])])
+    p.track("GND", "F.Cu", [(10, 12.54), (13, 12.54), (22.46, 22), (50, 22), (50, 12.54)])
+    return p
+
+
+def stubs():
+    return _stubs("stubs", False)
+
+
+def stubs_ok():
+    return _stubs("stubs_ok", True)
+
+
+def stubs_expected():
+    d = stubs_dims()
+    return dict(test_point_mm=d["test_point"], dead_mm=d["dead"])
+
+
+def pairs_dims(ok=False):
+    return dict(width=0.3, gap=0.2, detour=0.0 if ok else 4.0)
+
+
+def _pairs(name, ok):
+    d = pairs_dims(ok)
+    p = _fast(name, nets=("/D_P", "/D_N"))
+    low = 11 + d["width"] + d["gap"]      # the two run at y = 11 and `low`
+    into = 12.54 - low
+    p.track("/D_P", "F.Cu", [(10, 10), (11, 11), (49, 11), (50, 10)])
+    middle = [(25, low), (25, low + d["detour"]), (35, low + d["detour"]), (35, low)] if d["detour"] else []
+    p.track("/D_N", "F.Cu", [(10, 12.54), (10 + into, low)] + middle + [(50 - into, low), (50, 12.54)])
+    return p
+
+
+def pairs():
+    return _pairs("pairs", False)
+
+
+def pairs_ok():
+    return _pairs("pairs_ok", True)
+
+
+def pairs_expected():
+    """/D_P: 38 mm straight and two 45 degree legs of 1 mm a side; /D_N: its own legs are 1.04 mm a side, and the detour adds
+    twice its depth. Uncoupled: the detour, but the first 0.2 mm down and up, where the gap is still within tolerance, and
+    at each end the part of /D_N's leg more than 0.7 mm (centre to centre) from the corner (11, 11) of /D_P: at x = 10 + t,
+    (1 - t)^2 + (1.54 - t)^2 > 0.7^2, t < 0.855, which is 0.855 sqrt(2) mm of leg."""
+    d = pairs_dims()
+    p_len = 38 + 2 * 2 ** 0.5
+    n_len = (40 - 2 * 1.04) + 2 * 1.04 * 2 ** 0.5 + 2 * d["detour"]
+    return dict(length_p_mm=p_len, length_n_mm=n_len, gap_mm=d["gap"], uncoupled_mm=10 + 2 * (d["detour"] - 0.2) + 2 * 0.855 * 2 ** 0.5)
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
                                  flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
-                                 heat, tree, budget, relief, relief_ok, creepage, creepage_ok)}
+                                 heat, tree, budget, relief, relief_ok, creepage, creepage_ok, split, split_ok, plane_edge,
+                                 plane_edge_ok, layer_change, layer_change_ok, stubs, stubs_ok, pairs, pairs_ok)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
             "plane": plane_expected, "tree": tree_expected, "budget": budget_expected,
-            "relief": relief_expected, "creepage": creepage_expected}
+            "relief": relief_expected, "creepage": creepage_expected, "split": split_expected,
+            "plane_edge": plane_edge_expected, "layer_change": layer_change_expected, "stubs": stubs_expected,
+            "pairs": pairs_expected}

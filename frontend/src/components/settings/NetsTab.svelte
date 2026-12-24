@@ -63,6 +63,6 @@
     {const n = $derived(byName.get(name))}
     <button type="button" tabindex="-1" class="rowname mono" title={name}>{name}</button>
     {#if n?.v_low}<div class="msg err small v-low" title={n.v_low.why}>{STRINGS.low(n.v_low.value)}</div>{/if}
-    <HiddenMarks table={["nets", name]} keys={["v_min", "moves_with"]} tabindex={-1} />
+    <HiddenMarks table={["nets", name]} keys={["v_min", "moves_with", "pair"]} tabindex={-1} />
   {/snippet}
 </DataGrid>

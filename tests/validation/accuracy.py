@@ -191,6 +191,11 @@ def thermal_fem(tmp):
 
 
 GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_balance, thermal_fem)}
+import geometry  # noqa: E402  (the comparisons with KiCad's DRC)
+import spice  # noqa: E402
+
+GROUPS.update(geometry.groups(Row))
+GROUPS.update(spice.groups(Row))
 
 
 def table(rows):
@@ -237,7 +242,7 @@ pull request and daily, and fails when one leaves its tolerance.
   convection and radiation coefficients, which are textbook correlations applied to each cell at its own temperature: a real
   board in still air can be several degrees off. `[[measurements]]` and `cuprum calibrate` compare and fit them against a
   board; the fit itself is only tested with made-up measurements, never against a real board.
-- Not covered yet: temperature of vias under a part, inner layers, and the checks that are rules rather than numbers.
+- Not covered yet: temperature of vias under a part and inner layers. The checks on geometry and circuits are below.
 """
 
 
@@ -251,7 +256,7 @@ def main():
             rows += list(group(tmp))
     print(table(rows))
     if args.write:
-        (REPO / "docs" / "ACCURACY.md").write_text(TEXT.format(summary=summary(rows), table=table(rows)), encoding="utf-8")
+        (REPO / "docs" / "ACCURACY.md").write_text(TEXT.format(summary=summary(rows), table=table(rows)) + geometry.NOTES + spice.NOTES, encoding="utf-8")
     return 0 if all(r.ok for r in rows) else 1
 
 

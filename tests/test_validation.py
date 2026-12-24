@@ -1,4 +1,5 @@
-"""Cuprum against closed formulas, kicad-irdrop and a 3D finite element model (tests/validation/accuracy.py)."""
+"""Cuprum against closed formulas, kicad-irdrop, a 3D finite element model, KiCad's DRC and ngspice
+(tests/validation/accuracy.py)."""
 import sys
 from pathlib import Path
 

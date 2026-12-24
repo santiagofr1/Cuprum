@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Thermal map: every cell of the outer faces loses heat at its own temperature, not with one coefficient per face from the
+  face's mean rise. Hot spots come out cooler than before (a few degrees on hot boards), and the report says what is
+  assumed.
 - The command line has subcommands: `open`, `run`, `snapshot`, `report`, `resistance`, `list`, `validate` and `import-kipi`
   (`cuprum run PROJECT` instead of `cuprum PROJECT --run`). The old forms still work, with the same exit codes. The new ones
   exit with 2 when the command cannot be carried out, apart from 1 for problems found. New requirement: Typer.

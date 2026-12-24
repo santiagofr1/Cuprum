@@ -65,7 +65,7 @@ def register(*checks):
 def all_checks() -> List[Check]:
     """Every registered check in group order (registration order inside a group)."""
     from . import (assembly, circuit, current, emc, history, integrity, kicad_happy, parts, parts_semi,  # noqa: F401
-                   switching, thermal, voltage)  # importing registers their checks
+                   reliefs, switching, thermal, voltage)  # importing registers their checks
     order = {g: i for i, g in enumerate(GROUPS)}
     return sorted(_REGISTRY, key=lambda c: order.get(c.group, 99))
 

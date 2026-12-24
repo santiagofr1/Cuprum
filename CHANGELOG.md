@@ -17,6 +17,10 @@
 
 ### Added
 
+- Thermal reliefs check (Current group): counts and measures the spokes on the filled copper around every pad, warns of
+  starved reliefs on any net (fewer spokes than `min_resolved_spokes` of the project) and compares the current of a pad with
+  what its spokes and tracks carry by IPC-2221, with the resistance and drop they add. Snapshots are now format 2; older ones
+  still open and skip this check.
 - Spreadsheet tables in Setup for nets, parts, loads and heatsinks (the last two are new tabs):
   arrows, Enter, F2, Escape and Tab, ranges with Shift or the mouse, copy and paste with Excel and LibreOffice, sort and
   filter per column. A value the schema refuses (a decimal comma, out of range, an unknown pad) stays in its cell with

@@ -12,6 +12,8 @@ from cuprum.ingest.kicad_files.stackup import parse_stackup  # noqa: E402
 MM = pcbnew.ToMM
 ERROR = pcbnew.FromMM(0.0005)           # ten times finer than KiCad's own, to compare shapes and not the corners of their curves
 KINDS = {pcbnew.PAD_ATTRIB_SMD: "smd", pcbnew.PAD_ATTRIB_PTH: "pth", pcbnew.PAD_ATTRIB_NPTH: "npth", pcbnew.PAD_ATTRIB_CONN: "edge"}
+CONNECT = {pcbnew.ZONE_CONNECTION_NONE: "none", pcbnew.ZONE_CONNECTION_THERMAL: "thermal", pcbnew.ZONE_CONNECTION_FULL: "solid",
+           pcbnew.ZONE_CONNECTION_THT_THERMAL: "tht"}
 MASKS = {pcbnew.F_Cu: pcbnew.F_Mask, pcbnew.B_Cu: pcbnew.B_Mask}
 
 
@@ -82,11 +84,13 @@ def _bounds(boxes):
             max(MM(b.GetRight()) for b in boxes), max(MM(b.GetBottom()) for b in boxes))
 
 
-def _pad(ref, pad, names):
+def _pad(ref, pad, names, fp_connect):
+    connect = CONNECT.get(pad.GetLocalZoneConnection(), fp_connect)
+    gap, width = pad.GetLocalThermalGapOverride(), pad.GetLocalThermalSpokeWidthOverride()
     return Pad(ref, str(pad.GetNumber()), pad.GetNetname(), KINDS[pad.GetAttribute()], *_xy(pad.GetPosition()), _xy(pad.GetSize()),
                _xy(pad.GetDrillSize()), {n: _pad_shape(pad, i) for i, n in names.items() if pad.IsOnLayer(i)},
                {names[cu]: _pad_shape(pad, mask, pad.GetSolderMaskExpansion(cu)) for cu, mask in MASKS.items()
-                if cu in names and pad.IsOnLayer(mask)})
+                if cu in names and pad.IsOnLayer(mask)}, connect, None if gap is None else MM(gap), None if width is None else MM(width))
 
 
 def _footprint(fp, names):
@@ -95,7 +99,7 @@ def _footprint(fp, names):
     drawings = list(fp.GraphicalItems())
     ref = fp.GetReference()
     return Footprint(ref, fp.GetValue(), fp.GetFPIDAsString(), "B" if back else "F", *_xy(fp.GetPosition()),
-                     bool(fp.GetAttributes() & pcbnew.FP_SMD), tuple(_pad(ref, p, names) for p in fp.Pads()),
+                     bool(fp.GetAttributes() & pcbnew.FP_SMD), tuple(_pad(ref, p, names, CONNECT.get(fp.GetLocalZoneConnection())) for p in fp.Pads()),
                      poly_set(fp.GetCourtyard(courtyard)), _bounds([d.GetBoundingBox() for d in drawings if d.GetLayer() == fab and d.GetClass() == "PCB_SHAPE"]),
                      any(d.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS) for d in drawings))
 
@@ -130,7 +134,10 @@ def from_pcbnew(board, stackup=None):
         outline=poly_set(edges),
         tracks=tuple(_track(t, names) for t in tracks if t.GetClass() != "PCB_VIA" and t.GetLayer() in names),
         vias=tuple(_via(t, names) for t in tracks if t.GetClass() == "PCB_VIA"),
-        zones=tuple(Zone(z.GetNetname(), {n: poly_set(z.GetFilledPolysList(i)) for i, n in names.items() if z.IsOnLayer(i)})
+        zones=tuple(Zone(z.GetNetname(), {n: poly_set(z.GetFilledPolysList(i)) for i, n in names.items() if z.IsOnLayer(i)},
+                         CONNECT[z.GetPadConnection()], MM(z.GetThermalReliefGap()), MM(z.GetThermalReliefSpokeWidth()),
+                         poly_set(z.Outline()))
                     for z in board.Zones() if not z.GetIsRuleArea()),
+        min_spokes=board.GetDesignSettings().m_MinResolvedSpokes,
         footprints=tuple(_footprint(fp, names) for fp in board.GetFootprints()),
         mask_drawings={names[cu]: _mask_drawings(board, mask) for cu, mask in MASKS.items() if cu in names})

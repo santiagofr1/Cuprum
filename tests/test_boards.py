@@ -133,6 +133,26 @@ def test_stackup(tmp_path):
     assert ctx.facts["stackup"]["copper_um"]["F.Cu"] == pytest.approx(C.CU_UM)
 
 
+def test_relief(tmp_path):
+    exp = C.relief_expected()
+    res = run_check(env(tmp_path, "relief"), "current.reliefs")
+    assert res.status == "fail"
+    starved = [f for f in res.findings if f.data["rule_id"] == "relief.starved"]
+    assert [(f.severity, f.data["components"], f.data["spokes"]) for f in starved] == [("warning", ["J3.1"], 1)]
+    over = [f for f in res.findings if f.data["rule_id"] == "relief.capacity"]
+    assert [(f.severity, f.data["components"]) for f in over] == [("error", ["J1.1"]), ("error", ["J2.1"])]
+    assert (over[0].where["layer"], over[0].where["net"], over[0].where["refs"]) == ("F.Cu", "/P", ["J1"])
+    assert "solid" in over[0].message and "conservative" in over[0].message
+    for row in res.data["rows"]:
+        assert row["spokes"] == exp["spokes"] and row["widths_mm"] == pytest.approx([exp["spoke"]] * exp["spokes"], rel=0.03)
+        assert row["amps"] == pytest.approx(exp["amps"])
+        assert (row["allowed_amps"], row["ratio"]) == pytest.approx((exp["allowed"], exp["ratio"]), rel=0.03)
+        assert (row["ohms"], row["drop_mv"]) == pytest.approx((exp["ohms"], exp["drop_mv"]), rel=0.03)
+    res = run_check(env(tmp_path, "relief_ok"), "current.reliefs")
+    assert res.status == "pass" and {f.severity for f in res.findings} <= {"info"}
+    assert [r["ratio"] for r in res.data["rows"]] == pytest.approx([exp["ok_ratio"]] * 2, rel=0.03)
+
+
 # ---------------------------------------------------------------------------------------------- the solver on a known shape
 def test_strip_drop(tmp_path):
     """A 100 x 10 mm strip, 10 A: the drop is rho L / (w t) I. The raster costs up to a cell of width, so 3 %."""

@@ -63,4 +63,5 @@ def unpack(text, geometry):
         zones=tuple(make(Zone, v) for v in d["zones"]),
         footprints=tuple(make(Footprint, v, "fab_box", pads=tuple(make(Pad, p, "size", "drill") for p in v["pads"]))
                          for v in d["footprints"]),
-        mask_drawings=d["mask_drawings"], drawings=tuple(make(Drawing, v) for v in d["drawings"]))
+        mask_drawings=d["mask_drawings"], drawings=tuple(make(Drawing, v) for v in d["drawings"]),
+        min_spokes=d.get("min_spokes", 2))

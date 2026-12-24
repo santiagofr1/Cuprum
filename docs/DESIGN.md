@@ -129,6 +129,11 @@ docs/DESIGN.md            this file
 
 Copper drawn as a shape (`gr_*` with its net, `fp_*` without one) is copper of the model too (`BoardModel.drawings`).
 
+How pads join zones is in the model too: `Zone.connect` (`thermal`, `solid`, `none`, `tht`), its gap, spoke width and drawn outline; on a
+pad, `connect`, `gap` and `spoke_width` when it, or for `connect` its footprint, overrides the zone (the pad wins over the footprint); and
+`BoardModel.min_spokes` from `min_resolved_spokes` of the `.kicad_pro`, 2 without one. The spoke angle is not read: the spokes are measured
+on the filled copper.
+
 Known limit: a text on a solder mask or copper layer counts as a solid box around it.
 
 `tests/test_reader_parity.py` compares the result with KiCad's own library, where it is installed, on every test board and on boards with all the
@@ -137,7 +142,8 @@ pad shapes, rotations, sides and kinds of via: the copper of each net and layer 
 ## Snapshots
 
 `cuprum.sh snapshot <project> -o board.cuprum` writes what Cuprum reads from a project (board model and netlist, no paths) to a zip:
-`snapshot.json` (format version), `model.json`, `geometry.bin` (WKB) and `netlist.json`. Opening that file works like opening a project, with no
+`snapshot.json` (format version), `model.json`, `geometry.bin` (WKB) and `netlist.json`. Format 2 added how pads join zones; a file of
+format 1 still opens, and the thermal reliefs check skips it because it cannot know. Opening that file works like opening a project, with no
 KiCad installed; the declared values are read from the `cuprum.toml` next to it, which is not inside. The checks that work on the KiCad files
 (DRC, ERC, fab rules, SPICE, kicad-happy) have the need `kicad_files` and are skipped with that reason. The same board always gives the same file.
 
@@ -978,7 +984,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Current | Power tree | what `power_tree.build` could and could not compute (see "Power tree") | fail on errors, warn on anything not computed |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
-| Current | Thermal reliefs | spokes of pads in a current path: solver current vs spoke capacity | ≤ 1 |
+| Current | Thermal reliefs | the spokes filled around every pad joined with thermal relief, any net, and the current of the pad against what they carry (see "Thermal reliefs") | at least the project's minimum of spokes (warn; fail with no spoke, track or via); current / IPC-2221 capacity ≤ 1 (warn > 0.8) |
 | Current | Fusing | Onderdonk on the same sections: the current of each one, scaled to `fault_amps`, must not fuse its width x copper thickness in 1 s | survives |
 | Voltage | DC drop | solver: drop between injections, loss in W | drop ≤ 2 % of v_max (warn) |
 | Voltage | Voltage budget | per load of the power tree and scenario: the voltage between its supply and ground pads after accuracy, copper (supply and return) and series links, with remote sense (see "Voltage budget") | ≥ tolerance / v_min; warn when not evaluated, info without a limit |
@@ -1004,6 +1010,27 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
 | History | Changes | compares each check that ran with the newest earlier run in which that same check ran (status not `notrun`), walking back over them; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (by their id, see "Results"; one accepted since then counts as none of them). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+
+## Thermal reliefs (checks/reliefs.py)
+
+A relief is one pad number of one part that a zone of its net joins with thermal relief on some layer (the zone's mode, the footprint's or
+the pad's override). **Measuring**: in a band inside the gap (from 0.02 mm off the pad to 0.8 of the gap) each separate piece of copper of
+the net that goes from the pad outwards is a bridge, and its width is its area over the depth of the band. Pour in it makes it a spoke;
+otherwise it is a track or drawn copper (never wider than the track). A spoke that crosses the band at a slant measures wider: up to 1.45
+times the set width it counts as set. Pour over more than 70 % of the band is a solid connection. Spokes of all layers add up.
+
+**Starved** (any net): fewer spokes than `min_spokes` and no solid connection. A warning when a spoke, a track or a via in the pad still
+connects it, an error otherwise. KiCad's `starved_thermal` says nothing about a pad with no spoke, so the two lists differ.
+
+**Current**: a pad the cases name takes the sum of their injections in the worst scenario, compared with IPC-2221 (`copper_rise_c`, the
+layer's thickness and k) of all its bridges plus the vias in the pad. A plated hole no case names takes what the DC solution passes through
+it, compared layer by layer (the layers are in series). The resistance of the bridges across the gap and the drop are given, and above 0.8
+a solid connection or wider spokes are suggested. IPC-2221 is for long conductors: on a spoke as short as the gap the capacity is
+conservative, and the messages say so. Every other pad of a net with cases is taken to draw nothing, and a net of kind power, ground or
+switching without any case has no pad current: one info finding per net says so and gives what its weakest relief carries.
+
+Limits: a pad joined solid on one layer and with relief on another is not compared for a current the cases give it; the copper past the
+spokes is not looked at (the current density check does that), so a spoke into a dead end still counts.
 
 ## Solvers
 

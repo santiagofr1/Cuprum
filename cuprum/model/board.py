@@ -85,6 +85,11 @@ class Via:
 class Zone:
     net: str
     filled: Dict[str, BaseGeometry]     # per copper layer
+    connect: Optional[str] = None       # how it joins the pads of its net: thermal, solid, none or tht (thermal reliefs on
+                                        # through-hole pads, solid on the others); None: not known (an older snapshot)
+    gap: float = 0.0                    # of a thermal relief
+    spoke_width: float = 0.0            # as set; what was filled is in `filled`
+    outline: BaseGeometry = field(default_factory=Polygon)       # as drawn
 
 
 @dataclass(frozen=True)
@@ -107,6 +112,9 @@ class Pad:
     drill: XY                           # (0, 0) without a hole; a slot has two sizes
     shapes: Dict[str, BaseGeometry]     # copper per layer, in stack order
     openings: Dict[str, BaseGeometry] = field(default_factory=dict)    # solder mask opening per outer copper layer
+    connect: Optional[str] = None       # its own way of joining zones (values of Zone.connect), or its footprint's; None: the zone's
+    gap: Optional[float] = None         # of its thermal relief, when it is not the zone's
+    spoke_width: Optional[float] = None
 
     @property
     def id(self):
@@ -150,6 +158,7 @@ class BoardModel:
     footprints: Tuple[Footprint, ...] = ()
     mask_drawings: Dict[str, BaseGeometry] = field(default_factory=dict)    # outer copper layer -> drawings, texts, zones on its mask
     drawings: Tuple[Drawing, ...] = ()      # on copper layers
+    min_spokes: int = 2                     # a thermal relief with fewer is starved (a setting of the project)
 
     def __post_init__(self):
         self._index = None              # (net, layer) -> {kind: [shapes]}

@@ -22,6 +22,8 @@ import numpy as np
 from shapely.ops import unary_union
 
 from .. import power_tree
+from ..engine import keys
+from ..engine.store import MISS
 from ..solvers import dc
 from . import Check, Finding, Result, fmt, register
 from .maps import arrows, overlay
@@ -133,7 +135,14 @@ def _solve(ctx, net, injections, triangles):
     for i in injections:
         at[i.label] = replace(i, amps=at[i.label].amps + i.amps) if i.label in at else i
     order = sorted(at.values(), key=lambda i: (i.amps, i.label))
-    return dc.solve(ctx.board, net, order, ctx.stack, progress=ctx.progress, stop=ctx.stop, triangles=triangles)
+    # kept like the solutions of the cases: it is worked out again only when the copper or the currents change
+    key = keys.fingerprint("return", keys.code_version(), ctx.raw.board.net_hash(net), net, ctx.stack, triangles,
+                           [[i.label, i.amps, i.point, [p.shapes for p in i.pads]] for i in order])
+    res = ctx.store.get(key)
+    if res is MISS:
+        res = dc.solve(ctx.board, net, order, ctx.stack, progress=ctx.progress, stop=ctx.stop, triangles=triangles)
+        ctx.store.put(key, res)
+    return res
 
 
 def _contributors(ctx, loads, net, scenario, cases):

@@ -458,7 +458,8 @@ def test_edits_in_every_tab_write_the_file(app):
     assert data["environment"] == {"ambient_c": 40, "airflow": "forced", "air_speed_ms": 2, "copper_rise_c": 10,
                                    "fab": "generic", "copper_um": {"B.Cu": 35, "F.Cu": 35},
                                    "plane_edge_mm": 0.5, "stitch_mm": 3, "stub_mm": 3, "pair_mismatch_mm": 1,
-                                   "pair_uncoupled_mm": 5}
+                                   "pair_uncoupled_mm": 5, "sense_area_mm": 2, "return_offset_mv": 10,
+                                   "return_offset_pct": 1}
     assert data["corners"] == {"copper_tolerance_pct": 0, "ambient_max_c": 60, "current_factor": 1, "resistivity_factor": 1}
     nets = data["nets"]                                    # "Confirm all visible" wrote down what was proposed
     assert len(nets) == 22 and nets["/V_Load"] == {"kind": "power", "v_max": 60} and nets["/SP1"] == {"kind": "power"}

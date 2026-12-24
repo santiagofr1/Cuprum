@@ -652,12 +652,85 @@ def pairs_expected():
     return dict(length_p_mm=p_len, length_n_mm=n_len, gap_mm=d["gap"], uncoupled_mm=10 + 2 * (d["detour"] - 0.2) + 2 * 0.855 * 2 ** 0.5)
 
 
+# ---------------------------------------------------------------------------------------------- ground_return
+def ground_return_dims():
+    return dict(strip_w=5.0, sense=(40.0, 70.0), fan_x=55.0, motor_a=8.0, fan_a=2.0)
+
+
+def _ground_return(name, ok):
+    d = ground_return_dims()
+    sw, cy = d["strip_w"], 30.0
+    toml = _toml('''
+[sources.input]
+supply = ["J1.1"]
+ground = ["J2.1"]
+volts = 12
+
+[loads.motor]
+supply = ["J3.1"]
+ground = ["J4.1"]
+amps = %g
+
+[loads.fan]
+supply = ["J5.1"]
+ground = ["J6.1"]
+amps = %g
+''' % (d["motor_a"], d["fan_a"]))
+    p = _P(name, 110, 60, toml=toml)
+    for ref, value, x, y, net in (("J1", "IN", 10.5, 10, "+12V"), ("J3", "MOTOR", 100.5, 10, "+12V"), ("J5", "FAN", d["fan_x"], 10, "+12V"),
+                                  ("J2", "IN_GND", 10.5, cy, "GND"), ("J4", "MOTOR_GND", 100.5, cy, "GND"),
+                                  ("J6", "FAN_GND", d["fan_x"], cy, "GND")):
+        p.add(ref, "Conn_01x01", "TestPad_Rect_1x5mm", value, x, y, nets={"1": net})
+    for net, y in (("+12V", 10), ("GND", cy)):
+        p.zone(net, "F.Cu", _box(10, y - sw / 2, 101, y + sw / 2), connect="solid", name=f"{net} strip")
+    p.add("J7", "Conn_01x02", HEADER, "ADC", 54, 52, rot=90, nets={"1": "/ADC_IN", "2": "/VREF"})
+    for ref, x, net, pin in (("R2", d["sense"][0], "/ADC_IN", "1"), ("R3", d["sense"][1], "/VREF", "2")):
+        r = p.add(ref, "R", "R_0805_2012Metric", "10k", 0, 0, rot=90, nets={"1": "GND", "2": net})
+        # ground pad on the strip, the signal pad above it; the twin has both parts below, on a spur that carries no current
+        gy = cy + 12 if ok else cy - 1.6
+        r.x, r.y = x - r.pad_xy("1")[0], gy - r.pad_xy("1")[1]
+        sx, sy = x, gy - 2 * (gy - r.y)
+        jx, jy = p.parts["J7"].pad_xy(pin)
+        if ok:
+            p.track(net, "F.Cu", [(sx, sy), (sx, sy - 1.5)], 0.3)
+            p.via(net, sx, sy - 1.5)
+        else:
+            p.track(net, "F.Cu", [(sx, sy), (sx, cy - 6)], 0.3)
+            p.via(net, sx, cy - 6)
+        start = (sx, sy - 1.5) if ok else (sx, cy - 6)
+        p.track(net, "B.Cu", [start, (sx, 46), (jx, 46), (jx, jy)], 0.3)
+    if ok:      # one spur from one point of the strip
+        x1, x2 = d["sense"]
+        p.track("GND", "F.Cu", [(x1, cy + 12), (x1, cy + 14), (x2, cy + 14), (x2, cy + 12)], 0.5)
+        p.track("GND", "F.Cu", [(62, cy), (62, cy + 14)], 0.5)
+    return p
+
+
+def ground_return():
+    return _ground_return("ground_return", False)
+
+
+def ground_return_ok():
+    return _ground_return("ground_return_ok", True)
+
+
+def ground_return_expected():
+    """Between the two ground pads the strip carries both loads up to the pad of the fan and the motor alone beyond it."""
+    d = ground_return_dims()
+    r_per_mm = RHO * 1e-3 / (d["strip_w"] * 1e-3 * CU_UM * 1e-6)
+    x1, x2 = d["sense"]
+    motor = r_per_mm * (x2 - x1) * d["motor_a"] * 1e3
+    fan = r_per_mm * (d["fan_x"] - x1) * d["fan_a"] * 1e3
+    return dict(motor_mv=motor, fan_mv=fan, offset_mv=motor + fan, amps=d["motor_a"] + d["fan_a"])
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
                                  flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
                                  heat, tree, budget, relief, relief_ok, creepage, creepage_ok, split, split_ok, plane_edge,
-                                 plane_edge_ok, layer_change, layer_change_ok, stubs, stubs_ok, pairs, pairs_ok)}
+                                 plane_edge_ok, layer_change, layer_change_ok, stubs, stubs_ok, pairs, pairs_ok,
+                                 ground_return, ground_return_ok)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
             "plane": plane_expected, "tree": tree_expected, "budget": budget_expected,
             "relief": relief_expected, "creepage": creepage_expected, "split": split_expected,
             "plane_edge": plane_edge_expected, "layer_change": layer_change_expected, "stubs": stubs_expected,
-            "pairs": pairs_expected}
+            "pairs": pairs_expected, "ground_return": ground_return_expected}

@@ -100,6 +100,11 @@ class Environment:
     stub_mm: _num("Longest stub tolerated on a fast net, mm.", _FINITE_MIN, ge=0) = None
     pair_mismatch_mm: _num("Largest length difference between the two nets of a differential pair, mm.", _FINITE_MIN, ge=0) = None
     pair_uncoupled_mm: _num("Longest length of a differential pair that may run uncoupled, mm.", _FINITE_MIN, ge=0) = None
+    sense_area_mm: _num("Margin around the analog nets and their parts that makes the sensing area, mm.", _FINITE_MIN, ge=0) = None
+    return_offset_mv: _num("Largest voltage the power return may put between the grounds of two sensing parts, mV.",
+                           _FINITE_MIN, ge=0) = None
+    return_offset_pct: _num("The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies.",
+                            _FINITE_MIN, ge=0) = None
     proposed: Proposed = _proposed()
 
 

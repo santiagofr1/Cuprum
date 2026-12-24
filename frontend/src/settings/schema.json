@@ -161,6 +161,21 @@
       "minimum": 0,
       "type": "number"
     },
+    "return_offset_mv": {
+      "description": "Largest voltage the power return may put between the grounds of two sensing parts, mV.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "return_offset_pct": {
+      "description": "The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "sense_area_mm": {
+      "description": "Margin around the analog nets and their parts that makes the sensing area, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
     "stitch_mm": {
       "description": "Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",
       "minimum": 0,

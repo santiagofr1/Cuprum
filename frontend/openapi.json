@@ -1128,6 +1128,15 @@
           "plane_edge_mm": {
             "$ref": "#/components/schemas/NumberValue"
           },
+          "return_offset_mv": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "return_offset_pct": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "sense_area_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
           "stitch_mm": {
             "$ref": "#/components/schemas/NumberValue"
           },
@@ -1145,7 +1154,10 @@
           "stitch_mm",
           "stub_mm",
           "pair_mismatch_mm",
-          "pair_uncoupled_mm"
+          "pair_uncoupled_mm",
+          "sense_area_mm",
+          "return_offset_mv",
+          "return_offset_pct"
         ],
         "title": "Environment",
         "type": "object"
@@ -3888,6 +3900,24 @@
             },
             "title": "Proposed",
             "type": "array"
+          },
+          "return_offset_mv": {
+            "description": "Largest voltage the power return may put between the grounds of two sensing parts, mV.",
+            "minimum": 0,
+            "title": "Return Offset Mv",
+            "type": "number"
+          },
+          "return_offset_pct": {
+            "description": "The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies.",
+            "minimum": 0,
+            "title": "Return Offset Pct",
+            "type": "number"
+          },
+          "sense_area_mm": {
+            "description": "Margin around the analog nets and their parts that makes the sensing area, mm.",
+            "minimum": 0,
+            "title": "Sense Area Mm",
+            "type": "number"
           },
           "stitch_mm": {
             "description": "Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",

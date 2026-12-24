@@ -39,6 +39,9 @@ WHERE = {
         "stub_mm": "Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice).",
         "pair_mismatch_mm": "Layout guide of the interface or the datasheet of the transceiver; 1 when nobody says (Cuprum's own choice).",
         "pair_uncoupled_mm": "Layout guide of the interface; 5 when nobody says (Cuprum's own choice).",
+        "sense_area_mm": "Design rule of the user; 2 when nobody says (Cuprum's own choice).",
+        "return_offset_mv": "Error budget of the measurement (resolution of the ADC, offset of the amplifier); 10 when nobody says (Cuprum's own choice).",
+        "return_offset_pct": "Accuracy wanted of the current measurement; 1 when nobody says (Cuprum's own choice).",
         "copper_um": "Fab order or stackup sheet (1 oz = 35 µm); only when the board file does not say it right.",
     },
     "Corners": {

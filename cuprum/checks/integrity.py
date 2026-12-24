@@ -224,6 +224,47 @@ def _fab_limits(ctx, fab):
     return lim, prov
 
 
+# DRC types the fab rules use that a project may have set to ignore: in the temporary copy they are on again
+FAB_SEVERITIES = {"silk_over_copper": "warning", "hole_clearance": "error"}
+ACTUAL = re.compile(r"actual (\d+(?:[.,]\d+)?)")
+PAD_OF = re.compile(r"[Pp]ad(?: (\S+))?(?: \[[^\]]*\])? of (\S+)")
+
+
+def _switch_on(pro):
+    try:
+        data = json.loads(pro.read_text(encoding="utf-8") or "{}")
+        data.setdefault("board", {}).setdefault("design_settings", {}).setdefault("rule_severities", {}).update(FAB_SEVERITIES)
+    except (OSError, ValueError, AttributeError):
+        return                          # KiCad decides what to do with it
+    pro.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _silk_findings(violations, prov):
+    """One finding per footprint whose pads have silkscreen too close, instead of one per stroke and pad."""
+    groups = collections.defaultdict(list)
+    for v in violations:
+        items = v.get("items") or []
+        found = [(m.group(2), it) for it in items if (m := PAD_OF.search(it.get("description", "")))]
+        ref, item = found[0] if found else ("", items[-1] if items else {})
+        actual = ACTUAL.search(v.get("description", ""))
+        groups[ref].append((float(actual.group(1).replace(",", ".")) if actual else 0.0, item.get("pos") or {}, v))
+    out = []
+    for ref, hits in sorted(groups.items()):
+        gap, pos, worst = min(hits, key=lambda h: h[0])
+        name = ref or "vias and mask drawings"
+        near = "over an opening" if gap <= 0 else f"{fmt(gap)} mm from one"
+        where = {"x": round(pos["x"], 3), "y": round(pos["y"], 3)} if pos else {}
+        if ref:
+            where["refs"] = [ref]
+        limit = re.search(r"clearance (\d+(?:[.,]\d+)?) mm", worst.get("description", ""))
+        least = fmt(float(limit.group(1).replace(",", "."))) if limit else "?"
+        text = (f"{name}: silkscreen closer than {least} mm to its solder mask openings in {len(hits)} place(s), "
+                f"the worst {near} (rule 'fab: silkscreen to pad')")
+        out.append(Finding("warning", text, where, prov, {"type": "silk_over_copper", "rule_id": "fab.silk",
+                                                          "components": [ref] if ref else [], "places": len(hits)}))
+    return out
+
+
 def _fab(ctx):
     fab = ctx.env("fab")
     lim, copper_prov = _fab_limits(ctx, fab)
@@ -232,22 +273,35 @@ def _fab(ctx):
     with tempfile.TemporaryDirectory() as tmp:
         folder = _copy(ctx.project, tmp)
         (folder / f"{ctx.project.pcb.stem}.kicad_dru").write_text(rules)   # replaces the project rules for this run only
+        _switch_on(folder / f"{ctx.project.pcb.stem}.kicad_pro")
         report = _drc_json(ctx, folder, False, Path(tmp) / "fab.json")
     prov = [ctx.env_prov("fab", "fab rule set"), ctx.prov(f"cuprum/fab/{fab}.kicad_dru + cuprum/fab_rules.py", "default")] + copper_prov
-    findings, counts = [], collections.Counter()
+    findings, counts, silk = [], collections.Counter(), []
     for _, v in _items(report):
         if "rule 'fab:" not in v.get("description", "") or v.get("severity") not in SEV:
             continue
+        if v["type"] in ("silk_overlap", "silk_edge_clearance"):    # the fabs publish the distance to pads only
+            continue
+        if v["type"] == "silk_over_copper":
+            silk.append(v)
+            continue
         findings.append(_finding(v, prov))
         counts[v["type"]] += 1
+    grouped = _silk_findings(silk, prov)
+    findings += grouped
+    if grouped:
+        counts["silk_over_copper"] = len(silk)
+    unchecked = fab_rules.unchecked(fab, len(ctx.board.layers))
+    unknown = f"; not checked, {fab} publishes no value: {', '.join(unchecked)}" if unchecked else ""
     guessed = [n for n in ctx.stack.names if ctx.stackup_entry(n)["source"] == "default"]
     assumed = (f"; copper weight assumed on {', '.join(guessed)} ({fmt(ctx.stackup_entry(guessed[0])['value'])} um: neither "
                "in the board stackup nor declared), and heavier copper has stricter limits" if guessed else "")
+    data = {"fab": fab, "limits": lim, "unchecked": unchecked}
     if not findings:
-        return Result("pass", f"meets the {fab} fab rules{assumed}", [], [], {"fab": fab, "limits": lim})
+        return Result("info" if unchecked else "pass", f"meets the {fab} fab rules{assumed}{unknown}", [], [], data)
     summary = f"{len(findings)} violations of the {fab} rules (" + ", ".join(f"{t} x{n}" for t, n in counts.most_common(6)) + ")"
-    return Result("fail" if any(f.severity == "error" for f in findings) else "warn", summary + assumed, findings, [],
-                  {"fab": fab, "counts": dict(counts), "limits": lim})
+    return Result("fail" if any(f.severity == "error" for f in findings) else "warn", summary + assumed + unknown, findings, [],
+                  {**data, "counts": dict(counts)})
 
 
 SQUARE_COS = 0.05          # |cos| below this is a right angle; cos above it, an acute one

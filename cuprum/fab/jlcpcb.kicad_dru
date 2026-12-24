@@ -8,7 +8,9 @@
 # 0.254 mm (2 oz or more).
 # Via hole to hole 0.2 mm, pad hole to hole 0.45 mm, copper to routed edge >= 0.2 mm, NPTH >= 0.5 mm,
 # silkscreen line width 0.15 mm, text height 1.0 mm (40 mil).
-# The page gives no hole-to-copper figure, so none is checked here.
+# Read again 2026-12-24 (same page): hole to copper "Via hole to Track" 0.2, "PTH to Track" 0.28, "NPTH to Track" 0.2,
+# "Inner layer via hole to copper" 0.2, "Inner layer PTH pad hole to copper" 0.3 mm; "Pad To Silkscreen" 0.15 mm.
+# On the outer layers the page speaks of tracks only, so pads and pours are not checked against holes there.
 # The annular ring rules and the per-layer track/space rules are appended by cuprum/fab_rules.py.
 (rule "fab: min track width"
   (constraint track_width (min 0.1mm)))
@@ -34,3 +36,22 @@
 (rule "fab: silkscreen text width"
   (constraint text_thickness (min 0.15mm))
   (condition "A.Layer == 'F.Silkscreen' || A.Layer == 'B.Silkscreen'"))
+(rule "fab: via hole to track"
+  (constraint hole_clearance (min 0.2mm))
+  (condition "A.Type == 'Via' && B.Type == 'Track'"))
+(rule "fab: PTH hole to track"
+  (constraint hole_clearance (min 0.28mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && B.Type == 'Track'"))
+(rule "fab: NPTH to track"
+  (constraint hole_clearance (min 0.2mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'NPTH, mechanical' && B.Type == 'Track'"))
+(rule "fab: inner layer via hole to copper"
+  (layer inner)
+  (constraint hole_clearance (min 0.2mm))
+  (condition "A.Type == 'Via'"))
+(rule "fab: inner layer PTH hole to copper"
+  (layer inner)
+  (constraint hole_clearance (min 0.3mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole'"))
+(rule "fab: silkscreen to pad"
+  (constraint silk_clearance (min 0.15mm)))

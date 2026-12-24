@@ -32,7 +32,9 @@ An electronic load of 14.5 A / 60 V: two MOSFETs in linear mode (Q1, Q2), a 20 m
 over-current and over-temperature comparators, a 16 bit ADC (U3), a fan driver and a 12 V -> 5 V -> 3.3 V supply (U16, U5). The
 circuits are the usual datasheet ones (MP2307 buck with its 0.925 V reference divider, TL431 reference, AMS1117 linear regulator,
 LM393 open collector comparators, INA180 current sense amplifier, ADS1115 on I2C with 4k7 pull-ups); the values are plausible,
-not a design to build. The copper is made by hand where it matters (the 60 V band on both layers, the shunt pours, the switch
+not a design to build. The silkscreen outlines of its
+test footprints cross their pads: the project ignores that in the DRC, and Fab rules and Acid traps report what the fab
+would. The copper is made by hand where it matters (the 60 V band on both layers, the shunt pours, the switch
 node) and by the grid router of `boardgen/router.py` elsewhere. There is no stackup block, no `cuprum.toml` (the tests write their
 own) and the outline is 120 x 90 mm.
 

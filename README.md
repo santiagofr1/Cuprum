@@ -183,7 +183,7 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
 
 | Group | What it looks at |
 |---|---|
-| Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less and tracks lying on each other, and a stackup that is missing or differs from the declared copper |
+| Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less and tracks lying on each other, solder mask bridges, copper slivers and acid traps, and a stackup that is missing or differs from the declared copper |
 | Current | current density of the real copper, vias, thermal reliefs, fusing, and the capacity of each power net |
 | Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B), creepage and clearance across isolation barriers (IEC 60664-1) |
 | Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |

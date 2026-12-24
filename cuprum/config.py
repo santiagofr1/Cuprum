@@ -12,7 +12,7 @@ from .infer_currents import propose_pads
 from .infer_parts import part_power
 from .infer_volts import NEAR, resistive
 from .model import settings_file
-from .model.settings import (Airflow, CurrentCase, Declared, Environment, Fab, HeatsinkSettings, NetSettings, PartSettings,  # noqa: F401
+from .model.settings import (Airflow, CurrentCase, Declared, Environment, Fab, HeatsinkSettings, NetSettings, PartSettings, source_of,  # noqa: F401
                              declared_from_dict, names)
 from .values import WHY_WHAT_IF, Value, fmt, stated
 
@@ -225,6 +225,16 @@ def _worst_power(inf, ref, currents, tree) -> Value:
     return best
 
 
+def rating(declared, ref, part, key):
+    """(Value, citation or "") of the rating `key` (v_rated or p_rated_w) of a part: cuprum.toml, else what `part` (its
+    PartInfo) says."""
+    d = declared.parts.get(ref)
+    value = getattr(d, key) if d is not None else None
+    if value is None:
+        return (part.rated_volts if key == "v_rated" else part.rated_watts), ""
+    return Value(value, source_of(d, key), "cuprum.toml"), (d.cite or {}).get(key, "")
+
+
 def is_heatsinked(declared, ref, part) -> bool:
     """Does the part shed its heat on a heatsink: declared, else what `part` (its PartInfo) says."""
     d = declared.parts.get(ref)
@@ -337,7 +347,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
                "theta_cs": _pick(d, "theta_cs", Value()),
                "sink": _pick(d, "sink", Value(ref, "default", "its own heatsink, named after the part")),
                "t_max_c": _pick(d, "t_max_c", p.t_max_c),
-               "rated_volts": p.rated_volts.to_dict(), "rated_watts": p.rated_watts.to_dict(),
+               "rated_volts": _pick(d, "v_rated", p.rated_volts), "rated_watts": _pick(d, "p_rated_w", p.rated_watts),
                "soa": d.soa if d and d.soa else []}
         parts.append(row)
     parts.sort(key=lambda r: (not r["candidate"], r["ref"]))

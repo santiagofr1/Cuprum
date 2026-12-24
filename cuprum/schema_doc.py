@@ -83,6 +83,10 @@ WHERE = {
         "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve.",
         "height_mm": "Datasheet package drawing (maximum height, leads bent as mounted) or the mechanical model. The symbol field "
                      "`Cuprum_Height` says the same; absent, the 3D model of the footprint is measured.",
+        "v_rated": "Datasheet, \"Absolute maximum ratings\": V_DS, V_CEO, V_R (stand-off of a TVS) or the rated voltage. It wins "
+                   "over the `Cuprum_Vmax` field. `import-datasheets` takes it from a kicad-happy extraction.",
+        "p_rated_w": "Datasheet: the power rating at an ambient like that of the board (not the one with the case held at 25 °C).",
+        "cite": "Where each value you wrote is read: document, page, figure or table.",
     },
     "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is.",
                          "side": "Mechanical design: ask the user. The front when absent.",
@@ -193,8 +197,9 @@ def tables() -> str:
         out += [f"### {title}", ""]
         if "proposed" in node["properties"]:
             keys = settings.proposable(cls)
-            every = keys == settings.names(cls)
-            out += [f"`proposed` may name {'any of these keys' if every else ' and '.join(f'`{k}`' for k in keys)}.", ""]
+            every = keys == [k for k in settings.names(cls) if k != "cite"]
+            out += [f"`proposed` may name {'any of these keys' if every else ' and '.join(f'`{k}`' for k in keys)}"
+                    f"{' but `cite`' if every and 'cite' in settings.names(cls) else ''}.", ""]
         out += ["| Key | Value | Meaning and unit | Where to find it |", "| --- | --- | --- | --- |"]
         for key, value in node["properties"].items():
             if key == "proposed":

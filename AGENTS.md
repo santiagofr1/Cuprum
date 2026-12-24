@@ -44,6 +44,10 @@ no KiCad.
    If the project has a KiPI setup (`<board>.kipi-setup.yml`), `python -m cuprum import-kipi <project> FILE` writes its power tree as proposed
    values, keeping what the file already says, and lists what it could not translate. Check those values like your own.
 2. **Read the datasheets** of the parts that matter: sources, regulators, loads, transistors, shunts, connectors.
+   When the project has extractions of the kicad-happy `datasheets` skill (`datasheets/extracted/`),
+   `python -m cuprum import-datasheets <project>` writes the ratings they hold as proposed values, each with its page in
+   `cite`, keeping every value the file or a symbol field already gives. A part is matched by its `MPN` field (or its
+   value) and the `mpn` of the extraction. It does not import SOA: the format has none.
 3. **Write** `cuprum.toml`, every value in `proposed`.
 4. **Validate**: `python -m cuprum validate <project>`. Neither it nor `list` changes the project (only `kicad-cli`
    may leave its local `.kicad_prl`). It exits with 1 on errors, printed as
@@ -162,7 +166,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 
 ### [parts.REF]
 
-`proposed` may name any of these keys.
+`proposed` may name any of these keys but `cite`.
 
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
@@ -176,6 +180,9 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `sense_ref` | text | Of a shunt: the ground pad (REF.NUM) its low side is measured from. | Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad. |
 | `soa` | list of list of number ≥ 0 | DC safe operating area from the datasheet: [V, A] points. | Datasheet, figure "Safe operating area": points [V_DS, I_D] of the DC curve. |
 | `height_mm` | number ≥ 0 | Height of the part above its side of the board, mm. | Datasheet package drawing (maximum height, leads bent as mounted) or the mechanical model. The symbol field `Cuprum_Height` says the same; absent, the 3D model of the footprint is measured. |
+| `v_rated` | number > 0 | Voltage the part is rated for, V. | Datasheet, "Absolute maximum ratings": V_DS, V_CEO, V_R (stand-off of a TVS) or the rated voltage. It wins over the `Cuprum_Vmax` field. `import-datasheets` takes it from a kicad-happy extraction. |
+| `p_rated_w` | number > 0 | Power the part is rated for, W. | Datasheet: the power rating at an ambient like that of the board (not the one with the case held at 25 °C). |
+| `cite` | table of text | Where the value of a key comes from, by key. | Where each value you wrote is read: document, page, figure or table. |
 
 ### [heatsinks.NAME]
 

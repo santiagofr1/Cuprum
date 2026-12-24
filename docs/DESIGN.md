@@ -260,7 +260,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 | `compare(a, b)` | new, fixed and still problems by finding id (the rule of History); checks not run in both are listed apart |
 | `report()`, `resistance(a, b, maps)`, `snapshot(path)` | |
 | `bug_report(path, board)` | the zip of "Logs and bug reports" |
-| `list_board()`, `validate()`, `import_kipi(path)` | `agents.py` and `kipi.py` |
+| `list_board()`, `validate()`, `import_kipi(path)`, `import_datasheets(folder)` | `agents.py`, `kipi.py` and `datasheets.py` |
 | `kicad_status()`, `show_in_kicad(id, run)`, `mark_in_kicad(run)`, `clear_kicad_markers()` | "KiCad (kicad.py, kicad_plugin/)" |
 
 **Patches** (`settings_patch.py`) have the structure of the file without `[run]` and `[[accept]]`: named tables are merged by
@@ -418,7 +418,7 @@ port).
 ## Command line (cli.py, legacy.py)
 
 `cli.py` is a Typer application with one subcommand per action: `open`, `run`, `snapshot`, `report`, `resistance`, `list`,
-`validate`, `import-kipi`, `export`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
+`validate`, `import-kipi`, `import-datasheets`, `export`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
 `@app.command` (`plugin` will be a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
 a command or `--help`, the arguments go to `legacy.py`, the argparse parser of the single-command forms (`cuprum [PROJECT]
 [--run|--snapshot FILE|--list|...]`), which calls the same actions. So a folder called like a command must be given as `./run` or
@@ -435,7 +435,7 @@ to `-o FILE`; 2 when there is no run or the run cannot give the table.
 
 `run --watch` is described in "Run on save".
 
-Exit codes: 0; 1 a check that ran fails (`--fail-on warn`: or warns), or `validate` / `import-kipi` find errors; 2 wrong usage or
+Exit codes: 0; 1 a check that ran fails (`--fail-on warn`: or warns), or `validate` / `import-kipi` / `import-datasheets` find errors; 2 wrong usage or
 the command could not be carried out; 130 interrupted. The old forms keep their own: 1 for any of these (2 for what argparse
 refuses).
 
@@ -1003,9 +1003,10 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
 | Thermal | Junction | parts heating the board: board temperature under the part + P·θjb; without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
-| Parts | Resistor power | P (declared or I²R of the scenario) vs rating (field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
-| Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |
-| Parts | Semiconductor voltage | largest \|Δ v_max\| among the pins of diodes, transistors and regulators vs a rating from a field (`Cuprum_Vmax`, `Vmax`, `Voltage`; never from the value); TVS: warning when the net exceeds its stand-off; no rating: info listing | error above, warning above 0.8 × |
+| Parts | Resistor power | P (declared or I²R of the scenario) vs rating (`p_rated_w`, field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
+| Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (`v_rated`, value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |
+| Parts | Semiconductor voltage | largest \|Δ v_max\| among the pins of diodes, transistors and regulators vs `v_rated` or a rating from a field (`Cuprum_Vmax`, `Vmax`, `Voltage`; never from the value); TVS: warning when the net exceeds its stand-off; no rating: info listing | error above, warning above 0.8 × |
+| Parts | Semiconductor power | power of every other part with `p_rated_w` (declared or computed, per scenario) against it, not derated for the temperature | error above, warning above 0.5 ×; warn when the power is unknown |
 | Parts | SOA | declared [V, A] points (log-log line; flat below the first point, nothing allowed above the last): V = largest \|Δ v_max\| among the pins, I = largest \|sum of injections\| at a pad over the scenario's cases; MOSFETs above 1 W without a SOA get an info | inside |
 | Switching | Hot loop | for every switching regulator from `infer`: the input capacitor is the capacitor between the regulator VIN net and a ground net with the shortest copper path to the VIN pin. Loop = cap VIN pad → regulator VIN pin → regulator ground pin or exposed pad → cap ground pad, each leg the shortest path along that net's copper (Dijkstra on a 0.1 mm raster of a window around the regulator, all layers, vias count their barrel length, 8 neighbours); area = `Polygon(path points).buffer(0).area` of the projected path (legs on different layers still enclose the magnetic area). Overlay: the path as an SVG polygon + polyline. No input capacitor: info "no input capacitor found for U16" | warn > 50 mm², fail > 150 mm² |
 | Switching | Switch node proximity | minimum distance from each switching net (any layer) to each analog net (any layer); finding at the closest points; info list of the closest otherwise; copper area of each switch node per layer | warn < 5 mm; warn above 100 mm² of switch node copper on a layer |
@@ -1256,6 +1257,26 @@ the hole's pad when it has one, else `chassis_v` (0 V by default, said in the re
 is that of IPC-2221B Table 6-1, B2 (uncoated: the solder mask under a screw head is not taken as insulation) or B1 inside. A
 hole without a declared head is checked at the barrel alone and warned; a net without a voltage closer than 0.6 mm is warned.
 The hole is taken as round (a slot by its long side), and component bodies under a screw head are not looked at.
+
+## Part data from datasheets (datasheets.py, #88)
+
+`cuprum import-datasheets PROJECT [--dir DIR]` and `POST /api/import-datasheets` (Setup, tab Parts; only the folder of the
+project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in `datasheets/extracted/<part number>.json`
+(its schema 1.0). Nothing is fetched, no key is needed and no check reads those files: the checks see the toml.
+
+- **Match**: the part number is the first of the fields `MPN`, `Manufacturer Part Number`, `Mfr/Mfg Part Number`, `Part Number`,
+  `MFR PN` of the symbol, else its value; `source.mpn` of the file must be the same. DNP parts are left out. A file whose PDF
+  (`datasheets/<name of source.local_path>`) no longer has `source.sha256` is left out; without the PDF it is used and the
+  citation says it was not checked.
+- **Values** (never `typ` for a rating, only `high` or `medium` confidence, the most conservative of the entries):
+  `v_rated` from `vds_max`, `vceo_max` or `vr_max` (a TVS: only an entry that says VRWM; a zener: none) or `VIN_max` of a
+  regulator; `p_rated_w` from `power_dissipation` or `PD`, leaving out the entries given for a case temperature or a heatsink;
+  `t_max_c` from `tj_max`; `theta_jc` (heatsinked parts) or `theta_jb` (the others), the highest.
+- **Writing**: values go to `[parts.REF]` as `proposed`, with `cite.<key>` (manufacturer, part number, revision, page,
+  section, parameter, conditions, confidence, file). A key that `cuprum.toml` has, or that the symbol gives (a field, or a
+  rating in its value), is kept and the difference reported. Changing a value drops its citation.
+- **Not imported**: the SOA (the format has no field for the figure), capacitor ratings (the skill has no capacitor block) and
+  anything of distributor APIs.
 
 ## Solvers
 

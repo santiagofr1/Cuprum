@@ -7,8 +7,9 @@ import tempfile
 from pathlib import Path
 
 from ..schematic import parse_value
+from ..config import rating
 from . import Check, Finding, Result, fmt, register
-from .parts import part_where
+from .parts import cited, part_where
 from .thermal_data import derate_factor
 
 MIN_MODELLED = 0.9
@@ -121,12 +122,13 @@ def _op_result(ctx, deck, volts, amps, missing):
     res = resistor_powers(deck, lower)
     for r in res:
         part = ctx.inferred.parts.get(r["ref"])
-        if part and part.rated_watts.known:
-            allowed = part.rated_watts.value * derate_factor(ctx.env("ambient_c"))
+        rated, cite = rating(ctx.declared, r["ref"], part, "p_rated_w") if part else (None, "")
+        if rated and rated.known:
+            allowed = rated.value * derate_factor(ctx.env("ambient_c"))
             if r["p_w"] > allowed:
                 findings.append(Finding("warning", f"{r['ref']} dissipates {fmt(r['p_w'], 3)} W in the SPICE operating point, "
                                         f"above its derated rating of {fmt(allowed, 3)} W", part_where(ctx, r["ref"]),
-                                        [ctx.prov(f"rating of {r['ref']}", part.rated_watts.source)], r))
+                                        [ctx.prov(f"rating of {r['ref']}" + cited(cite), rated.source)], r))
     for n in ctx.merged["nets"]:
         v, vmax = lower.get(n["name"].lower()), n["v_max"]["value"]
         if v is not None and vmax and n["kind"]["value"] == "power" and abs(v) > vmax * 1.001:
@@ -182,6 +184,7 @@ def _sims(ctx):
 
 register(
     Check("circuit.spice", "Circuit", "SPICE operating point", ["schematic", "kicad_files", "kicad_cli"], _op, cost="slow",
-          inputs=("project.files", "tool.kicad_cli", "tool.ngspice", "board", "netlist", "inferred", "settings.nets", "settings.environment"), corners=True),
+          inputs=("project.files", "tool.kicad_cli", "tool.ngspice", "board", "netlist", "inferred", "settings.nets", "settings.environment",
+                  "settings.parts"), corners=True),
     Check("circuit.sims", "Circuit", "User simulations", [], _sims, cost="slow"),
 )

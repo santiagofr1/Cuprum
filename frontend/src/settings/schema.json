@@ -398,6 +398,13 @@
     }
   },
   "TomlPartSettings": {
+    "cite": {
+      "description": "Where the value of a key comes from, by key.",
+      "type": "object",
+      "values": {
+        "type": "string"
+      }
+    },
     "heatsink": {
       "description": "The part sheds its heat on a heatsink, not into the board.",
       "type": "boolean"
@@ -405,6 +412,11 @@
     "height_mm": {
       "description": "Height of the part above its side of the board, mm.",
       "minimum": 0,
+      "type": "number"
+    },
+    "p_rated_w": {
+      "description": "Power the part is rated for, W.",
+      "exclusiveMinimum": 0,
       "type": "number"
     },
     "power_w": {
@@ -441,6 +453,11 @@
     "theta_jc": {
       "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
       "minimum": 0,
+      "type": "number"
+    },
+    "v_rated": {
+      "description": "Voltage the part is rated for, V.",
+      "exclusiveMinimum": 0,
       "type": "number"
     }
   },

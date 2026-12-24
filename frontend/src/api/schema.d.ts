@@ -110,6 +110,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/import-datasheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Datasheets
+         * @description Write to cuprum.toml the ratings of <project>/datasheets/extracted, marked as proposed; the folder is not chosen
+         *     by the client.
+         */
+        post: operations["import_datasheets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/infer": {
         parameters: {
             query?: never;
@@ -932,6 +953,13 @@ export interface components {
             proposed: string[];
             /** Scenario */
             scenario: string;
+        };
+        /** DatasheetImport */
+        DatasheetImport: {
+            /** Imported */
+            imported: number;
+            /** Report */
+            report: string;
         };
         /**
          * DeclaredSettings
@@ -2510,6 +2538,13 @@ export interface components {
          */
         TomlPartSettings: {
             /**
+             * Cite
+             * @description Where the value of a key comes from, by key.
+             */
+            cite?: {
+                [key: string]: string;
+            };
+            /**
              * Heatsink
              * @description The part sheds its heat on a heatsink, not into the board.
              */
@@ -2519,6 +2554,11 @@ export interface components {
              * @description Height of the part above its side of the board, mm.
              */
             height_mm?: number;
+            /**
+             * P Rated W
+             * @description Power the part is rated for, W.
+             */
+            p_rated_w?: number;
             /**
              * Power W
              * @description Power the part dissipates, W.
@@ -2564,6 +2604,11 @@ export interface components {
              * @description Thermal resistance junction to case, K/W (heatsinked parts).
              */
             theta_jc?: number;
+            /**
+             * V Rated
+             * @description Voltage the part is rated for, V.
+             */
+            v_rated?: number;
         };
         /**
          * RegulatorSettings
@@ -3158,6 +3203,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Errors"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    import_datasheets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasheetImport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Unauthorized */

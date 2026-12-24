@@ -849,6 +849,25 @@
         "title": "CurrentCase",
         "type": "object"
       },
+      "DatasheetImport": {
+        "additionalProperties": false,
+        "properties": {
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "report": {
+            "title": "Report",
+            "type": "string"
+          }
+        },
+        "required": [
+          "imported",
+          "report"
+        ],
+        "title": "DatasheetImport",
+        "type": "object"
+      },
       "DeclaredSettings": {
         "additionalProperties": false,
         "description": "A whole cuprum.toml.",
@@ -4616,6 +4635,14 @@
         "additionalProperties": false,
         "description": "[parts.REF]: one part.",
         "properties": {
+          "cite": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Where the value of a key comes from, by key.",
+            "title": "Cite",
+            "type": "object"
+          },
           "heatsink": {
             "description": "The part sheds its heat on a heatsink, not into the board.",
             "title": "Heatsink",
@@ -4625,6 +4652,12 @@
             "description": "Height of the part above its side of the board, mm.",
             "minimum": 0,
             "title": "Height Mm",
+            "type": "number"
+          },
+          "p_rated_w": {
+            "description": "Power the part is rated for, W.",
+            "exclusiveMinimum": 0,
+            "title": "P Rated W",
             "type": "number"
           },
           "power_w": {
@@ -4688,6 +4721,12 @@
             "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
             "minimum": 0,
             "title": "Theta Jc",
+            "type": "number"
+          },
+          "v_rated": {
+            "description": "Voltage the part is rated for, V.",
+            "exclusiveMinimum": 0,
+            "title": "V Rated",
             "type": "number"
           }
         },
@@ -5681,6 +5720,65 @@
           }
         },
         "summary": "Put Config"
+      }
+    },
+    "/api/import-datasheets": {
+      "post": {
+        "description": "Write to cuprum.toml the ratings of <project>/datasheets/extracted, marked as proposed; the folder is not chosen\nby the client.",
+        "operationId": "import_datasheets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasheetImport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Import Datasheets"
       }
     },
     "/api/infer": {

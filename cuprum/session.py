@@ -18,7 +18,7 @@ from typing import Any, NamedTuple, Optional
 
 from shapely.geometry import Point
 
-from . import agents, bug_report, compare, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch, trust
+from . import agents, bug_report, compare, datasheets, export, kicad, kipi, picker, power_tree, resistance, results, settings_patch, trust
 from . import log as session_log
 from .board import board_facts
 from .board_json import board_to_json
@@ -812,6 +812,12 @@ class Session:
     def validate(self):
         """Is cuprum.toml right for this board (agents.validate_project). Writes nothing."""
         return agents.validate_project(self._need_project())
+
+    def import_datasheets(self, folder=None):
+        """Add to cuprum.toml the ratings of the datasheet extractions, marked as proposed (datasheets.import_datasheets)."""
+        project = self._need_project()
+        with self.toml_lock:
+            return datasheets.import_datasheets(project, folder)
 
     def import_kipi(self, path):
         """Add to cuprum.toml the power tree of a KiPI setup, marked as proposed (kipi.import_setup)."""

@@ -2,7 +2,7 @@
 forms (`cuprum PROJECT --run`) are still read, by legacy.py.
 
 Exit codes: 0 done and nothing to report; 1 the board or cuprum.toml has problems (`run`: findings at or above
---fail-on; `validate`, `import-kipi`: errors in the file); 2 the command could not be carried out (wrong usage, a project
+--fail-on; `validate`, `import-kipi`, `import-datasheets`: errors in the file); 2 the command could not be carried out (wrong usage, a project
 that cannot be read, a file that cannot be written); 130 interrupted."""
 import contextlib
 import json
@@ -360,6 +360,21 @@ def import_kipi(session, path):
     return FINDINGS if check["errors"] or check["power_tree_errors"] else OK
 
 
+def import_datasheets(session, folder=None):
+    """Write the ratings of the datasheet extractions into cuprum.toml, then validate it."""
+    from . import agents, datasheets
+    try:
+        result = session.import_datasheets(folder)
+        check = session.validate()
+    except datasheets.DatasheetError as e:
+        raise Failure(str(e)) from None
+    except Exception as e:  # a board that cannot be read
+        raise Failure(f"could not import into {session.project.pcb}: {e}") from None
+    print(datasheets.report(result))
+    print(agents.report(check))
+    return FINDINGS if check["errors"] or check["power_tree_errors"] else OK
+
+
 def make_bug_report(session, output=None, board=False):
     """The zip to attach to a bug report."""
     from . import bug_report
@@ -499,6 +514,14 @@ def import_kipi_command(project: Project,
                         setup: Annotated[str, typer.Argument(metavar="FILE", help="<board>.kipi-setup.yml")]):
     """Add the power tree of a KiPI setup to cuprum.toml, marked as proposed."""
     _with_project(import_kipi, project, setup)
+
+
+@app.command("import-datasheets")
+def import_datasheets_command(project: Project,
+                              folder: Annotated[Optional[str], typer.Option(
+                                  "--dir", metavar="DIR", help="extractions; default: <project>/datasheets/extracted")] = None):
+    """Add part ratings from kicad-happy datasheet extractions to cuprum.toml, marked as proposed with their source."""
+    _with_project(import_datasheets, project, folder)
 
 
 @app.command("bug-report")

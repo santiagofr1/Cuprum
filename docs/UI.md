@@ -47,6 +47,8 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
   unlocks ("Fan current (J2): unlocks Thermal map and DC drop on +12V"). The step nav shows the count.
 - **Parts, Nets, Loads, Heatsinks**: spreadsheet-style tables (#91), one row per item, a chip per value;
   pasting a range from a spreadsheet fills cells.
+- **Parts** also has **Import from datasheets** (#88) and, per part, a **Rating** row: rated voltage and power with
+  their chips and the citation of each imported value.
 - **Stackup**: cross-section to scale, copper exaggerated, every layer with thickness, material, εr,
   conductivity and provenance; "Use the board's stackup" unticked turns it into a what-if (#44, #94).
 - **Isolation**: the board and equipment values of `[insulation]`, and one box per barrier of

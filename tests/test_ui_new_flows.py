@@ -104,7 +104,7 @@ def test_picker_flow(page, app):
     page.wait_for_selector("#picker", state="hidden", timeout=60000)
     wait_board(page, "Load")
     assert page.title() == "Cuprum · Load"
-    assert page.locator(".work > nav button").count() == 3 and page.get_by_role("tab").count() == 10
+    assert page.locator(".work > nav button").count() == 3 and page.get_by_role("tab").count() == 11
     assert not page.errors, page.errors
 
 

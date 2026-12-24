@@ -193,6 +193,10 @@ class PartSettings:
     soa: Annotated[List[SoaPoint], Field(description="DC safe operating area from the datasheet: [V, A] points."),
                    Msg("Must be a list of [V, A] pairs ≥ 0")] = None
     height_mm: _length("Height of the part above its side of the board, mm.") = None
+    v_rated: _num("Voltage the part is rated for, V.", "Must be above {gt}", gt=0) = None
+    p_rated_w: _num("Power the part is rated for, W.", "Must be above {gt}", gt=0) = None
+    cite: Annotated[Dict[str, str], Field(description="Where the value of a key comes from, by key."),
+                    Msg("Must be a table {{key = text}}")] = None
     proposed: Proposed = _proposed()
 
 
@@ -403,7 +407,7 @@ def names(cls):
 
 
 def proposable(cls):
-    return ["injections", "fault_amps"] if cls is CurrentCase else names(cls)
+    return ["injections", "fault_amps"] if cls is CurrentCase else [k for k in names(cls) if k != "cite"]
 
 
 @lru_cache(maxsize=None)

@@ -288,6 +288,11 @@ class MountingHole(Model):
     head_mm: NumberValue
 
 
+class DatasheetImport(Model):
+    imported: int                                   # values written to cuprum.toml, marked as proposed
+    report: str                                     # what was written, kept and left out, and why
+
+
 class PadProposal(Model):
     pad: str
     dir: int

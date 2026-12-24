@@ -208,7 +208,17 @@ export function unmark(draft: Draft, path: Path): void {
   if (!t.proposed.length) delete t.proposed;
 }
 
+// the citation of a datasheet value goes with the value it was of
+function dropCite(draft: Draft, path: Path): void {
+  if (path[0] !== "parts") return;
+  const cite = draft.parts[String(path[1])]?.cite as Record<string, string> | undefined;
+  if (!cite) return;
+  delete cite[String(path[2])];
+  if (!Object.keys(cite).length) delete draft.parts[String(path[1])].cite;
+}
+
 export function setPath(draft: Draft, path: Path, value: unknown): void {
+  if (getPath(draft, path) !== value) dropCite(draft, path);
   unmark(draft, path);
   let o = draft as unknown as Node;
   path.slice(0, -1).forEach((k, i) => {
@@ -219,6 +229,7 @@ export function setPath(draft: Draft, path: Path, value: unknown): void {
 }
 
 export function unsetPath(draft: Draft, path: Path): void {
+  dropCite(draft, path);
   unmark(draft, path);
   const parent = getPath(draft, path.slice(0, -1)) as Node | undefined;
   if (parent) delete parent[path[path.length - 1]];

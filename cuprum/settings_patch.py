@@ -56,6 +56,10 @@ class _Merge:
                 del new[key]
             else:
                 new[key] = value
+            if key != "cite" and key in (new.get("cite") or {}):          # the citation was of the old value
+                new["cite"] = {k: v for k, v in new["cite"].items() if k != key}
+                if not new["cite"]:
+                    del new["cite"]
             if key in marks:
                 marks.remove(key)
             if value is not None and self.proposed and key in allowed:

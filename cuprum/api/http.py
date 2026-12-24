@@ -348,6 +348,28 @@ def create_app(session, token, port, stopping=lambda: False, key=None):
                 return error(400, str(e))
         return reply(session.watch_status())
 
+    # ---- user rules: trusting them is the person's action, shown the files first ----
+    @app.get("/api/rules", dependencies=project, responses=_gives(m.Rules, 409))
+    def get_rules():
+        return reply(session.rules())
+
+    @app.post("/api/rules/trust", dependencies=project, responses=_gives(m.Rules, 400, 409),
+              openapi_extra=_takes("TrustRequest"))
+    def trust_rules(body: bytes = Depends(raw_body)):
+        digest = (_parsed(body) or {}).get("digest")
+        if not isinstance(digest, str):
+            return error(400, 'The body must be {"digest": that of the files shown}')
+        try:
+            return reply(session.trust_rules(digest))
+        except Conflict as e:
+            return reply({"error": str(e), "conflict": True}, 409)
+        except (ValueError, OSError) as e:
+            return error(400, str(e))
+
+    @app.delete("/api/rules/trust", dependencies=project, responses=_gives(m.Rules, 409))
+    def untrust_rules():
+        return reply(session.untrust_rules())
+
     # ---- results ----
     @app.get("/api/results", dependencies=project, responses=_gives(list[m.RunInfo], 409))
     def get_history():

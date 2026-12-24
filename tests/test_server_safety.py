@@ -328,8 +328,7 @@ def slow(loaded, monkeypatch):
                     ctx.progress("working")
         return Result("pass", "done")
     checks = [Check("assembly.slow", "Assembly", "Slow", [], run_slow)] + [c for c in all_checks() if c.id == "history.changes"]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: checks)
     return types.SimpleNamespace(store=store, port=port, folder=folder, state=state)
 
 

@@ -257,6 +257,7 @@ cuprum run PROJECT [--mode quick|full] [--only ...] [--skip ...] [--format text|
 cuprum snapshot PROJECT -o board.cuprum
 cuprum report PROJECT [-o FILE]
 cuprum resistance|list|validate|import-kipi PROJECT ...
+cuprum trust PROJECT [--yes] [--revoke]     # the user rules of the project (docs/RULES.md)
 cuprum mcp [PROJECT]
 cuprum bug-report [PROJECT] [-o FILE] [--board]
 cuprum plugin install [--dir FOLDER]

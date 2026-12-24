@@ -392,6 +392,25 @@ class PlannedCheck(Model):
     last_elapsed_s: Optional[float]
     objects: Optional[Literal["nets", "parts", "pins"]]  # what a [filters] table chooses from; null: it cannot be filtered
     coverage: Optional[Coverage]                    # null when it cannot be filtered or lacks its data
+    blocked: Optional[str]                          # why it does not run: a user rule that is not trusted
+
+
+class RuleFile(Model):
+    name: str                                       # in cuprum_rules/
+    check: Optional[str]                            # its check id; null: a helper of the rules
+    text: str                                       # what would run; hidden characters written out
+
+
+class Rules(Model):
+    folder: str
+    digest: Optional[str]                           # send it back to trust these files; null: none, or they cannot be
+    trusted: bool
+    problem: Optional[str]                          # why they cannot be trusted
+    files: List[RuleFile]
+
+
+class TrustRequest(Model):
+    digest: str                                     # of the files that were shown
 
 
 class SelectionRequest(Model):
@@ -717,4 +736,4 @@ class KiCadCleared(Model):
 
 
 # what no route names by itself: request bodies (read by hand, for the messages) and events
-EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, KiCadMarkRequest, AcceptRequest, ProgressEvent, CheckEvent, DoneEvent)
+EXTRA = (OpenRequest, SelectionRequest, RunRequest, WatchRequest, BugReportRequest, ResistanceRequest, KiCadShowRequest, KiCadMarkRequest, AcceptRequest, TrustRequest, ProgressEvent, CheckEvent, DoneEvent)

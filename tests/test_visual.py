@@ -202,3 +202,24 @@ def test_report(page, app, tmp_path):
     page.goto(path.as_uri())
     page.wait_for_selector("#report .check-block")
     check(page, "report", mask=(".meta",))
+
+
+def test_rules(page, tmp_path):
+    """The rule files of a project, before they are trusted."""
+    folder = tmp_path / "Load"
+    copy_load(folder, TOML5)
+    (folder / "cuprum_rules").mkdir()
+    (folder / "cuprum_rules" / "power_width.py").write_text(
+        '"""Power tracks are wide enough."""\nfrom cuprum import rules\n\nAPI = 1\nTITLE = "Power track width"\n\n\n'
+        'def check(board):\n    return [rules.warning(f"{t.net}: {t.width:g} mm", net=t.net)\n'
+        '            for t in board.tracks() if t.width < 0.5]\n')
+    srv = make_server(Session.open(folder), 8996)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        open_app(page, f"http://127.0.0.1:{srv.server_address[1]}")
+        page.click("#rules-btn")
+        page.wait_for_selector("#rules-trust")
+        check(page, "rules")
+    finally:
+        srv.shutdown()
+        srv.server_close()

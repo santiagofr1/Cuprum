@@ -76,8 +76,7 @@ def test_tracebacks_are_logged_without_paths(person, tmp_path, monkeypatch):
     def broken(ctx):
         raise KeyError(f"{ctx.raw.project.dir}/thing of {PERSON}")
     made = [Check("assembly.broken", "Assembly", "Broken", [], broken)]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: made)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: made)
     log.start()
     Session.open(copy_board(person, "strip")).run().wait(60)
     text = logs(tmp_path)

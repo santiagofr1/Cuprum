@@ -146,7 +146,7 @@ is built from its components.
 | #47 Reference plane, stubs, differential pairs | |
 | #84 Return of high currents across the board | uses the power tree |
 | #48 Filters to scope each rule | |
-| #46 User rules as checks | public check API |
+| #46 User rules as checks | public check API: docs/RULES.md |
 | #33 Assembled board clearance (A6/A7) | |
 | #34 Local convection and radiation coefficient | |
 | #35 Via barrel loss as heat | |

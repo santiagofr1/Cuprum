@@ -18,9 +18,11 @@
     goTo: "Go to Setup",
     close: "Close",
     unmatched: "; a pattern of its filter matches nothing",
+    notTrusted: "Not run: its rule is not trusted",
+    rules: "Read the rule files",
   };
 
-  let { onsetup }: { onsetup: (tab: number) => void } = $props();
+  let { onsetup, onrules }: { onsetup: (tab: number) => void; onrules: () => void } = $props();
 
   let open = $state(false);
   let root = $state.raw<HTMLDivElement>();
@@ -28,10 +30,10 @@
   let top = $state(0);
 
   const on = $derived(selectedIds(review.plan, review.pending));
-  const selectable = $derived(review.plan.filter((c) => c.selectable));
+  const selectable = $derived(review.plan.filter((c) => c.selectable && !c.blocked));
   const picked = $derived(estimate(review.plan, on));
   const missing = $derived([...new Map(review.plan.flatMap((c) => c.missing).map((m) => [m.need, m])).values()]);
-  const ids = (list: PlannedCheck[]) => list.filter((c) => c.selectable).map((c) => c.id);
+  const ids = (list: PlannedCheck[]) => list.filter((c) => c.selectable && !c.blocked).map((c) => c.id);
   const ticked = (list: string[]) => list.filter((id) => on.has(id)).length;
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked;
 
@@ -91,11 +93,12 @@
             </label>
           {:else}{group}{/if}
         </h3>
+        {#if group === "Rules"}<button type="button" id="picker-rules" onclick={() => { open = false; onrules(); }}>{STRINGS.rules}</button>{/if}
         {#each checks as c (c.id)}
           <div class="check" data-check={c.id}>
             <label>
-              <input type="checkbox" data-box={c.id} checked={!c.selectable || on.has(c.id)}
-                disabled={!c.selectable || review.running} title={c.selectable ? undefined : STRINGS.always}
+              <input type="checkbox" data-box={c.id} checked={!c.selectable || (!c.blocked && on.has(c.id))}
+                disabled={!c.selectable || !!c.blocked || review.running} title={c.selectable ? undefined : STRINGS.always}
                 onchange={(e) => review.choose([c.id], checked(e))} />
               <span>{c.title}</span>
               {#if c.last_elapsed_s !== null}<span class="time muted mono">{STRINGS.estimate(seconds(c.last_elapsed_s))}</span>{/if}
@@ -103,7 +106,8 @@
             {#if c.coverage && c.objects}
               <p class="muted note" data-coverage={c.id}>{coverageText(c.coverage, c.objects)}{c.coverage.unmatched.length ? STRINGS.unmatched : ""}</p>
             {/if}
-            {#if review.mode === "quick" && c.selectable && !c.quick}<p class="muted note">{STRINGS.notQuick}</p>{/if}
+            {#if c.blocked}<p class="muted note" data-blocked={c.id}>{STRINGS.notTrusted}</p>{/if}
+            {#if review.mode === "quick" && c.selectable && !c.blocked && !c.quick}<p class="muted note">{STRINGS.notQuick}</p>{/if}
             {#each c.missing as m (m.need)}
               <p class="muted note">{m.message} ({c.has_fallback ? STRINGS.fallback : STRINGS.skipped})</p>
             {/each}

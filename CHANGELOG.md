@@ -17,6 +17,10 @@
 
 ### Added
 
+- User rules: checks written in Python in `cuprum_rules/*.py` next to the project, with a public API (`cuprum.rules`,
+  docs/RULES.md). They show up in the Run list, the report, the history, the exports and the filters as the group Rules, and
+  run in a process of their own with a time limit. They run only after you read and trust the files on your computer
+  (`cuprum trust`, or Rules in the web page); a change to them asks again.
 - Filters per check: `[filters."check.id"]` with `include` and `exclude` patterns over net name, kind and net class,
   and over reference, value and symbol field, edited in Setup, tab Checks. The checks picker says how many nets, parts or
   pins each check covers; results say what was left out, and a filter that leaves nothing is skipped, not passed.

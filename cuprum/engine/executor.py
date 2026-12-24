@@ -84,7 +84,8 @@ def _parallel(tasks, contexts, checks, on_start, on_done, pool):
             on_start(t)
             pool.send(t)
             waiting.remove(t)
-        quick = next((t for t in ready if not t.slow), None)
+        held = any(t.slow for t in waiting)        # a rule takes a while: the workers get their tasks first
+        quick = next((t for t in ready if not t.slow and not (t.local and held)), None)
         if quick:
             waiting.remove(quick)
             on_start(quick)

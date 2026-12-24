@@ -220,6 +220,8 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/watch` | run on save: `{enabled, mode, run_id, running, board, error, modified}` (`modified`: when the board, a sheet or `cuprum.toml` was last written); `run_id` is the last run of the project, started by anyone, and `board` changes when the board was read again |
 | PUT | `/api/watch` | body `{enabled, mode: "quick" \| "full"}` (quick by default): turns run on save on or off, returns the same |
 | POST | `/api/bug-report` | body `{board: bool}` (false by default): the bug report zip as a download; 409 for `board` without a project |
+| GET | `/api/rules` | the rule files of the project, as they would run, their digest and whether they are trusted |
+| POST, DELETE | `/api/rules/trust` | body `{digest}`: trust what was shown (409 when the files changed since); DELETE stops trusting |
 | GET | `/api/results` | the runs kept, newest first: `[{id, version, project, started, elapsed_s, mode, counts}]` |
 | GET | `/api/results/<id>` | a whole run in one JSON, maps included (`latest` is the newest one, here and below); 404 when there is none |
 | GET | `/api/results/<id>/summary` | the run without findings (`n_findings: {severity: n}` in each row) nor pictures |
@@ -1052,6 +1054,20 @@ left out, and a pattern that matches none of the objects is a warning. When the 
 run and is `skipped`. History does not count as fixed a finding about something now left out. The key of a filtered result
 also takes its patterns and what they choose; the key of the others does not change. `GET /api/checks` gives each check its
 `objects` and `coverage` (`{covered, total, unmatched}`).
+
+### User rules (checks/user.py, trust.py, rules.py, rules_child.py, #46)
+
+`checks.checks_of(project)` is `all_checks()` plus one Check `user.<file>` of group Rules for each `cuprum_rules/*.py` whose
+name starts with a letter (the others are helpers). `trust.read` takes the bytes of the folder once; the digest of them is
+compared with `trusted_rules.json` in the data folder of the user (D24). Not trusted: the Check has `blocked`, and its row is
+`notrun` with `data.untrusted`; it is never imported, nor parsed. Trusted: `API`, `TITLE`, `OBJECTS`, `QUICK` and `TIMEOUT_S`
+are read with `ast`; running it pickles the sources and a `rules.Board` to a temporary folder and starts `rules_child` with
+`Context.run_process` (cancel and time limit kill the process group). It answers in JSON. Findings get the rule file, and the
+kind and `v_max` of their net, as provenance. The digest is part of the cache key (`Check.version`); `Check.local` keeps a
+rule out of the worker pool, which gets its tasks first. A rule is `slow` (not in the quick run) unless it says `QUICK`.
+
+Trusting: `Session.rules`, `trust_rules(digest)`, `untrust_rules`; `GET /api/rules`, `POST`/`DELETE /api/rules/trust`;
+`cuprum trust`; the Rules dialog of the top bar. The MCP server only says which rules did not run.
 
 ## Return current under sensing (checks/returncurrent.py)
 

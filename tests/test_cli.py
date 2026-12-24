@@ -25,8 +25,7 @@ def two_checks(monkeypatch):
         return Result("fail", "broken")
     checks = [Check("assembly.warn", "Assembly", "Warns", [], lambda ctx: Result("warn", "hm")),
               Check("assembly.bad", "Assembly", "Bad", [], noisy)]
-    for module in ("cuprum.runner", "cuprum.checks", "cuprum.session"):
-        monkeypatch.setattr(f"{module}.all_checks", lambda: checks)
+    monkeypatch.setattr("cuprum.checks.all_checks", lambda: checks)
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@
   import { scales } from "../../scales/store.svelte";
   import { review, type Mode } from "../../review/store.svelte";
   import CheckPicker from "./CheckPicker.svelte";
+  import RulesDialog from "./RulesDialog.svelte";
 
   const STRINGS = {
     modeName: "Run mode",
@@ -22,6 +23,8 @@
     download: "Download report",
     latest: (t: string) => `Latest result: ${t}`,
     whatIf: "What-if",
+    rules: "Rules",
+    untrusted: "Rules not trusted",
   };
 
   let { onsetup }: { onsetup: (tab: number) => void } = $props();
@@ -40,6 +43,10 @@
     return q ? `/api/report?${q}` : "/api/report";
   };
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked;
+
+  let rulesDialog: RulesDialog;
+  const hasRules = $derived(review.plan.some((c) => c.group === "Rules"));
+  const untrusted = $derived(review.plan.some((c) => c.blocked));
 </script>
 
 <div class="run">
@@ -60,7 +67,13 @@
     </button>
   {/if}
   <span id="run-msg" class="muted" role="status">{review.message}</span>
-  <CheckPicker {onsetup} />
+  <CheckPicker {onsetup} onrules={() => void rulesDialog.show()} />
+  {#if hasRules}
+    <button type="button" id="rules-btn" class={{ untrusted }} onclick={() => void rulesDialog.show()}>
+      {untrusted ? STRINGS.untrusted : STRINGS.rules}
+    </button>
+  {/if}
+  <RulesDialog bind:this={rulesDialog} />
   <label class="watch" title={STRINGS.watchHint}>
     <input type="checkbox" id="watch-box" checked={review.watch.enabled}
       onchange={(e) => review.setWatch(checked(e), review.watch.mode)} />
@@ -94,4 +107,5 @@
     border: 1px solid var(--line); border-radius: 6px; font: inherit; }
   #run-msg, #board-state, #run-progress { font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
   #run-msg:empty { display: none; }
+  #rules-btn.untrusted { color: var(--warn); border-color: var(--warn); }
 </style>

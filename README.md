@@ -62,6 +62,12 @@ The first run creates a `.venv` and installs `requirements.txt`. The page opens 
 (`/?token=...`): open it, once per browser, if the page was not opened for you; without it nothing is served. The picker searches for projects, lists
 the recent ones and browses folders.
 
+### Your own rules
+
+Checks written in Python next to the project (`cuprum_rules/*.py`) show up like the built-in ones. They are programs, so
+they run only after you read them and trust them on your computer (`cuprum trust PROJECT`, or in the page). See
+[docs/RULES.md](docs/RULES.md).
+
 ### Reporting a bug
 
 "Report a bug" in the page, or `cuprum bug-report [project]`, writes a zip with the logs of the last five sessions, the

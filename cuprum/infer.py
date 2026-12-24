@@ -197,6 +197,7 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         "air_speed_ms": Value(0, "default", "natural convection"),
         "copper_rise_c": Value(10, "default", "allowed copper temperature rise"),
         "fab": Value("generic", "default", "generic fab rules"),
+        "assembly": Value("bare", "default", "no assembly declared"),
         "plane_edge_mm": Value(0.5, "default", "Cuprum's own choice, from no standard"),
         "stitch_mm": Value(3, "default", "Cuprum's own choice, from no standard"),
         "stub_mm": Value(3, "default", "Cuprum's own choice, from no standard"),

@@ -1,8 +1,26 @@
-"""Clearance by voltage: copper distance between nets against IPC-2221B Table 6-1. Inner layers use B1; outer layers use
-B2 (external, uncoated) towards copper that a solder mask opening exposes and B4 (permanent polymer coating) between
-coppers that are both under the mask."""
+"""Clearance by voltage: copper distance between nets against IPC-2221B Table 6-1. Inner layers use B1; outer layers of a
+bare board use B2 (external, uncoated) towards copper that a solder mask opening exposes and B4 (permanent polymer coating)
+between coppers that are both under the mask.
+
+[environment] assembly says the board has its parts soldered: the exposed pads of the fitted parts are then terminations
+(a lead or terminal is soldered there), judged by A6 (uncoated) or A7 (conformal coating):
+- termination to termination: A6 / A7;
+- termination to any other copper of the other net (under the mask or exposed): coated, A7; uncoated, the stricter of A6
+  and B2, as the other side is not a termination;
+- other exposed copper (vias, mask openings on tracks, pads without a fitted part) to the other net: B2, or A5 under a
+  conformal coating (edge connector contacts stay B2: they are not coated);
+- two coppers under the mask: B4, as on the bare board.
+
+The standard is not free to read. The values are those of a public picture of Table 6-1,
+https://resources.altium.com/p/using-an-ipc-2221-calculator-for-high-voltage-design
+and agree in every cell with three transcriptions:
+https://www.protoexpress.com/blog/importance-pcb-line-spacing-creepage-clearance/
+https://www.ema-eda.com/ema-resources/blog/pcb-clearance-and-creepage-distance-table/
+https://qodexpcb.com/tools/clearance-calculator
+Above 500 V the per-volt value of each column is added, for each volt over 500, to the 301-500 V value (worked example in the
+first page; the same in https://trafolo.eu/calculators/pcb-conductor-spacing/). Voltages are DC or AC peak."""
 from shapely.geometry import MultiPolygon, Point
-from shapely.ops import nearest_points
+from shapely.ops import nearest_points, unary_union
 from shapely.strtree import STRtree
 
 
@@ -16,29 +34,35 @@ BINS = [15, 30, 50, 100, 150, 170, 250, 300, 500]
 B1 = [0.05, 0.05, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.25]      # internal conductors
 B2 = [0.1, 0.1, 0.6, 0.6, 0.6, 1.25, 1.25, 1.25, 2.5]      # external, uncoated, sea level to 3050 m
 B4 = [0.05, 0.05, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.8]     # external, permanent polymer coating (solder mask)
-TABLES = {"B1": (B1, 0.0025), "B2": (B2, 0.005), "B4": (B4, 0.00305)}   # mm per volt above 500 V, added to the 301-500 V value
+A5 = [0.13, 0.13, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.8]     # external, conformal coating over the assembly
+A6 = [0.13, 0.25, 0.4, 0.5, 0.8, 0.8, 0.8, 0.8, 1.5]       # component terminations, uncoated, sea level to 3050 m
+A7 = [0.13, 0.13, 0.13, 0.13, 0.4, 0.4, 0.4, 0.8, 0.8]     # component terminations, conformal coating
+# column -> (values up to 500 V, mm per volt above 500 V)
+TABLES = {"B1": (B1, 0.0025), "B2": (B2, 0.005), "B4": (B4, 0.00305),
+          "A5": (A5, 0.00305), "A6": (A6, 0.00305), "A7": (A7, 0.00305)}
 WHY = {"B1": "B1 internal", "B2": "B2 external uncoated: copper exposed by a mask opening",
-       "B4": "B4 external coated: both coppers under solder mask"}
+       "B4": "B4 external coated: both coppers under solder mask",
+       "A5": "A5 external under conformal coating: copper exposed by a mask opening",
+       "A6": "A6 component termination uncoated, up to 3050 m", "A7": "A7 component termination with conformal coating"}
 PROV = "IPC-2221B Table 6-1"
 COATING = "B4 assumes the solder mask is a permanent coating"
+# [environment] assembly -> what the summary says of it
+ASSEMBLED = {"assembled": "assembled board without conformal coating: A6 on component terminations",
+             "assembled_coated": "assembled board with conformal coating: A7 on component terminations, which it must cover"}
 
 
-def _table(outer, coated):
-    return "B1" if not outer else "B4" if coated else "B2"
-
-
-def required_mm(delta_v, outer, coated=False):
-    """Minimum spacing (mm) between conductors with delta_v volts across them; `coated`: under the solder mask."""
-    table, per_v = TABLES[_table(outer, coated)]
+def required_mm(delta_v, column):
+    """Minimum spacing (mm) between conductors with delta_v volts across them, by a column of the table."""
+    table, per_v = TABLES[column]
     for edge, mm in zip(BINS, table):
         if delta_v <= edge:
             return mm
     return table[-1] + per_v * (delta_v - 500)
 
 
-def held_voltage(spacing_mm, outer, coated=False):
-    """Highest voltage a gap of spacing_mm holds by the same table."""
-    table, per_v = TABLES[_table(outer, coated)]
+def held_voltage(spacing_mm, column):
+    """Highest voltage a gap of spacing_mm holds by the same column."""
+    table, per_v = TABLES[column]
     best = 0.0
     for edge, mm in zip(BINS, table):
         if spacing_mm >= mm:
@@ -54,15 +78,55 @@ def _layer_geoms(ctx):
     return ctx.cache["layer_geoms"]
 
 
+def _solid(g):
+    """The polygons of a geometry: copper that only touches the edge of another leaves lines and slivers."""
+    return MultiPolygon([p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1e-6])
+
+
 def _exposed(ctx, layer, net):
     """Copper of a net on an outer layer that no solder mask covers."""
     key = ("exposed", layer, net)
     if key not in ctx.cache:
         if ("openings", layer) not in ctx.cache:
             ctx.cache[("openings", layer)] = ctx.board.mask_openings(layer)
-        g = _layer_geoms(ctx)[layer][net].intersection(ctx.cache[("openings", layer)])
-        # copper that only touches the edge of an opening leaves lines and slivers: not exposed
-        ctx.cache[key] = MultiPolygon([p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1e-6])
+        ctx.cache[key] = _solid(_layer_geoms(ctx)[layer][net].intersection(ctx.cache[("openings", layer)]))
+    return ctx.cache[key]
+
+
+def _assembly(ctx):
+    """The state of the assembled board ([environment] assembly), or None for the bare one."""
+    state = ctx.env("assembly")
+    return None if state == "bare" else state
+
+
+def _pad_openings(ctx, layer):
+    """({net: openings of the pads that get a part soldered}, {net: openings of edge connector contacts}) of a layer."""
+    key = ("pad openings", layer)
+    if key not in ctx.cache:
+        parts = ctx.netlist.components      # without a schematic nothing says which parts are fitted: all count
+        soldered, edge = {}, {}
+        for fp in ctx.board.footprints:
+            fitted = not parts or (fp.ref in parts and not parts[fp.ref].dnp)
+            for p in fp.pads:
+                if layer in p.openings and (p.kind == "edge" or fitted):
+                    (edge if p.kind == "edge" else soldered).setdefault(p.net, []).append(p.openings[layer])
+        ctx.cache[key] = tuple({n: unary_union(g) for n, g in found.items()} for found in (soldered, edge))
+    return ctx.cache[key]
+
+
+def _split(ctx, layer, net):
+    """(terminations, other exposed copper, edge contacts among it, all the copper but the terminations) of a net."""
+    key = ("split", layer, net)
+    if key not in ctx.cache:
+        soldered, edge = (d.get(net) for d in _pad_openings(ctx, layer))
+        exposed, copper = _exposed(ctx, layer, net), _layer_geoms(ctx)[layer][net]
+        term = _solid(exposed.intersection(soldered)) if soldered is not None else MultiPolygon()
+        other, rest = exposed, copper
+        if not term.is_empty:
+            cut = term.buffer(1e-4)      # or a sliver of the pad would stay along its edge
+            other, rest = _solid(exposed.difference(cut)), _solid(copper.difference(cut))
+        contacts = _solid(other.intersection(edge)) if edge is not None else MultiPolygon()
+        ctx.cache[key] = (term, other, contacts, rest)
     return ctx.cache[key]
 
 
@@ -74,24 +138,61 @@ def _exposed_gap(ctx, layer, a, b):
     return min(found, key=lambda x: x[0], default=None)
 
 
+def _options(ctx, layer, a, b):
+    """What has to hold between two nets on a layer: (distance, columns that all apply, geometry pair, exposed net or None),
+    the distance between the whole coppers first."""
+    geoms, outer = _layer_geoms(ctx)[layer], ctx.is_outer(layer)
+    out = [(geoms[a].distance(geoms[b]), ("B4" if outer else "B1",), (geoms[a], geoms[b]), None)]
+    if not outer:
+        return out
+    state = _assembly(ctx)
+    if state is None:
+        exp = _exposed_gap(ctx, layer, a, b)
+        return out + ([(exp[0], ("B2",), (exp[2], exp[3]), exp[1])] if exp else [])
+    coated = state == "assembled_coated"
+    split = {n: _split(ctx, layer, n) for n in (a, b)}
+
+    def add(columns, one, two, net):
+        if not one.is_empty and not two.is_empty:
+            out.append((one.distance(two), columns, (one, two), net))
+    add(("A7" if coated else "A6",), split[a][0], split[b][0], a)
+    for net, other in ((a, b), (b, a)):
+        term, bare, contacts, _rest = split[net]
+        add(("A7",) if coated else ("A6", "B2"), term, split[other][3], net)
+        add(("A5",) if coated else ("B2",), bare, geoms[other], net)
+        if coated:
+            add(("B2",), contacts, geoms[other], net)
+    return out
+
+
 def _judge(ctx, layer, a, b, dv):
     """The binding requirement of a pair: among the violated ones (else all), the lowest distance / requirement.
     Returns (row, geometry pair of that distance, exposed net or None)."""
-    geoms, outer = _layer_geoms(ctx)[layer], ctx.is_outer(layer)
-    d = geoms[a].distance(geoms[b])
-    options = [(d, required_mm(dv, outer, True), _table(outer, True), (geoms[a], geoms[b]), None)]
-    exp = _exposed_gap(ctx, layer, a, b) if outer else None
-    if exp:
-        options.append((exp[0], required_mm(dv, True), "B2", (exp[2], exp[3]), exp[1]))
+    options = []
+    for d, columns, pair, net in _options(ctx, layer, a, b):
+        table = max(columns, key=lambda c: required_mm(dv, c))
+        why = WHY[table] + "".join(f"; stricter than {c} here" for c in columns
+                                   if required_mm(dv, c) < required_mm(dv, table))
+        options.append((d, required_mm(dv, table), table, why, pair, net))
     bad = [o for o in options if o[0] < o[1] - 1e-3]
-    dist, need, table, pair, net = min(bad or options, key=lambda o: o[0] / o[1])
+    # A7 asks as much as B4 in some rows: on a tie the exposed copper is named, not the coppers under the mask
+    dist, need, table, why, pair, net = min(bad or options, key=lambda o: (round(o[0] / o[1], 6), bool(_assembly(ctx)) and o[5] is None))
+    exposed = min((o[0] for o in options[1:]), default=None)
     row = {"layer": layer, "a": a, "b": b, "delta_v": dv, "distance_mm": dist, "required_mm": need, "table": table,
-           "why": WHY[table], "gap_mm": d, "exposed_mm": exp[0] if exp else None}
+           "why": why, "gap_mm": options[0][0], "exposed_mm": exposed}
     return row, pair, net
 
 
 def _prov(ctx, outer):
-    return [ctx.prov(PROV, "default")] + ([ctx.prov(f"{COATING}; mask openings read from the board", "default")] if outer else [])
+    out = [ctx.prov(PROV, "default")]
+    if not outer:
+        return out
+    out.append(ctx.prov(f"{COATING}; mask openings read from the board", "default"))
+    if _assembly(ctx):
+        fitted = ("the exposed pads of the fitted parts of the schematic" if ctx.netlist.components
+                  else "every exposed pad (no schematic says which parts are fitted)")
+        out += [ctx.env_prov("assembly", "board assembly:"), ctx.prov(f"component terminations: {fitted}", "default")]
+    return out
 
 
 def _clearance(ctx):
@@ -119,7 +220,7 @@ def _clearance(ctx):
         findings.append(Finding("warning", f"voltage of {name} is missing: its distances to other nets are not checked",
                                 {"net": name}, [ctx.v_prov(name)]))
     top = max(vmax.values()) - min(vmax.values())
-    reach = max(required_mm(top, True), ADJACENT_MM) + 0.05
+    reach = max(*(required_mm(top, c) for c in TABLES), ADJACENT_MM) + 0.05
     unknown_seen = set()
     for layer, geoms in _layer_geoms(ctx).items():
         ctx.progress(f"Distances between nets in {layer}")
@@ -171,6 +272,7 @@ def _clearance(ctx):
     unknown = [f for f in findings if f.severity == "info" and f.message.startswith("voltage of ")]
     low = sum(1 for f in findings if f.severity == "warning") - len(missing)
     summary = (f"{checked} net pairs with more than {MIN_DELTA_V:g} V between them are close enough to matter, all meet {PROV}"
+               + (f" ({ASSEMBLED[_assembly(ctx)]})" if _assembly(ctx) else "")
                + (f" ({COATING})" if any(r["table"] == "B4" for r in rows) else "")
                + (f"; tightest at {fmt(worst * 100, 3)} % of the requirement" if worst else
                   "; no such pair is within the required distance anywhere"))
@@ -200,17 +302,17 @@ def _clearance_without(ctx):
         if best:
             d, a, b = best
             pa, pb = nearest_points(geoms[a], geoms[b])
-            outer = ctx.is_outer(layer)
-            exp = _exposed_gap(ctx, layer, a, b) if outer else None
-            table = _table(outer, not (exp and exp[0] <= d + 1e-3))     # is exposed copper part of this gap?
-            hv = held_voltage(d, outer, table == "B4")
+            # of what applies to this gap, the column that holds the least
+            hv, table = min(((held_voltage(d, c), c) for dist, columns, _pair, _net in reversed(_options(ctx, layer, a, b))
+                             if dist <= d + 1e-3 for c in columns), key=lambda x: x[0])          # a tie names the exposed copper
             rows.append({"layer": layer, "a": a, "b": b, "distance_mm": d, "holds_v": hv, "table": table, "why": WHY[table]})
             findings.append(Finding("info",
                 f"the smallest gap between nets in {layer} is {fmt(d, 3)} mm ({a} / {b}): it holds about {fmt(hv)} V by "
                 f"{PROV} ({WHY[table]})",
                 {"x": round((pa.x + pb.x) / 2, 3), "y": round((pa.y + pb.y) / 2, 3), "layer": layer, "net": a, "refs": [a, b]},
-                _prov(ctx, outer), {"distance_mm": d, "holds_v": hv, "table": table}))
-    return Result("info", "no net voltages: reporting how much the tightest gap of each layer holds",
+                _prov(ctx, ctx.is_outer(layer)), {"distance_mm": d, "holds_v": hv, "table": table}))
+    return Result("info", "no net voltages: reporting how much the tightest gap of each layer holds"
+                  + (f" ({ASSEMBLED[_assembly(ctx)]})" if _assembly(ctx) else ""),
                   findings, [], {"rows": rows})
 
 
@@ -218,5 +320,6 @@ def _copper_nets(ctx):
     return sorted(ctx.board.nets)
 
 
-register(Check("voltage.clearance", "Voltage", "Clearance by voltage", ["v_max"], _clearance, _clearance_without,
-               ("board", "settings.nets", "settings.stackup", "settings.accepted"), scope=filters.nets(_copper_nets)))
+INPUTS = ("board", "netlist", "settings.environment", "settings.nets", "settings.stackup", "settings.accepted")
+register(Check("voltage.clearance", "Voltage", "Clearance by voltage", ["v_max"], _clearance, _clearance_without, INPUTS,
+               scope=filters.nets(_copper_nets)))

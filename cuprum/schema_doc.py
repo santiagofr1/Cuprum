@@ -34,6 +34,8 @@ WHERE = {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
         "copper_rise_c": "Design requirement of the user; 10 when nobody says.",
         "fab": "Who manufactures the board: ask the user.",
+        "assembly": "Ask the user whether the clearances must hold with the parts soldered, and whether the assembly gets a "
+                    "conformal coating; bare when nobody says.",
         "plane_edge_mm": "Design rule of the user; 0.5 when nobody says (Cuprum's own choice).",
         "stitch_mm": "Design rule of the user; 3 when nobody says (Cuprum's own choice).",
         "stub_mm": "Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice).",

@@ -11,31 +11,45 @@ from cuprum.ingest import load_board
 from cuprum.infer import infer
 from cuprum.project import find_project
 from cuprum.runner import RunInput, make_context
-from cuprum.schematic import load_netlist
+from cuprum.schematic import Component, Netlist, load_netlist
 
 
 
 def test_table_values():
     volts = (15, 30, 50, 60, 100, 101, 150, 170, 250, 300, 500)
-    assert [required_mm(v, True, True) for v in volts] == [0.05, 0.05, 0.13, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.4, 0.8]
-    assert required_mm(600, True, True) == pytest.approx(0.8 + 0.305)
-    assert required_mm(60, True) == 0.6 and required_mm(60, False) == required_mm(60, False, True) == 0.1   # inner stays B1
-    assert held_voltage(0.25, True, True) == 100 and held_voltage(0.25, True) == 30 and held_voltage(0.4, True, True) == 300
-    assert held_voltage(1.105, True, True) == pytest.approx(600)
+    assert [required_mm(v, "B4") for v in volts] == [0.05, 0.05, 0.13, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.4, 0.8]
+    assert required_mm(600, "B4") == pytest.approx(0.8 + 0.305)
+    assert required_mm(60, "B2") == 0.6 and required_mm(60, "B1") == 0.1
+    assert held_voltage(0.25, "B4") == 100 and held_voltage(0.25, "B2") == 30 and held_voltage(0.4, "B4") == 300
+    assert held_voltage(1.105, "B4") == pytest.approx(600)
 
 
-def make(folder, *extra, a="", volts=True, setup=""):
+# both edges of every row of Table 6-1: 15, 16-30, 31-50, 51-100, 101-150, 151-170, 171-250, 251-300, 301-500 V
+EDGES = (15, 16, 30, 31, 50, 51, 100, 101, 150, 151, 170, 171, 250, 251, 300, 301, 500)
+
+
+@pytest.mark.parametrize("column,values", [
+    ("A5", [0.13] * 7 + [0.4] * 8 + [0.8] * 2),
+    ("A6", [0.13, 0.25, 0.25, 0.4, 0.4, 0.5, 0.5] + [0.8] * 8 + [1.5] * 2),
+    ("A7", [0.13] * 7 + [0.4] * 6 + [0.8] * 4)])
+def test_assembly_columns(column, values):
+    assert [required_mm(v, column) for v in EDGES] == values
+    assert required_mm(600, column) == pytest.approx(values[-1] + 100 * 0.00305)        # per volt above 500 V
+    assert held_voltage(values[-1] + 100 * 0.00305, column) == pytest.approx(600)
+
+
+def make(folder, *extra, a="", volts=True, setup="", toml=None, tracks=True, netlist=None):
     """Tracks of nets A (y=10) and B (y=10.55) on F.Cu, 0.25 mm apart, A at 60 V and B at 0 V, plus the `extra` items. `a`: the
     layers of track A."""
-    folder.mkdir()
-    write_board(folder / "T.kicad_pcb", [*edges(-5, -5, 30, 30), track((0, 10), (10, 10), 0.3, "F.Cu", "A", a),
-                                         track((0, 10.55), (10, 10.55), 0.3, "F.Cu", "B"), *extra], setup=setup)
+    folder.mkdir(exist_ok=True)
+    pair = [track((0, 10), (10, 10), 0.3, "F.Cu", "A", a), track((0, 10.55), (10, 10.55), 0.3, "F.Cu", "B")] if tracks else []
+    write_board(folder / "T.kicad_pcb", [*edges(-5, -5, 30, 30), *pair, *extra], setup=setup)
     if volts:
-        (folder / "cuprum.toml").write_text('[nets."A"]\nv_max = 60\n\n[nets."B"]\nv_max = 0\n')
+        (folder / "cuprum.toml").write_text(toml or '[nets."A"]\nv_max = 60\n\n[nets."B"]\nv_max = 0\n')
     project = find_project(folder)
     board = load_board(project.pcb)
     facts = board_facts(board)
-    netlist = load_netlist(project)
+    netlist = netlist or load_netlist(project)
     ctx = make_context(project, RunInput(board, facts, netlist, infer(project, facts, netlist)))
     check = next(c for c in all_checks() if c.id == "voltage.clearance")
     return check.run(ctx) if volts else check.run_without(ctx)
@@ -101,3 +115,84 @@ def test_without_voltages(tmp_path, extra, table, holds):
     res = opened(tmp_path / "t", extra, volts=False) if extra else make(tmp_path / "t", volts=False)
     row = front(res)
     assert row["table"] == table and row["holds_v"] == holds and table in res.findings[0].message
+
+
+SMD = '(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net "{}"))'
+
+
+def parts(gap):
+    """1 x 1 mm SMD pads of nets A and B with their mask openings, `gap` apart along x."""
+    return [footprint("R1", 20, 20, [SMD.format("A")]), footprint("R2", 21 + gap, 20, [SMD.format("B")])]
+
+
+def assembled(folder, *extra, state="assembled", volts=60, tracks=False, **kw):
+    toml = f'[environment]\nassembly = "{state}"\n\n[nets."A"]\nv_max = {volts}\n\n[nets."B"]\nv_max = 0\n'
+    return make(folder, *extra, toml=toml, tracks=tracks, **kw)
+
+
+@pytest.mark.parametrize("state,volts,gap,table,need", [
+    ("assembled", 30, 0.26, "A6", 0.25), ("assembled", 30, 0.24, "A6", 0.25), ("assembled", 31, 0.39, "A6", 0.4),
+    ("assembled", 60, 0.51, "A6", 0.5), ("assembled", 60, 0.49, "A6", 0.5), ("assembled", 600, 1.79, "A6", 1.805),
+    ("assembled", 600, 1.82, "A6", 1.805), ("assembled_coated", 60, 0.14, "A7", 0.13), ("assembled_coated", 60, 0.12, "A7", 0.13),
+    ("assembled_coated", 300, 0.5, "A7", 0.8), ("bare", 60, 0.59, "B2", 0.6)])
+def test_pads_of_parts(tmp_path, state, volts, gap, table, need):
+    res = assembled(tmp_path / "t", *parts(gap), state=state, volts=volts)
+    row = front(res)
+    assert (row["table"], row["required_mm"], row["distance_mm"]) == (table, pytest.approx(need), pytest.approx(gap))
+    assert res.status == ("fail" if gap < need else "pass"), res.summary
+    if res.status == "fail":
+        said = {p["what"] for p in res.findings[0].provenance}
+        assert f"{table} " in res.findings[0].message
+        assert (state == "bare") != (f"board assembly: {state}" in said)
+
+
+def test_the_summary_says_which_assembly(tmp_path):
+    res = assembled(tmp_path / "a", *parts(1))
+    assert "A6 on component terminations" in res.summary
+    res = assembled(tmp_path / "c", *parts(1), state="assembled_coated")
+    assert "A7 on component terminations" in res.summary
+
+
+# a pad of A with a 0.3 mm wide item of B next to it, 24 V (A6 0.25, B2 0.1) or 60 V (A6 0.5, B2 0.6) apart
+@pytest.mark.parametrize("volts,gap,table", [(24, 0.2, "A6"), (60, 0.55, "B2")])
+def test_termination_to_other_copper_takes_the_stricter(tmp_path, volts, gap, table):
+    other = track((20.5 + gap + 0.15, 18), (20.5 + gap + 0.15, 22), 0.3, "F.Cu", "B")
+    res = assembled(tmp_path / "t", footprint("R1", 20, 20, [SMD.format("A")]), other, volts=volts)
+    row = front(res)
+    assert res.status == "fail" and (row["table"], row["distance_mm"]) == (table, pytest.approx(gap, abs=1e-3))
+    assert "stricter than" in row["why"] and "on A)" in res.findings[0].message
+
+
+def test_coating_covers_exposed_copper_that_is_no_termination(tmp_path):
+    """A track with a mask opening 0.25 mm from another, 60 V: B2 (0.6) bare or uncoated, A5 (0.13) under the coating."""
+    for state, status, table in (("assembled", "fail", "B2"), ("assembled_coated", "pass", "A5")):
+        res = assembled(tmp_path / state, state=state, tracks=True, a='(layers "F.Cu" "F.Mask")')
+        assert res.status == status and front(res)["table"] == table, res.summary
+
+
+def test_coated_edge_contacts_stay_uncoated(tmp_path):
+    edge = SMD.replace("smd", "connect")
+    res = assembled(tmp_path / "t", footprint("J1", 20, 20, [edge.format("A")]), footprint("R2", 21.3, 20, [SMD.format("B")]),
+                    state="assembled_coated")
+    row = front(res)
+    assert res.status == "fail" and (row["table"], row["required_mm"]) == ("B2", 0.6)
+
+
+@pytest.mark.parametrize("second,status,table", [({"R2": False}, "pass", "A6"), ({"R2": True}, "fail", "B2"), ({}, "fail", "B2")],
+                         ids=["fitted", "do not populate", "not in the schematic"])
+def test_only_fitted_parts_have_terminations(tmp_path, second, status, table):
+    """Pads 0.55 mm apart at 60 V: A6 asks 0.5 mm between two terminations, B2 0.6 mm when one gets no part."""
+    netlist = Netlist({ref: Component(ref, "1k", "", "", "", "", dnp=dnp) for ref, dnp in ({"R1": False} | second).items()})
+    res = assembled(tmp_path / "t", *parts(0.55), netlist=netlist)
+    assert res.status == status and front(res)["table"] == table, res.summary
+
+
+@pytest.mark.parametrize("state,holds,table", [("bare", 30, "B2"), ("assembled", 100, "A6"), ("assembled_coated", 250, "A7")])
+def test_assembled_without_voltages(tmp_path, state, holds, table):
+    """Pads 0.55 mm apart: what each column says they hold."""
+    folder = tmp_path / "t"
+    folder.mkdir()
+    (folder / "cuprum.toml").write_text(f'[environment]\nassembly = "{state}"\n')
+    res = make(folder, *parts(0.55), volts=False, tracks=False)
+    row = front(res)
+    assert (row["holds_v"], row["table"]) == (holds, table)

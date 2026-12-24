@@ -155,13 +155,15 @@ def test_environment_is_edited_and_saved(app):
     field(page, "environment.air_speed_ms").fill("2.5")
     assert "forced: h" in page.inner_text("#convection-model")
     field(page, "environment.copper_um.F.Cu").fill("105")
+    field(page, "environment.assembly").select_option(label="Assembled, conformal coating")
     field(page, "corners.current_factor").fill("")
     field(page, "corners.current_factor").press_sequentially("1.25")  # half typed numbers are not overwritten
     page.keyboard.press("Control+s")
     page.wait_for_selector("#form-status.ok")
     assert page.inner_text("#form-status") == f"Saved to {toml.resolve()}"
     data = saved(toml)
-    assert data["environment"] == {"ambient_c": 30, "airflow": "forced", "air_speed_ms": 2.5, "copper_um": {"F.Cu": 105}}
+    assert data["environment"] == {"ambient_c": 30, "airflow": "forced", "air_speed_ms": 2.5, "copper_um": {"F.Cu": 105},
+                                   "assembly": "assembled_coated"}
     assert data["corners"] == {"current_factor": 1.25}
 
 
@@ -456,7 +458,7 @@ def test_edits_in_every_tab_write_the_file(app):
     many_edits(page, lambda name: tab(page, name))
     data = saved(toml)
     assert data["environment"] == {"ambient_c": 40, "airflow": "forced", "air_speed_ms": 2, "copper_rise_c": 10,
-                                   "fab": "generic", "copper_um": {"B.Cu": 35, "F.Cu": 35},
+                                   "fab": "generic", "assembly": "bare", "copper_um": {"B.Cu": 35, "F.Cu": 35},
                                    "plane_edge_mm": 0.5, "stitch_mm": 3, "stub_mm": 3, "pair_mismatch_mm": 1,
                                    "pair_uncoupled_mm": 5, "sense_area_mm": 2, "return_offset_mv": 10,
                                    "return_offset_pct": 1}

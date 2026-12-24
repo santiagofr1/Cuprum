@@ -123,6 +123,15 @@
       "minimum": -100,
       "type": "number"
     },
+    "assembly": {
+      "description": "Board that the clearance by voltage is judged for: the bare board, or assembled with or without conformal coating.",
+      "enum": [
+        "bare",
+        "assembled",
+        "assembled_coated"
+      ],
+      "type": "string"
+    },
     "copper_rise_c": {
       "description": "Allowed temperature rise of the copper over ambient, °C.",
       "minimum": 0,

@@ -15,6 +15,8 @@
     rise: "Allowed copper temperature rise (°C)",
     fab: "Fab rules",
     fabs: { generic: "Generic", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
+    assembly: "Board for voltage clearance",
+    assemblies: { bare: "Bare board", assembled: "Assembled, no coating", assembled_coated: "Assembled, conformal coating" },
     routing: "Routing of fast nets",
     routingNote: "Limits of the reference plane, stub and differential pair checks. The defaults are Cuprum's own choice.",
     planeEdge: "Least distance to the plane edge (mm)",
@@ -51,7 +53,7 @@
 
   const ROWS = [
     ["ambient_c", STRINGS.ambient], ["airflow", STRINGS.airflow], ["air_speed_ms", STRINGS.speed],
-    ["copper_rise_c", STRINGS.rise], ["fab", STRINGS.fab],
+    ["copper_rise_c", STRINGS.rise], ["fab", STRINGS.fab], ["assembly", STRINGS.assembly],
   ] as const;
   const ROUTING = [
     ["plane_edge_mm", STRINGS.planeEdge], ["stitch_mm", STRINGS.stitch], ["stub_mm", STRINGS.stub],
@@ -75,7 +77,7 @@
   <div class="row">
     <span class="lbl">{label}</span>
     <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)}
-      disabled={key === "air_speed_ms" && !forced} choices={key === "airflow" ? STRINGS.airflows : STRINGS.fabs} />
+      disabled={key === "air_speed_ms" && !forced} choices={key === "airflow" ? STRINGS.airflows : key === "assembly" ? STRINGS.assemblies : STRINGS.fabs} />
   </div>
 {/each}
 <p class="muted small" id="convection-model">

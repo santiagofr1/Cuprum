@@ -17,6 +17,10 @@
 
 ### Added
 
+- Clearance by voltage of an assembled board (IPC-2221B): `[environment] assembly` (Setup, tab Environment) is `bare`
+  (default, as before), `assembled` or `assembled_coated`. Exposed pads of the fitted parts are then judged by A6 (uncoated)
+  or A7 (conformal coating). Uncoated, above 30 V two pads may be closer than on the bare board; between 16 and 30 V they
+  have to be farther apart.
 - User rules: checks written in Python in `cuprum_rules/*.py` next to the project, with a public API (`cuprum.rules`,
   docs/RULES.md). They show up in the Run list, the report, the history, the exports and the filters as the group Rules, and
   run in a process of their own with a time limit. They run only after you read and trust the files on your computer

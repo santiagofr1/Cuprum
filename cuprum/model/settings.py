@@ -15,6 +15,7 @@ SCHEMA = 1                       # the version of the file that this program wri
 Kind = Literal["power", "ground", "switching", "analog", "highspeed", "signal"]     # the order the form lists them in
 Airflow = Literal["natural", "forced"]
 Fab = Literal["generic", "jlcpcb", "pcbway"]
+Assembly = Literal["bare", "assembled", "assembled_coated"]
 Mesh = Literal["triangles", "grid"]
 RegulatorType = Literal["linear", "switching", "isolated"]
 MaterialGroup = Literal["I", "II", "IIIa", "IIIb"]
@@ -93,6 +94,8 @@ class Environment:
     fab: Annotated[Fab, Field(description="Manufacturing rule set."), Msg("Must be {choices}")] = None
     copper_um: Annotated[Dict[str, CopperUm], Field(description="Copper thickness by layer name, µm; overrides the stackup."),
                          Msg("Must be an object {{layer: µm}}")] = None
+    assembly: Annotated[Assembly, Field(description="Board that the clearance by voltage is judged for: the bare board, or assembled "
+                                                    "with or without conformal coating."), Msg("Must be {choices}")] = None
     plane_edge_mm: _num("A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it.",
                         _FINITE_MIN, ge=0) = None
     stitch_mm: _num("Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",

@@ -103,6 +103,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `copper_rise_c` | number ≥ 0 | Allowed temperature rise of the copper over ambient, °C. | Design requirement of the user; 10 when nobody says. |
 | `fab` | `generic` \| `jlcpcb` \| `pcbway` | Manufacturing rule set. | Who manufactures the board: ask the user. |
 | `copper_um` | table of number > 0 | Copper thickness by layer name, µm; overrides the stackup. | Fab order or stackup sheet (1 oz = 35 µm); only when the board file does not say it right. |
+| `assembly` | `bare` \| `assembled` \| `assembled_coated` | Board that the clearance by voltage is judged for: the bare board, or assembled with or without conformal coating. | Ask the user whether the clearances must hold with the parts soldered, and whether the assembly gets a conformal coating; bare when nobody says. |
 | `plane_edge_mm` | number ≥ 0 | A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it. | Design rule of the user; 0.5 when nobody says (Cuprum's own choice). |
 | `stitch_mm` | number ≥ 0 | Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm. | Design rule of the user; 3 when nobody says (Cuprum's own choice). |
 | `stub_mm` | number ≥ 0 | Longest stub tolerated on a fast net, mm. | Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice). |

@@ -183,6 +183,7 @@ class Environment(Model):
     air_speed_ms: NumberValue
     copper_rise_c: NumberValue
     fab: TextValue
+    assembly: TextValue
     plane_edge_mm: NumberValue
     stitch_mm: NumberValue
     stub_mm: NumberValue

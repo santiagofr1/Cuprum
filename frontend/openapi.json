@@ -1148,6 +1148,9 @@
           "ambient_c": {
             "$ref": "#/components/schemas/NumberValue"
           },
+          "assembly": {
+            "$ref": "#/components/schemas/TextValue"
+          },
           "copper_rise_c": {
             "$ref": "#/components/schemas/NumberValue"
           },
@@ -1185,6 +1188,7 @@
           "air_speed_ms",
           "copper_rise_c",
           "fab",
+          "assembly",
           "plane_edge_mm",
           "stitch_mm",
           "stub_mm",
@@ -4005,6 +4009,16 @@
             "minimum": -100,
             "title": "Ambient C",
             "type": "number"
+          },
+          "assembly": {
+            "description": "Board that the clearance by voltage is judged for: the bare board, or assembled with or without conformal coating.",
+            "enum": [
+              "bare",
+              "assembled",
+              "assembled_coated"
+            ],
+            "title": "Assembly",
+            "type": "string"
           },
           "copper_rise_c": {
             "description": "Allowed temperature rise of the copper over ambient, \u00b0C.",

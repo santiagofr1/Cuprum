@@ -1092,6 +1092,7 @@ export interface components {
             air_speed_ms: components["schemas"]["NumberValue"];
             airflow: components["schemas"]["TextValue"];
             ambient_c: components["schemas"]["NumberValue"];
+            assembly: components["schemas"]["TextValue"];
             copper_rise_c: components["schemas"]["NumberValue"];
             fab: components["schemas"]["TextValue"];
             pair_mismatch_mm: components["schemas"]["NumberValue"];
@@ -2109,6 +2110,12 @@ export interface components {
              * @description Ambient air temperature, °C.
              */
             ambient_c?: number;
+            /**
+             * Assembly
+             * @description Board that the clearance by voltage is judged for: the bare board, or assembled with or without conformal coating.
+             * @enum {string}
+             */
+            assembly?: "bare" | "assembled" | "assembled_coated";
             /**
              * Copper Rise C
              * @description Allowed temperature rise of the copper over ambient, °C.

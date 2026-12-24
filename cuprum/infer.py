@@ -197,6 +197,7 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         "air_speed_ms": Value(0, "default", "natural convection"),
         "copper_rise_c": Value(10, "default", "allowed copper temperature rise"),
         "fab": Value("generic", "default", "generic fab rules"),
+        "assembly": Value("bare", "default", "no assembly declared"),
         "plane_edge_mm": Value(0.5, "default", "Cuprum's own choice, from no standard"),
         "stitch_mm": Value(3, "default", "Cuprum's own choice, from no standard"),
         "stub_mm": Value(3, "default", "Cuprum's own choice, from no standard"),
@@ -205,6 +206,9 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         "sense_area_mm": Value(2, "default", "Cuprum's own choice, from no standard"),
         "return_offset_mv": Value(10, "default", "Cuprum's own choice, the limit of Ground offset"),
         "return_offset_pct": Value(1, "default", "Cuprum's own choice, the error at which Kelvin sense fails"),
+        "convection_factor": Value(1, "default", "the textbook correlations as they are"),
+        "emissivity": Value(0.9, "default", "solder mask and plastic packages are close to it"),
+        "calibration_source": Value(None, "default", "not fitted to measurements"),
     }
     st = board["stackup"]
     for lname in board["layers"]:

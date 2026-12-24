@@ -11,6 +11,7 @@ pull request and daily, and fails when one leaves its tolerance.
 | DC drop | kicad-irdrop | 4 | 1.4 % | 2.0 % |
 | Thermal | ΔT = P/(2hA) | 1 | 0.0 % | 0.0 % |
 | Thermal | fin equation | 2 | 0.0 % | 0.0 % |
+| Thermal | heat balance, by hand | 1 | 0.1 % | 0.1 % |
 | Thermal | 3D FEM (scikit-fem) | 6 | 0.1 K | 0.2 K |
 
 ## Every case
@@ -29,6 +30,7 @@ pull request and daily, and fails when one leaves its tolerance.
 | Thermal | plate heated evenly, 2 W | ΔT = P/(2hA) | 62.50 K | 62.50 K | -0.0 % | ±5 % |
 | Thermal | fin 100 x 10 mm, near the source | fin equation | 51.48 K | 51.48 K | +0.0 % | ±5 % |
 | Thermal | fin 100 x 10 mm, at the far end | fin equation | 9.11 K | 9.11 K | +0.0 % | ±5 % |
+| Thermal | plate heated evenly, 4 W, natural convection and radiation | heat balance, by hand | 73.77 K | 73.86 K | +0.1 % | ±1 % |
 | Thermal | `heat` under the part, F.Cu | 3D FEM (scikit-fem) | 27.62 K | 27.53 K | -0.1 K | ±1 K |
 | Thermal | `heat` under the part, B.Cu | 3D FEM (scikit-fem) | 16.66 K | 16.60 K | -0.1 K | ±1 K |
 | Thermal | `heat` on its pour, F.Cu | 3D FEM (scikit-fem) | 18.76 K | 18.94 K | +0.2 K | ±1 K |
@@ -48,6 +50,7 @@ pull request and daily, and fails when one leaves its tolerance.
 - kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
   board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
 - The 3D model has the same materials and a fixed 10 W/m²K on both faces. It checks conduction and spreading, **not** the
-  convection and radiation coefficients, which are textbook correlations: a real board in still air can be several degrees off.
-  Comparing with measurements is issue #52.
+  convection and radiation coefficients, which are textbook correlations applied to each cell at its own temperature: a real
+  board in still air can be several degrees off. `[[measurements]]` and `cuprum calibrate` compare and fit them against a
+  board; the fit itself is only tested with made-up measurements, never against a real board.
 - Not covered yet: temperature of vias under a part, inner layers, and the checks that are rules rather than numbers.

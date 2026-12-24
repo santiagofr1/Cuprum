@@ -15,11 +15,13 @@ SCHEMA = 1                       # the version of the file that this program wri
 Kind = Literal["power", "ground", "switching", "analog", "highspeed", "signal"]     # the order the form lists them in
 Airflow = Literal["natural", "forced"]
 Fab = Literal["generic", "jlcpcb", "pcbway"]
+Assembly = Literal["bare", "assembled", "assembled_coated"]
 Mesh = Literal["triangles", "grid"]
 RegulatorType = Literal["linear", "switching", "isolated"]
 MaterialGroup = Literal["I", "II", "IIIa", "IIIb"]
 Category = Literal["I", "II", "III", "IV"]
 Insulation = Literal["functional", "basic", "reinforced"]
+Side = Literal["front", "back"]
 
 _NOTE = "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet."
 
@@ -66,6 +68,22 @@ def _volts(description):
     return _num(description, "Must be a finite number > {gt}", gt=0)
 
 
+def _length(description, **limits):
+    limits = limits or {"ge": 0}
+    out = "Must be above {gt}" if "gt" in limits else "Must be a finite number ≥ {ge}"
+    return _num(description, out, **limits)
+
+
+def _side():
+    return Annotated[Side, Field(description="Face of the board."), Msg("Must be {choices}")]
+
+
+def _area(description):
+    coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+    return Annotated[List[coordinate], Field(min_length=4, max_length=4, description=description),
+                     Msg("Must be [x1, y1, x2, y2] in board millimetres")]
+
+
 def _percent(description):
     return _num(description, "Must be between {ge} and {le}", "Must be between {ge} and {le}", ge=0, le=50)
 
@@ -93,6 +111,8 @@ class Environment:
     fab: Annotated[Fab, Field(description="Manufacturing rule set."), Msg("Must be {choices}")] = None
     copper_um: Annotated[Dict[str, CopperUm], Field(description="Copper thickness by layer name, µm; overrides the stackup."),
                          Msg("Must be an object {{layer: µm}}")] = None
+    assembly: Annotated[Assembly, Field(description="Board that the clearance by voltage is judged for: the bare board, or assembled "
+                                                    "with or without conformal coating."), Msg("Must be {choices}")] = None
     plane_edge_mm: _num("A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it.",
                         _FINITE_MIN, ge=0) = None
     stitch_mm: _num("Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",
@@ -105,6 +125,12 @@ class Environment:
                            _FINITE_MIN, ge=0) = None
     return_offset_pct: _num("The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies.",
                             _FINITE_MIN, ge=0) = None
+    convection_factor: _num("Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.",
+                            "Must be between {ge} and {le}", "Must be between {ge} and {le}", ge=0.1, le=10) = None
+    emissivity: _num("Emissivity of the board and the part cases, 0 to 1 (no unit).", "Must be between {ge} and {le}",
+                     "Must be between {ge} and {le}", ge=0, le=1) = None
+    calibration_source: _text("Where the convection factor and emissivity come from: the fit or the measurement behind them.",
+                              "Must be text") = None
     proposed: Proposed = _proposed()
 
 
@@ -167,7 +193,8 @@ class PartSettings:
     heatsink: Annotated[bool, Field(strict=True, description="The part sheds its heat on a heatsink, not into the board."),
                         Msg("Must be true or false")] = None
     theta_jb: _num("Thermal resistance junction to board, K/W; 0 reports the board temperature only.", _FINITE_MIN, ge=0) = None
-    theta_jc: _num("Thermal resistance junction to case, K/W (heatsinked parts).", _FINITE_MIN, ge=0) = None
+    theta_jc: _num("Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with "
+                  "θjb, to the top of the case (two-resistor model).", _FINITE_MIN, ge=0) = None
     theta_cs: _num("Thermal resistance case to heatsink (interface), K/W.", _FINITE_MIN, ge=0) = None
     sink: _text("Name of its heatsink; absent: one of its own, named after the ref.", "Must be a heatsink name",
                 pattern=r"\S") = None
@@ -175,6 +202,11 @@ class PartSettings:
     sense_ref: _text("Of a shunt: the ground pad (REF.NUM) its low side is measured from.", "Must be a pad of the board") = None
     soa: Annotated[List[SoaPoint], Field(description="DC safe operating area from the datasheet: [V, A] points."),
                    Msg("Must be a list of [V, A] pairs ≥ 0")] = None
+    height_mm: _length("Height of the part above its side of the board, mm.") = None
+    v_rated: _num("Voltage the part is rated for, V.", "Must be above {gt}", gt=0) = None
+    p_rated_w: _num("Power the part is rated for, W.", "Must be above {gt}", gt=0) = None
+    cite: Annotated[Dict[str, str], Field(description="Where the value of a key comes from, by key."),
+                    Msg("Must be a table {{key = text}}")] = None
     proposed: Proposed = _proposed()
 
 
@@ -183,6 +215,52 @@ class HeatsinkSettings:
     """[heatsinks.name]: one heatsink."""
     __pydantic_config__ = _table
     theta_sa: _num("Thermal resistance heatsink to ambient, K/W, with the airflow there is.", _FINITE_MIN, ge=0) = None
+    side: _side() = None
+    area: _area("What of the board the heatsink covers, [x1, y1, x2, y2] in board mm.") = None
+    clear_height_mm: _length("Tallest part that fits under the heatsink inside its area, mm.") = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class EnclosureSettings:
+    """[enclosure.name]: one zone of the enclosure, with the height it leaves over the board."""
+    __pydantic_config__ = _table
+    side: _side() = None
+    max_height_mm: _length("Height the enclosure leaves over that face of the board, mm.") = None
+    area: _area("The zone, [x1, y1, x2, y2] in board mm; absent: the whole face.") = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class MountingSettings:
+    """[mounting]: the screws that hold the board."""
+    __pydantic_config__ = _table
+    head_mm: _length("Outer diameter of the screw head or washer (the larger one), mm; 0: no screw head.") = None
+    chassis_v: _num("Voltage of the screws and the chassis relative to ground, V; 0 when absent.", _FINITE) = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class HoleSettings:
+    """[holes.REF]: one mounting hole."""
+    __pydantic_config__ = _table
+    head_mm: _length("Outer diameter of its screw head or washer, mm; absent: that of [mounting]; 0: no screw head.") = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class MeasurementSettings:
+    """[measurements.name]: one temperature measured on the real board, at a point of it or on top of a part."""
+    __pydantic_config__ = _table
+    temp_c: _num("Measured temperature, °C.", _FINITE) = None
+    x: _num("Board coordinate, mm.", _FINITE) = None
+    y: _num("Board coordinate, mm.", _FINITE) = None
+    layer: _text("Outer copper layer of the side measured.", "Must be a layer of the board") = None
+    ref: _text("Instead of x, y and layer: the part whose case top was measured (two-resistor parts).",
+               "Must be a part of the board") = None
+    ambient_c: _num("Air temperature while measuring, °C; absent: [environment] ambient_c.", _FINITE, "Must be ≥ {ge}", ge=-100) = None
+    scenario: _text("The scenario the board was running; absent: main.", "The scenario needs a name", pattern=r"\S") = None
+    source: _text("How it was measured: instrument, date.", "Must be text") = None
     proposed: Proposed = _proposed()
 
 
@@ -340,6 +418,10 @@ class Settings:
     insulation: InsulationSettings = None
     barriers: Annotated[Dict[str, BarrierSettings], Field(description="Isolation barriers, by name.")] = None
     filters: Annotated[Dict[str, FilterSettings], Field(description="Which nets and parts each check judges, by check id.")] = None
+    measurements: Annotated[Dict[str, MeasurementSettings], Field(description="Temperatures measured on the real board, by name.")] = None
+    enclosure: Annotated[Dict[str, EnclosureSettings], Field(description="Zones of the enclosure, by name.")] = None
+    mounting: MountingSettings = None
+    holes: Annotated[Dict[str, HoleSettings], Field(description="Mounting holes, by reference.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
     what_if: WhatIf = None
@@ -352,7 +434,7 @@ def names(cls):
 
 
 def proposable(cls):
-    return ["injections", "fault_amps"] if cls is CurrentCase else names(cls)
+    return ["injections", "fault_amps"] if cls is CurrentCase else [k for k in names(cls) if k != "cite"]
 
 
 @lru_cache(maxsize=None)
@@ -433,6 +515,10 @@ class Declared:
     insulation: InsulationSettings = field(default_factory=InsulationSettings)
     barriers: Dict[str, BarrierSettings] = field(default_factory=dict)
     filters: Dict[str, FilterSettings] = field(default_factory=dict)
+    measurements: Dict[str, MeasurementSettings] = field(default_factory=dict)
+    enclosure: Dict[str, EnclosureSettings] = field(default_factory=dict)
+    mounting: MountingSettings = field(default_factory=MountingSettings)
+    holes: Dict[str, HoleSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -450,8 +536,15 @@ class Declared:
         optional = {k: tables(getattr(self, k)) for k in ("heatsinks", *TREE)}
         if tables(self.barriers):
             optional["barriers"] = tables(self.barriers)
+        if tables(self.measurements):
+            optional["measurements"] = tables(self.measurements)
         if tables(self.filters):
             optional["filters"] = tables(self.filters)
+        for key in ("enclosure", "holes"):
+            if tables(getattr(self, key)):
+                optional[key] = tables(getattr(self, key))
+        if clean(self.mounting):
+            optional["mounting"] = clean(self.mounting)
         if clean(self.insulation):
             optional["insulation"] = clean(self.insulation)
         return {**{k: v for k, v in optional.items() if v},
@@ -533,4 +626,8 @@ def declared_from_dict(d: dict) -> Declared:
                     what_if=_valid_what_if(d.get("what_if")),
                     insulation=_make(InsulationSettings, d.get("insulation", {})),
                     barriers={n: _make(BarrierSettings, s) for n, s in d.get("barriers", {}).items()},
-                    filters={n: _make_filter(s) for n, s in d.get("filters", {}).items()})
+                    filters={n: _make_filter(s) for n, s in d.get("filters", {}).items()},
+                    measurements={n: _make(MeasurementSettings, s) for n, s in d.get("measurements", {}).items()},
+                    enclosure={n: _make(EnclosureSettings, s) for n, s in d.get("enclosure", {}).items()},
+                    mounting=_make(MountingSettings, d.get("mounting", {})),
+                    holes={n: _make(HoleSettings, s) for n, s in d.get("holes", {}).items()})

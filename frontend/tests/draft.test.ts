@@ -11,7 +11,8 @@ describe("normalize", () => {
   it("gives every table of an empty draft", () => {
     expect(normalize({})).toEqual({
       environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
-      sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
+      sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {}, measurements: {},
+      enclosure: {}, mounting: {}, holes: {},
     });
   });
 

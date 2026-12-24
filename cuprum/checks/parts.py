@@ -1,6 +1,7 @@
 """Parts checks, passive side: resistor power (derated at the board temperature) and capacitor voltage."""
 import re
 
+from ..config import rating
 from . import Check, Finding, Result, filters, fmt, register
 from .thermal_data import derate_factor, outcome, part_rows, temp_under
 
@@ -61,6 +62,10 @@ def _sev_status(findings):
     return "fail" if "error" in sev else "warn" if "warning" in sev else "pass"
 
 
+def cited(text):
+    return f" ({text})" if text else ""
+
+
 # ---- resistors ----
 def _resistors(ctx):
     findings, rows, unknown = [], [], {}
@@ -73,11 +78,12 @@ def _resistors(ctx):
             ref, P = row["ref"], row["power"].value
             part = ctx.inferred.parts[ref]
             t = temp_under(ctx, res, ref)
-            if not part.rated_watts.known:
+            rated_w, cite = rating(ctx.declared, ref, part, "p_rated_w")
+            if not rated_w.known:
                 unknown[ref] = max(P, unknown.get(ref, 0))
                 continue
             t_used = t if t is not None else ctx.env("ambient_c")
-            rated = part.rated_watts.value
+            rated = rated_w.value
             allowed = rated * derate_factor(t_used)
             sev = "error" if P > allowed else "warning" if P > 0.5 * allowed else "info"
             why = (f"{tag}{ref} ({part.value}): {fmt(P, 3)} W against {fmt(rated)} W rating derated to {fmt(allowed, 3)} W "
@@ -85,7 +91,7 @@ def _resistors(ctx):
                    + f" ({fmt(P / allowed * 100, 3) if allowed > 0 else 'inf'} %)")
             rows.append({"scenario": name, "ref": ref, "power_w": P, "rated_w": rated, "allowed_w": allowed, "t_board": t})
             findings.append(Finding(sev, why, part_where(ctx, ref),
-                                    [ctx.prov(f"power of {ref}", row["power"].source), ctx.prov(f"rating of {ref}", part.rated_watts.source),
+                                    [ctx.prov(f"power of {ref}", row["power"].source), ctx.prov(f"rating of {ref}" + cited(cite), rated_w.source),
                                      ctx.env_prov("ambient_c", "ambient")], {"ratio": P / allowed if allowed > 0 else None}))
     if unknown:
         refs = sorted(unknown, key=lambda r: -unknown[r])
@@ -120,12 +126,13 @@ def _capacitors(ctx):
         if p.role != "capacitor" or not ctx.judges_part(ref):
             continue
         across = volts_across(ctx, ref)
-        if not p.rated_volts.known:
+        rated_v, cite = rating(ctx.declared, ref, p, "v_rated")
+        if not rated_v.known:
             unknown.append((ref, across[0] if across else None))
             continue
         if across is None:
             continue
-        v, kind, rated = across[0], cap_kind(p), p.rated_volts.value
+        v, kind, rated = across[0], cap_kind(p), rated_v.value
         limit, warn_at = {"ceramic": (1.0, 0.5), "electrolytic": (0.8, None), "tantalum": (0.5, None)}.get(kind, (1.0, None))
         sev = "error" if v > limit * rated else "warning" if warn_at and v > warn_at * rated else None
         rows.append({"ref": ref, "kind": kind, "v": v, "rated": rated})
@@ -136,7 +143,7 @@ def _capacitors(ctx):
                                     f"{fmt(rated)} V rated{extra}", part_where(ctx, ref),
                                     [ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1])),
                                      ctx.prov(f"v_max of {across[2]}", _net_source(ctx, across[2])),
-                                     ctx.prov(f"rated voltage of {ref}", p.rated_volts.source)], {"v": v, "rated": rated}))
+                                     ctx.prov(f"rated voltage of {ref}" + cited(cite), rated_v.source)], {"v": v, "rated": rated}))
     if unknown:
         unknown.sort(key=lambda u: -(u[1] or 0))
         findings.append(Finding("info", f"{len(unknown)} capacitors need a rated voltage (write it in the value, for example "
@@ -167,6 +174,6 @@ register(
     Check("parts.resistors", "Parts", "Resistor power", ["heat"], _resistors,
           inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal"), corners=True,
           scope=filters.parts(_resistor_refs)),
-    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors, inputs=("board", "inferred", "settings.nets"),
+    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors, inputs=("board", "inferred", "settings.parts", "settings.nets"),
           scope=filters.parts(_capacitor_refs)),
 )

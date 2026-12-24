@@ -849,6 +849,25 @@
         "title": "CurrentCase",
         "type": "object"
       },
+      "DatasheetImport": {
+        "additionalProperties": false,
+        "properties": {
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "report": {
+            "title": "Report",
+            "type": "string"
+          }
+        },
+        "required": [
+          "imported",
+          "report"
+        ],
+        "title": "DatasheetImport",
+        "type": "object"
+      },
       "DeclaredSettings": {
         "additionalProperties": false,
         "description": "A whole cuprum.toml.",
@@ -884,6 +903,14 @@
             "title": "Currents",
             "type": "array"
           },
+          "enclosure": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlEnclosureSettings"
+            },
+            "description": "Zones of the enclosure, by name.",
+            "title": "Enclosure",
+            "type": "object"
+          },
           "environment": {
             "$ref": "#/components/schemas/TomlEnvironment"
           },
@@ -901,6 +928,14 @@
             },
             "description": "By name.",
             "title": "Heatsinks",
+            "type": "object"
+          },
+          "holes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlHoleSettings"
+            },
+            "description": "Mounting holes, by reference.",
+            "title": "Holes",
             "type": "object"
           },
           "insulation": {
@@ -921,6 +956,17 @@
             "description": "Power tree: the loads, by name.",
             "title": "Loads",
             "type": "object"
+          },
+          "measurements": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlMeasurementSettings"
+            },
+            "description": "Temperatures measured on the real board, by name.",
+            "title": "Measurements",
+            "type": "object"
+          },
+          "mounting": {
+            "$ref": "#/components/schemas/TomlMountingSettings"
           },
           "nets": {
             "additionalProperties": {
@@ -1148,7 +1194,19 @@
           "ambient_c": {
             "$ref": "#/components/schemas/NumberValue"
           },
+          "assembly": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "calibration_source": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "convection_factor": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
           "copper_rise_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "emissivity": {
             "$ref": "#/components/schemas/NumberValue"
           },
           "fab": {
@@ -1185,6 +1243,7 @@
           "air_speed_ms",
           "copper_rise_c",
           "fab",
+          "assembly",
           "plane_edge_mm",
           "stitch_mm",
           "stub_mm",
@@ -1192,7 +1251,10 @@
           "pair_uncoupled_mm",
           "sense_area_mm",
           "return_offset_mv",
-          "return_offset_pct"
+          "return_offset_pct",
+          "convection_factor",
+          "emissivity",
+          "calibration_source"
         ],
         "title": "Environment",
         "type": "object"
@@ -1499,6 +1561,38 @@
           "parts"
         ],
         "title": "Heatsink",
+        "type": "object"
+      },
+      "HeightRow": {
+        "additionalProperties": false,
+        "properties": {
+          "height_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "value",
+          "side",
+          "height_mm"
+        ],
+        "title": "HeightRow",
         "type": "object"
       },
       "Inference": {
@@ -1918,6 +2012,24 @@
           "tab"
         ],
         "title": "Missing",
+        "type": "object"
+      },
+      "MountingHole": {
+        "additionalProperties": false,
+        "properties": {
+          "head_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "head_mm"
+        ],
+        "title": "MountingHole",
         "type": "object"
       },
       "Net": {
@@ -3457,6 +3569,20 @@
             "title": "Heatsinks",
             "type": "array"
           },
+          "heights": {
+            "items": {
+              "$ref": "#/components/schemas/HeightRow"
+            },
+            "title": "Heights",
+            "type": "array"
+          },
+          "mounting_holes": {
+            "items": {
+              "$ref": "#/components/schemas/MountingHole"
+            },
+            "title": "Mounting Holes",
+            "type": "array"
+          },
           "nets": {
             "items": {
               "$ref": "#/components/schemas/NetRow"
@@ -3524,6 +3650,8 @@
           "currents",
           "parts",
           "heatsinks",
+          "heights",
+          "mounting_holes",
           "pad_proposals",
           "scenarios",
           "tree",
@@ -3981,6 +4109,47 @@
         "title": "CurrentCase",
         "type": "object"
       },
+      "TomlEnclosureSettings": {
+        "additionalProperties": false,
+        "description": "[enclosure.name]: one zone of the enclosure, with the height it leaves over the board.",
+        "properties": {
+          "area": {
+            "description": "The zone, [x1, y1, x2, y2] in board mm; absent: the whole face.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Area",
+            "type": "array"
+          },
+          "max_height_mm": {
+            "description": "Height the enclosure leaves over that face of the board, mm.",
+            "minimum": 0,
+            "title": "Max Height Mm",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "side": {
+            "description": "Face of the board.",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "title": "EnclosureSettings",
+        "type": "object"
+      },
       "TomlEnvironment": {
         "additionalProperties": false,
         "description": "[environment]: where the board works.",
@@ -4006,6 +4175,28 @@
             "title": "Ambient C",
             "type": "number"
           },
+          "assembly": {
+            "description": "Board that the clearance by voltage is judged for: the bare board, or assembled with or without conformal coating.",
+            "enum": [
+              "bare",
+              "assembled",
+              "assembled_coated"
+            ],
+            "title": "Assembly",
+            "type": "string"
+          },
+          "calibration_source": {
+            "description": "Where the convection factor and emissivity come from: the fit or the measurement behind them.",
+            "title": "Calibration Source",
+            "type": "string"
+          },
+          "convection_factor": {
+            "description": "Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.",
+            "maximum": 10,
+            "minimum": 0.1,
+            "title": "Convection Factor",
+            "type": "number"
+          },
           "copper_rise_c": {
             "description": "Allowed temperature rise of the copper over ambient, \u00b0C.",
             "minimum": 0,
@@ -4021,6 +4212,13 @@
             "description": "Copper thickness by layer name, \u00b5m; overrides the stackup.",
             "title": "Copper Um",
             "type": "object"
+          },
+          "emissivity": {
+            "description": "Emissivity of the board and the part cases, 0 to 1 (no unit).",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Emissivity",
+            "type": "number"
           },
           "fab": {
             "description": "Manufacturing rule set.",
@@ -4132,6 +4330,22 @@
         "additionalProperties": false,
         "description": "[heatsinks.name]: one heatsink.",
         "properties": {
+          "area": {
+            "description": "What of the board the heatsink covers, [x1, y1, x2, y2] in board mm.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Area",
+            "type": "array"
+          },
+          "clear_height_mm": {
+            "description": "Tallest part that fits under the heatsink inside its area, mm.",
+            "minimum": 0,
+            "title": "Clear Height Mm",
+            "type": "number"
+          },
           "proposed": {
             "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
             "items": {
@@ -4139,6 +4353,15 @@
             },
             "title": "Proposed",
             "type": "array"
+          },
+          "side": {
+            "description": "Face of the board.",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side",
+            "type": "string"
           },
           "theta_sa": {
             "description": "Thermal resistance heatsink to ambient, K/W, with the airflow there is.",
@@ -4148,6 +4371,28 @@
           }
         },
         "title": "HeatsinkSettings",
+        "type": "object"
+      },
+      "TomlHoleSettings": {
+        "additionalProperties": false,
+        "description": "[holes.REF]: one mounting hole.",
+        "properties": {
+          "head_mm": {
+            "description": "Outer diameter of its screw head or washer, mm; absent: that of [mounting]; 0: no screw head.",
+            "minimum": 0,
+            "title": "Head Mm",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "HoleSettings",
         "type": "object"
       },
       "TomlInjection": {
@@ -4362,6 +4607,91 @@
         "title": "LoadSettings",
         "type": "object"
       },
+      "TomlMeasurementSettings": {
+        "additionalProperties": false,
+        "description": "[measurements.name]: one temperature measured on the real board, at a point of it or on top of a part.",
+        "properties": {
+          "ambient_c": {
+            "description": "Air temperature while measuring, \u00b0C; absent: [environment] ambient_c.",
+            "minimum": -100,
+            "title": "Ambient C",
+            "type": "number"
+          },
+          "layer": {
+            "description": "Outer copper layer of the side measured.",
+            "title": "Layer",
+            "type": "string"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "ref": {
+            "description": "Instead of x, y and layer: the part whose case top was measured (two-resistor parts).",
+            "title": "Ref",
+            "type": "string"
+          },
+          "scenario": {
+            "description": "The scenario the board was running; absent: main.",
+            "pattern": "\\S",
+            "title": "Scenario",
+            "type": "string"
+          },
+          "source": {
+            "description": "How it was measured: instrument, date.",
+            "title": "Source",
+            "type": "string"
+          },
+          "temp_c": {
+            "description": "Measured temperature, \u00b0C.",
+            "title": "Temp C",
+            "type": "number"
+          },
+          "x": {
+            "description": "Board coordinate, mm.",
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "Board coordinate, mm.",
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "title": "MeasurementSettings",
+        "type": "object"
+      },
+      "TomlMountingSettings": {
+        "additionalProperties": false,
+        "description": "[mounting]: the screws that hold the board.",
+        "properties": {
+          "chassis_v": {
+            "description": "Voltage of the screws and the chassis relative to ground, V; 0 when absent.",
+            "title": "Chassis V",
+            "type": "number"
+          },
+          "head_mm": {
+            "description": "Outer diameter of the screw head or washer (the larger one), mm; 0: no screw head.",
+            "minimum": 0,
+            "title": "Head Mm",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "MountingSettings",
+        "type": "object"
+      },
       "TomlNetSettings": {
         "additionalProperties": false,
         "description": "[nets.\"name\"]: one net.",
@@ -4416,10 +4746,30 @@
         "additionalProperties": false,
         "description": "[parts.REF]: one part.",
         "properties": {
+          "cite": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Where the value of a key comes from, by key.",
+            "title": "Cite",
+            "type": "object"
+          },
           "heatsink": {
             "description": "The part sheds its heat on a heatsink, not into the board.",
             "title": "Heatsink",
             "type": "boolean"
+          },
+          "height_mm": {
+            "description": "Height of the part above its side of the board, mm.",
+            "minimum": 0,
+            "title": "Height Mm",
+            "type": "number"
+          },
+          "p_rated_w": {
+            "description": "Power the part is rated for, W.",
+            "exclusiveMinimum": 0,
+            "title": "P Rated W",
+            "type": "number"
           },
           "power_w": {
             "description": "Power the part dissipates, W.",
@@ -4479,9 +4829,15 @@
             "type": "number"
           },
           "theta_jc": {
-            "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
+            "description": "Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with \u03b8jb, to the top of the case (two-resistor model).",
             "minimum": 0,
             "title": "Theta Jc",
+            "type": "number"
+          },
+          "v_rated": {
+            "description": "Voltage the part is rated for, V.",
+            "exclusiveMinimum": 0,
+            "title": "V Rated",
             "type": "number"
           }
         },
@@ -5475,6 +5831,65 @@
           }
         },
         "summary": "Put Config"
+      }
+    },
+    "/api/import-datasheets": {
+      "post": {
+        "description": "Write to cuprum.toml the ratings of <project>/datasheets/extracted, marked as proposed; the folder is not chosen\nby the client.",
+        "operationId": "import_datasheets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasheetImport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Import Datasheets"
       }
     },
     "/api/infer": {

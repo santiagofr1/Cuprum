@@ -146,6 +146,14 @@ def _rows(values, section):
         shared = declared.get("insulation")
         return ([{"name": "insulation", **shared}] if shared else []) + [
             {"name": name, **barrier} for name, barrier in declared.get("barriers", {}).items()]
+    if section == "mechanics":
+        declared = values["declared"]
+        rows = [{"name": name, "table": "enclosure", **zone} for name, zone in declared.get("enclosure", {}).items()]
+        if declared.get("mounting"):
+            rows.append({"name": "mounting", "table": "mounting", **declared["mounting"]})
+        rows += [{"name": h["ref"], "table": "hole", "head_mm": h["head_mm"]} for h in values["mounting_holes"]]
+        return rows + [{"name": h["ref"], "table": "height", "side": h["side"], "height_mm": h["height_mm"]}
+                       for h in values["heights"]]
     if section == "power_tree":
         declared, tree = values["declared"], values["tree"]
         rows = [{"name": name, "table": table, **entry} for table in ("sources", "regulators", "loads", "links")
@@ -195,7 +203,8 @@ def build(session: Session) -> MCPServer:
         return out
 
     @tool
-    def get_settings(section: Literal["overview", "environment", "nets", "currents", "parts", "heatsinks", "power_tree", "insulation", "filters"] = "overview",
+    def get_settings(section: Literal["overview", "environment", "nets", "currents", "parts", "heatsinks", "power_tree", "insulation", "mechanics",
+                                      "filters"] = "overview",
                      name: Optional[str] = None, source: Optional[Literal["declared", "field", "proposed", "inferred",
                                                                           "default", "missing"]] = None,
                      offset: int = 0, limit: int = 30):
@@ -244,7 +253,8 @@ def build(session: Session) -> MCPServer:
         the tables of cuprum.toml:
         {"environment": {"ambient_c": 40}, "nets": {"+12V": {"v_max": 12}}, "parts": {"U1": {"power_w": 1.5}},
          "currents": [{"name": "motor", "net": "+12V", "injections": [{"pad": "J1.1", "amps": 2}, {"pad": "Q1.2", "amps": -2}]}]}
-        also heatsinks, corners, sources, regulators, loads, links, insulation, barriers, filters ({"emc.decoupling":
+        also heatsinks, corners, sources, regulators, loads, links, insulation, barriers, measurements, enclosure, mounting,
+        holes, filters ({"emc.decoupling":
         {"include": ["field:Cuprum_Decouple"]}}: which nets or parts a check judges; see get_settings "filters"). Amps in a case add up to 0; a case is removed with
         {"name": ..., "remove": true}. base_revision (from get_settings): refuse if the file changed since."""
         view = session.patch_settings(patch, base_revision, proposed=True)

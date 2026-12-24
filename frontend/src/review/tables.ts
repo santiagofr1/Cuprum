@@ -103,13 +103,13 @@ export function budgetLines(rows: Row[]): BudgetLine[] {
 
 // ---- energy balance (thermal.map) ----
 interface Balance {
-  in: { parts: number; copper: number };
+  in: { parts: number; copper: number; via_barrels: number };
   in_total: number;
-  out: Record<"top_convection" | "top_radiation" | "bottom_convection" | "bottom_radiation", number>;
+  out: Record<"top_convection" | "top_radiation" | "bottom_convection" | "bottom_radiation" | "part_cases", number>;
   out_total: number;
   error: number;
   unplaced: number;
-  not_included: { via_barrels: number; outside_outline: number; parts_not_applied: Record<string, number>; heatsinks: string[] };
+  not_included: { outside_outline: number; parts_not_applied: Record<string, number>; heatsinks: string[] };
 }
 
 export interface BalanceLine {
@@ -128,14 +128,15 @@ export function balanceBlocks(rows: Row[]): { scenario: string; lines: BalanceLi
     const refs = Object.entries(n.parts_not_applied);
     const line = (label: string, value: string, kind?: BalanceLine["kind"]): BalanceLine => ({ label, value, kind });
     const lines: BalanceLine[] = [
-      { label: "In", kind: "section" }, line("Parts", watts(b.in.parts)), line("Copper", watts(b.in.copper)),
+      { label: "In", kind: "section" }, line("Parts", watts(b.in.parts)), line("Copper", watts(b.in.copper)), line("Via barrels", watts(b.in.via_barrels ?? 0)),
       line("Total", watts(b.in_total), "total"),
       ...(Math.abs(b.unplaced) > 1e-6 ? [line("Not placed by the solver", watts(b.unplaced), "bad")] : []),
       { label: "Out", kind: "section" }, line("Top, convection", watts(o.top_convection)),
       line("Top, radiation", watts(o.top_radiation)), line("Bottom, convection", watts(o.bottom_convection)),
-      line("Bottom, radiation", watts(o.bottom_radiation)), line("Total", watts(b.out_total), "total"),
+      line("Bottom, radiation", watts(o.bottom_radiation)),
+      ...(o.part_cases ? [line("Part cases to air", watts(o.part_cases))] : []), line("Total", watts(b.out_total), "total"),
       line("Error", `${+(b.error * 100).toPrecision(3)} %`, b.error > 0.01 ? "bad" : undefined),
-      { label: "Not included in the board", kind: "section" }, line("Via barrels", watts(n.via_barrels)),
+      { label: "Not included in the board", kind: "section" },
       line("Copper loss outside the outline", watts(n.outside_outline)),
       line("Parts without a pad in the outline", refs.length ? refs.map(([r, w]) => `${r} ${watts(w)}`).join(", ") : "none"),
       line("Parts on a heatsink", n.heatsinks.length ? n.heatsinks.join(", ") : "none"),

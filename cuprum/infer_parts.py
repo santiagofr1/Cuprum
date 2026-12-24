@@ -35,6 +35,7 @@ class PartInfo:
     power_w: Value = field(default_factory=Value)
     heatsink: Value = field(default_factory=Value)
     theta_jb: Value = field(default_factory=Value)
+    theta_jc: Value = field(default_factory=Value)
     t_max_c: Value = field(default_factory=Value)
     rated_volts: Value = field(default_factory=Value)
     rated_watts: Value = field(default_factory=Value)
@@ -86,6 +87,8 @@ def _limits(p, value, lib, inf):
     tj = _field_val(f, "Cuprum_ThetaJB")
     p.theta_jb = (Value(tj, "field", "field Cuprum_ThetaJB") if tj is not None else
                   Value(0, "default", "no data: only the board temperature is reported"))
+    jc = _field_val(f, "Cuprum_ThetaJC")
+    p.theta_jc = Value(jc, "field", "field Cuprum_ThetaJC") if jc is not None else Value()
     hs = f.get("Cuprum_Heatsink")
     if hs not in (None, ""):
         p.heatsink = Value(hs.strip().lower() in TRUE, "field", "field Cuprum_Heatsink")

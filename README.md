@@ -48,8 +48,10 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
 ./cuprum.sh list <project>                   # nets, pads, parts and inferred values as JSON
 ./cuprum.sh validate <project>               # check cuprum.toml
+./cuprum.sh calibrate <project> [--write]    # fit the thermal model to temperatures measured on the board
 ./cuprum.sh bug-report <project>             # zip of logs, versions and cuprum.toml to attach to an issue
 ./cuprum.sh import-kipi <project> board.kipi-setup.yml  # power tree of a KiPI setup into cuprum.toml, as proposed values
+./cuprum.sh import-datasheets <project>                    # part ratings from kicad-happy datasheet extractions, as proposed values
 ```
 
 The "Resistance" button over the board does the same by clicking the two ends, and draws the current on the board.
@@ -191,12 +193,13 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
 |---|---|
 | Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less and tracks lying on each other, solder mask bridges, copper slivers and acid traps, and a stackup that is missing or differs from the declared copper |
 | Current | current density of the real copper, vias, thermal reliefs, fusing, the capacity of each power net, and the power return under the analog nets |
-| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B), creepage and clearance across isolation barriers (IEC 60664-1) |
+| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B, bare or assembled board), creepage and clearance across isolation barriers (IEC 60664-1) |
 | Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |
-| Parts | resistor power, capacitor and semiconductor voltage, safe operating area |
+| Parts | resistor power, capacitor and semiconductor voltage, semiconductor power, safe operating area |
 | Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |
 | EMC | tracks of fast nets over gaps or near the edge of their reference plane, plane changes without a return via, stubs, differential pairs, distance from IC power pins to decoupling capacitors, kicad-happy screening |
 | Assembly | fiducials, test points, courtyard overlaps, polarity marks on the silkscreen |
+| Mechanics | part heights against enclosure zones and under a heatsink, copper around mounting holes and screw heads by voltage |
 | Circuit | SPICE operating point of the schematic, your own simulations |
 | History | what is new, fixed or unchanged since the previous run of each check (always runs) |
 
@@ -290,7 +293,7 @@ judged with the higher voltage.
 
 A symbol field in the schematic wins over inference and loses to `cuprum.toml`:
 `Cuprum_P` (power in W), `Cuprum_Vmax` (rated volts), `Cuprum_I` (current), `Cuprum_Tmax` (max temperature),
-`Cuprum_ThetaJB` (°C/W junction to board), `Cuprum_R` (DC resistance of a fuse, ferrite or other part in series, for
+`Cuprum_ThetaJB` (°C/W junction to board), `Cuprum_ThetaJC` (°C/W junction to case), `Cuprum_R` (DC resistance of a fuse, ferrite or other part in series, for
 the power tree) and `Cuprum_Heatsink` (`true` when the part sheds its heat elsewhere).
 
 ## Your own simulations

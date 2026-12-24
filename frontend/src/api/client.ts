@@ -82,6 +82,7 @@ export async function bugReport(board: boolean): Promise<{ blob: Blob; filename:
 export const getConfig = () => json<Ok<"/api/config", "get">>("/api/config");
 export const putConfig = (body: object) =>
   json<Ok<"/api/config", "put">>("/api/config", { ...post(body), method: "PUT" });
+export const importDatasheets = () => json<Ok<"/api/import-datasheets", "post">>("/api/import-datasheets", post({}));
 export const previewTree = (body: object) => json<Ok<"/api/tree", "post">>("/api/tree", post(body));
 export const runs = () => json<Ok<"/api/results", "get">>("/api/results");
 export const runById = (run: string) =>

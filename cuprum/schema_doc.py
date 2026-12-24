@@ -16,24 +16,32 @@ END = "<!-- end of keys -->"
 # (table in the file, class of the schema)
 TABLES = [("top level", "Settings"), ("[environment]", "Environment"), ("[corners]", "Corners"), ('[nets."NAME"]', "NetSettings"),
           ("[[currents]]", "CurrentCase"), ("one of `injections`", "Injection"), ("[parts.REF]", "PartSettings"),
-          ("[heatsinks.NAME]", "HeatsinkSettings"), ("[sources.NAME]", "SourceSettings"),
+          ("[heatsinks.NAME]", "HeatsinkSettings"), ("[measurements.NAME]", "MeasurementSettings"),
+          ("[sources.NAME]", "SourceSettings"),
           ("[regulators.REF]", "RegulatorSettings"), ("[loads.NAME]", "LoadSettings"), ("[links.REF]", "LinkSettings"),
           ("[insulation]", "InsulationSettings"),
-          ("[barriers.NAME]", "BarrierSettings"), ('[filters."CHECK.ID"]', "FilterSettings"), ("[[accept]]", "Accept"), ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
+          ("[barriers.NAME]", "BarrierSettings"), ('[filters."CHECK.ID"]', "FilterSettings"), ("[[accept]]", "Accept"), ("[enclosure.NAME]", "EnclosureSettings"), ("[mounting]", "MountingSettings"), ("[holes.REF]", "HoleSettings"),
+          ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
 
 _USER = "Ask the user: it is about where and how the board is used."
 _LIST = "`list`: the pads of the net."
 WHERE = {
     "Settings": {
         "schema": "Write 1.", "environment": "Table below.", "corners": "Table below.", "nets": "Table below.",
-        "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "sources": "Table below.",
+        "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "measurements": "Table below.", "sources": "Table below.",
         "regulators": "Table below.", "loads": "Table below.", "links": "Table below.", "accept": "Table below.",
         "run": "Table below.", "what_if": "Table below.", "filters": "Table below.", "insulation": "Table below.", "barriers": "Table below.",
+        "enclosure": "Table below.", "mounting": "Table below.", "holes": "Table below.",
     },
     "Environment": {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
         "copper_rise_c": "Design requirement of the user; 10 when nobody says.",
+        "convection_factor": "`cuprum calibrate --write`, from measurements of the user; 1 without them. Never made up.",
+        "emissivity": "`cuprum calibrate --emissivity`, or a measurement or datasheet of the surface; 0.9 when nobody says.",
+        "calibration_source": "`cuprum calibrate` writes it; or what the two values above were taken from.",
         "fab": "Who manufactures the board: ask the user.",
+        "assembly": "Ask the user whether the clearances must hold with the parts soldered, and whether the assembly gets a "
+                    "conformal coating; bare when nobody says.",
         "plane_edge_mm": "Design rule of the user; 0.5 when nobody says (Cuprum's own choice).",
         "stitch_mm": "Design rule of the user; 3 when nobody says (Cuprum's own choice).",
         "stub_mm": "Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice).",
@@ -73,14 +81,36 @@ WHERE = {
                    "Cuprum computes shunts, diodes, linear regulators and the power tree.",
         "heatsink": "Mechanical design: ask the user.",
         "theta_jb": "Datasheet, \"Thermal information\": R_θJB (junction to board).",
-        "theta_jc": "Datasheet: R_θJC, junction to case (bottom or top, the face on the heatsink).",
+        "theta_jc": "Datasheet: R_θJC. On a heatsink, of the face on the heatsink (bottom or top); on the board, R_θJC(top).",
         "theta_cs": "Datasheet of the thermal pad or paste: its thermal resistance for the contact area.",
         "sink": "Mechanical design: parts bolted to the same heatsink use the same name.",
         "t_max_c": "Datasheet, \"Absolute maximum ratings\": junction (or operating) temperature.",
         "sense_ref": "Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad.",
         "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve.",
+        "height_mm": "Datasheet package drawing (maximum height, leads bent as mounted) or the mechanical model. The symbol field "
+                     "`Cuprum_Height` says the same; absent, the 3D model of the footprint is measured.",
+        "v_rated": "Datasheet, \"Absolute maximum ratings\": V_DS, V_CEO, V_R (stand-off of a TVS) or the rated voltage. It wins "
+                   "over the `Cuprum_Vmax` field. `import-datasheets` takes it from a kicad-happy extraction.",
+        "p_rated_w": "Datasheet: the power rating at an ambient like that of the board (not the one with the case held at 25 °C).",
+        "cite": "Where each value you wrote is read: document, page, figure or table.",
     },
-    "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is."},
+    "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is.",
+                         "side": "Mechanical design: ask the user. The front when absent.",
+                         "area": "Mechanical design: the footprint of the heatsink on the board, in the coordinates of the board file.",
+                         "clear_height_mm": "Mechanical drawing of the heatsink and its spacers: ask the user."},
+    "EnclosureSettings": {"side": "Mechanical design of the enclosure: ask the user.",
+                          "max_height_mm": "Enclosure drawing: from the face of the board to the inside of the enclosure.",
+                          "area": "Enclosure drawing, in the coordinates of the board file."},
+    "MountingSettings": {"head_mm": "Datasheet or drawing of the screw and washer: ask the user which ones are used.",
+                         "chassis_v": "Mechanical and electrical design: what the screws touch (chassis, standoffs)."},
+    "HoleSettings": {"head_mm": "As `head_mm` of [mounting], for a hole with another screw."},
+    "MeasurementSettings": {
+        "temp_c": "The user's measurement (thermocouple or thermal camera spot), in steady state. Never made up.",
+        "x": "Where the sensor was: board coordinate from the board file.", "y": "As `x`.",
+        "layer": "`list`: the outer layer of the side measured.", "ref": "The part the sensor sat on.",
+        "ambient_c": "The user: the air temperature during the measurement.", "scenario": "The scenario of the cases or loads that ran.",
+        "source": "The user: instrument and date.",
+    },
     "SourceSettings": {
         "supply": "`list`: pads of the input connector.", "ground": "`list`: ground pads of the input connector.",
         "volts": "What the user connects there (net name, connector label, requirement).",
@@ -180,8 +210,9 @@ def tables() -> str:
         out += [f"### {title}", ""]
         if "proposed" in node["properties"]:
             keys = settings.proposable(cls)
-            every = keys == settings.names(cls)
-            out += [f"`proposed` may name {'any of these keys' if every else ' and '.join(f'`{k}`' for k in keys)}.", ""]
+            every = keys == [k for k in settings.names(cls) if k != "cite"]
+            out += [f"`proposed` may name {'any of these keys' if every else ' and '.join(f'`{k}`' for k in keys)}"
+                    f"{' but `cite`' if every and 'cite' in settings.names(cls) else ''}.", ""]
         out += ["| Key | Value | Meaning and unit | Where to find it |", "| --- | --- | --- | --- |"]
         for key, value in node["properties"].items():
             if key == "proposed":

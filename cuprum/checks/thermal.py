@@ -5,9 +5,11 @@ import numpy as np
 from shapely.geometry import Point
 
 from ..config import is_heatsinked
+from ..model.settings import source_of
 from . import Check, Finding, Result, filters, fmt, register, worst_status
 from .context import MISSING_TEXT
 from .maps import overlay
+from .. import calibrate
 from .thermal_data import Outcome, n_vias_needed, outcome, pad_center, part_rows, sink_rows
 
 HEAT_STOPS = [(0.0, "#1b2a6b"), (0.5, "#d7263d"), (1.0, "#ffe14d")]
@@ -83,6 +85,16 @@ def _overlays(res):
     return out
 
 
+_RADIATES = "it radiates to surroundings at the ambient"
+ASSUMPTION = {
+    "natural": "Assumption: each cell of an outer face loses heat by the laminar correlation of a horizontal plate at its own "
+               f"temperature rise, and {_RADIATES}; air already warmed by its neighbours, enclosures and nearby parts are not "
+               "modelled. Textbook coefficients, not measured on this board: expect several degrees of error.",
+    "forced": "Assumption: the same forced convection coefficient over the whole of both faces (flow along x), and each cell "
+              f"{_RADIATES.replace('it radiates', 'radiates')} at its own temperature; the air heating up along the board and "
+              "parts in the flow are not modelled. Textbook coefficients, not measured on this board.",
+    "fixed": "Assumption: a fixed convection coefficient on both faces.",
+}
 BALANCE_WARN = 0.01            # energy balance error above this is a warning
 NOT_INCLUDED_WARN = 0.05       # heat that is not in the board, as a share of what goes in
 
@@ -93,12 +105,14 @@ def _balance_findings(findings, tag, b, status):
     out = b["out"]
     top, bottom = out["top_convection"] + out["top_radiation"], out["bottom_convection"] + out["bottom_radiation"]
     sev = "warning" if b["error"] > BALANCE_WARN else "info"
+    cases = f", part cases {fmt(out['part_cases'])}" if out.get("part_cases") else ""
+    barrels = f", via barrels {fmt(b['in']['via_barrels'])}" if b["in"].get("via_barrels") else ""
     findings.append(Finding(sev, f"{tag}Energy balance: {fmt(b['in_total'])} W in (parts {fmt(b['in']['parts'])}, copper "
-                            f"{fmt(b['in']['copper'])}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}), "
+                            f"{fmt(b['in']['copper'])}{barrels}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}{cases}), "
                             f"error {fmt(b['error'] * 100, 2)} %", {}, [], {"balance": b}))
     skipped = b["not_included"]
     parts = sum(skipped["parts_not_applied"].values())
-    pieces = {"via barrels": skipped["via_barrels"], "copper loss outside the outline": skipped["outside_outline"],
+    pieces = {"copper loss outside the outline": skipped["outside_outline"],
               "parts without a pad inside the outline": parts}
     total = sum(pieces.values())
     if total > NOT_INCLUDED_WARN * b["in_total"] and total > 0:
@@ -110,10 +124,38 @@ def _balance_findings(findings, tag, b, status):
     return "warn" if flagged and status == "pass" else status
 
 
+def _measured(ctx, scenario, tag, res):
+    """(row, finding) of every measurement of a scenario: measured against calculated. row None: it could not be compared."""
+    for name, point in ctx.declared.measurements.items():
+        if (point.scenario or "main") != scenario:
+            continue
+        try:
+            computed, where = calibrate.predict(res, ctx.board, point)
+        except ValueError as e:
+            yield None, Finding("warning", f"{tag}Measurement {name}: {e}", {}, [], {"measured": name})
+            continue
+        ambient = point.ambient_c if point.ambient_c is not None else res.ambient
+        computed += ambient - res.ambient               # compared as rises over the air of each
+        difference = computed - point.temp_c
+        text = (f"{tag}Measurement {name}: measured {fmt(point.temp_c, 4)} °C, computed {fmt(computed, 4)} °C "
+                f"({difference:+.1f} K) at {fmt(ambient, 3)} °C ambient")
+        row = {"name": name, "measured_c": point.temp_c, "computed_c": computed, "difference_k": difference, "ambient_c": ambient}
+        prov = [ctx.prov(f"measurement {name}" + (f" ({point.source})" if point.source else ""),
+                         source_of(point, "temp_c")), ctx.env_prov("convection_factor", "convection factor"),
+                ctx.env_prov("emissivity", "emissivity")]
+        yield row, Finding("info", text, where, prov, {"measured": name, **row})
+
+
 def _map(ctx):
     findings, overlays, data, status = [], [], {}, "pass"
     rise_c = ctx.env("copper_rise_c")
     worst, n_parts, watts = None, 0, 0.0
+    compared, known = [], ctx.scenarios()
+    for name, point in ctx.declared.measurements.items():
+        if (point.scenario or "main") not in known:
+            findings.append(Finding("warning", f"Measurement {name}: there is no scenario '{point.scenario or 'main'}'",
+                                    {}, [], {"measured": name}))
+            status = "warn"
     for name in ctx.scenarios():
         o = outcome(ctx, name)
         tag = _tag(ctx, name)
@@ -152,12 +194,21 @@ def _map(ctx):
             findings.append(Finding("info", f"{tag}Copper loss {fmt(res.loss1_w, 3)} W at 20 °C, {fmt(res.loss2_w, 3)} W after the second pass "
                                     f"at the solved temperature ({fmt((res.loss2_w / res.loss1_w - 1) * 100, 3)} %)"))
         h = res.sol.h
-        findings.append(Finding("info", f"{tag}{h['model'].capitalize()} convection: top {fmt(h['top'], 3)} W/m²K, bottom {fmt(h['bottom'], 3)} W/m²K "
-                                f"(radiation included)"))
+        findings.append(Finding("info", f"{tag}{h['model'].capitalize()} convection: top {fmt(h['top'], 3)} W/m²K, bottom "
+                                f"{fmt(h['bottom'], 3)} W/m²K on average, {fmt(min(h['top_min'], h['bottom_min']), 3)} to "
+                                f"{fmt(max(h['top_max'], h['bottom_max']), 3)} across the cells (radiation included)"))
+        findings.append(Finding("info", f"{tag}{ASSUMPTION[h['model']]}"))
         status = _balance_findings(findings, tag, res.balance(), status)
         for w in res.warnings:
             findings.append(Finding("warning", f"{tag}{w}"))
             status = "warn" if status == "pass" else status
+        for row, finding in _measured(ctx, name, tag, res):
+            findings.append(finding)
+            if row:
+                compared.append(row)
+                data[name].setdefault("measurements", []).append(row)
+            elif status == "pass":
+                status = "warn"
         findings += _missing_findings(ctx, o)
         overlays += _overlays(res)
     note, warnings = _off_map(ctx)
@@ -167,6 +218,10 @@ def _map(ctx):
     summary = ((f"copper self-heating +{fmt(worst, 3)} K (limit {fmt(rise_c)} K); " if worst is not None else "")
                + (f"hottest part {fmt(best, 4)} °C" if best else "no part heat") + f"; {fmt(watts, 3)} W into the board"
                + (f"; {note}" if note else ""))
+    if compared:
+        far = max(compared, key=lambda r: abs(r["difference_k"]))
+        summary += (f"; {len(compared)} measured point{'' if len(compared) == 1 else 's'}, largest difference "
+                    f"{far['difference_k']:+.1f} K ({far['name']})")
     return Result(status, summary, findings, overlays, {"scenarios": data})
 
 
@@ -186,17 +241,24 @@ def _severity(t, t_max):
 def _board_junction(ctx, tag, row, p):
     """(finding, data row) of a part that heats the board: board temperature under it + P × θjb."""
     tb, pw, th = p["t_board"], row["power"].value, row["theta_jb"]
-    tj = tb + pw * th
-    if th > 0:
+    two = "t_junction" in p
+    tj = p["t_junction"] if two else tb + pw * th
+    if two:
+        msg = (f"{tag}{row['ref']} ({row['value']}): junction {fmt(tj, 4)} °C, case {fmt(p['t_case'], 4)} °C (two-resistor model: of "
+               f"{fmt(pw, 3)} W, {fmt(p['to_board_w'], 3)} W into the board through θjb {fmt(th)} °C/W and {fmt(p['to_air_w'], 3)} W "
+               f"to the air through θjc {fmt(row['theta_jc'])} °C/W; limit {fmt(row['t_max'])} °C)")
+    elif th > 0:
         msg = (f"{tag}{row['ref']} ({row['value']}): junction {fmt(tj, 4)} °C = board {fmt(tb, 4)} °C + {fmt(pw, 3)} W × "
                f"{fmt(th)} °C/W (limit {fmt(row['t_max'])} °C)")
     else:
         msg = (f"{tag}{row['ref']} ({row['value']}): board temperature only (no θjb), {fmt(tb, 4)} °C "
                f"at {fmt(pw, 3)} W (limit {fmt(row['t_max'])} °C)")
     finding = Finding(_severity(tj, row["t_max"]), msg, _where(ctx, row["ref"]) | {"x": p["x"], "y": p["y"], "layer": p["layer"]},
-                      _prov(ctx, row) + [ctx.prov(f"θjb of {row['ref']}", row["theta_source"])],
+                      _prov(ctx, row) + [ctx.prov(f"θjb of {row['ref']}", row["theta_source"])]
+                      + ([ctx.prov(f"θjc of {row['ref']}", row["theta_jc_source"])] if two else []),
                       {"t_junction": tj, "t_board": tb, "theta_jb": th})
-    return finding, {"kind": "board", "ref": row["ref"], "t_board": tb, "t_junction": tj, "theta_jb": th, "t_max": row["t_max"]}
+    extra = {k: p[k] for k in ("t_case", "to_board_w", "to_air_w")} | {"theta_jc": row["theta_jc"]} if two else {}
+    return finding, {"kind": "board", "ref": row["ref"], "t_board": tb, "t_junction": tj, "theta_jb": th, "t_max": row["t_max"], **extra}
 
 
 def _sink_junction(ctx, tag, s):
@@ -343,7 +405,8 @@ def _via_parts(ctx):
 
 SOLVED = ("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "settings.stackup", "thermal")
 register(
-    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED, "slow", corners=True),
+    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED + ("settings.measurements",),
+          "slow", corners=True),
     Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED, corners=True,
           scope=filters.parts(_junction_parts)),
     Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED, corners=True, scope=filters.parts(_via_parts)),

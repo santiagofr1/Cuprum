@@ -6,6 +6,7 @@
   import { thermalScenarios, type Scenario } from "../../settings/thermal";
   import { lastRun } from "../../settings/lastrun";
   import Field from "./Field.svelte";
+  import Measurements from "./Measurements.svelte";
 
   const STRINGS = {
     ambient: "Ambient temperature (°C)",
@@ -15,6 +16,8 @@
     rise: "Allowed copper temperature rise (°C)",
     fab: "Fab rules",
     fabs: { generic: "Generic", jlcpcb: "JLCPCB", pcbway: "PCBWay" },
+    assembly: "Board for voltage clearance",
+    assemblies: { bare: "Bare board", assembled: "Assembled, no coating", assembled_coated: "Assembled, conformal coating" },
     routing: "Routing of fast nets",
     routingNote: "Limits of the reference plane, stub and differential pair checks. The defaults are Cuprum's own choice.",
     planeEdge: "Least distance to the plane edge (mm)",
@@ -36,9 +39,14 @@
     stackup: "Copper per layer",
     layer: "Layer",
     copper: "Copper (µm)",
+    calibration: "Thermal calibration",
+    calibrationNote: "1 and 0.9 are the textbook values. cuprum calibrate fits them to the measurements below and writes where they come from.",
+    factorConvection: "Convection factor",
+    emissivity: "Emissivity",
+    origin: "Where they come from",
     model: "Convection model",
-    modelNatural: "natural: top h = 1.32 (ΔT/L)^0.25, bottom half of it, plus radiation (ε 0.9)",
-    modelForced: "forced: h = 3.9 √(v / L) on both faces (L = board length along x), plus radiation",
+    modelNatural: "natural: top h = 1.32 (ΔT/L)^0.25, bottom half of it, plus radiation (ε 0.9), each cell at its own temperature",
+    modelForced: "forced: h = 3.9 √(v / L) on both faces (L = board length along x), plus radiation of each cell at its own temperature",
     hLast: (m: string, top: string, bottom: string) =>
       `Last run (${m}): top ${top} W/m²K, bottom ${bottom} W/m²K, radiation included`,
   };
@@ -51,7 +59,7 @@
 
   const ROWS = [
     ["ambient_c", STRINGS.ambient], ["airflow", STRINGS.airflow], ["air_speed_ms", STRINGS.speed],
-    ["copper_rise_c", STRINGS.rise], ["fab", STRINGS.fab],
+    ["copper_rise_c", STRINGS.rise], ["fab", STRINGS.fab], ["assembly", STRINGS.assembly],
   ] as const;
   const ROUTING = [
     ["plane_edge_mm", STRINGS.planeEdge], ["stitch_mm", STRINGS.stitch], ["stub_mm", STRINGS.stub],
@@ -65,6 +73,10 @@
     ["current_factor", STRINGS.factor], ["resistivity_factor", STRINGS.rho],
   ] as const;
 
+  const CALIBRATION = [
+    ["convection_factor", STRINGS.factorConvection], ["emissivity", STRINGS.emissivity], ["calibration_source", STRINGS.origin],
+  ] as const;
+
   let h = $state.raw<Scenario["h"]>();
   onMount(() => {
     void lastRun().then((run) => (h = Object.values(thermalScenarios(run) ?? {})[0]?.h));
@@ -75,13 +87,22 @@
   <div class="row">
     <span class="lbl">{label}</span>
     <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)}
-      disabled={key === "air_speed_ms" && !forced} choices={key === "airflow" ? STRINGS.airflows : STRINGS.fabs} />
+      disabled={key === "air_speed_ms" && !forced} choices={key === "airflow" ? STRINGS.airflows : key === "assembly" ? STRINGS.assemblies : STRINGS.fabs} />
   </div>
 {/each}
 <p class="muted small" id="convection-model">
   {STRINGS.model}: {forced && Number(speed) > 0 ? STRINGS.modelForced : STRINGS.modelNatural}
 </p>
 <p class="muted small" id="convection-last">{h ? STRINGS.hLast(h.model, h.top.toFixed(1), h.bottom.toFixed(1)) : ""}</p>
+<h3>{STRINGS.calibration}</h3>
+<p class="muted small">{STRINGS.calibrationNote}</p>
+{#each CALIBRATION as [key, label] (key)}
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)} />
+  </div>
+{/each}
+<Measurements />
 <h3>{STRINGS.routing}</h3>
 <p class="muted small">{STRINGS.routingNote}</p>
 {#each ROUTING as [key, label] (key)}

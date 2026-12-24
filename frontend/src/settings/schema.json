@@ -104,6 +104,25 @@
       "type": "string"
     }
   },
+  "TomlEnclosureSettings": {
+    "area": {
+      "description": "The zone, [x1, y1, x2, y2] in board mm; absent: the whole face.",
+      "type": "array"
+    },
+    "max_height_mm": {
+      "description": "Height the enclosure leaves over that face of the board, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "side": {
+      "description": "Face of the board.",
+      "enum": [
+        "front",
+        "back"
+      ],
+      "type": "string"
+    }
+  },
   "TomlEnvironment": {
     "air_speed_ms": {
       "description": "Air speed over the board when the airflow is forced, m/s.",
@@ -123,6 +142,25 @@
       "minimum": -100,
       "type": "number"
     },
+    "assembly": {
+      "description": "Board that the clearance by voltage is judged for: the bare board, or assembled with or without conformal coating.",
+      "enum": [
+        "bare",
+        "assembled",
+        "assembled_coated"
+      ],
+      "type": "string"
+    },
+    "calibration_source": {
+      "description": "Where the convection factor and emissivity come from: the fit or the measurement behind them.",
+      "type": "string"
+    },
+    "convection_factor": {
+      "description": "Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.",
+      "minimum": 0.1,
+      "maximum": 10,
+      "type": "number"
+    },
     "copper_rise_c": {
       "description": "Allowed temperature rise of the copper over ambient, °C.",
       "minimum": 0,
@@ -136,6 +174,12 @@
         "exclusiveMinimum": 0,
         "type": "number"
       }
+    },
+    "emissivity": {
+      "description": "Emissivity of the board and the part cases, 0 to 1 (no unit).",
+      "minimum": 0,
+      "maximum": 1,
+      "type": "number"
     },
     "fab": {
       "description": "Manufacturing rule set.",
@@ -198,8 +242,32 @@
     }
   },
   "TomlHeatsinkSettings": {
+    "area": {
+      "description": "What of the board the heatsink covers, [x1, y1, x2, y2] in board mm.",
+      "type": "array"
+    },
+    "clear_height_mm": {
+      "description": "Tallest part that fits under the heatsink inside its area, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "side": {
+      "description": "Face of the board.",
+      "enum": [
+        "front",
+        "back"
+      ],
+      "type": "string"
+    },
     "theta_sa": {
       "description": "Thermal resistance heatsink to ambient, K/W, with the airflow there is.",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlHoleSettings": {
+    "head_mm": {
+      "description": "Outer diameter of its screw head or washer, mm; absent: that of [mounting]; 0: no screw head.",
       "minimum": 0,
       "type": "number"
     }
@@ -312,6 +380,52 @@
       "type": "number"
     }
   },
+  "TomlMeasurementSettings": {
+    "ambient_c": {
+      "description": "Air temperature while measuring, °C; absent: [environment] ambient_c.",
+      "minimum": -100,
+      "type": "number"
+    },
+    "layer": {
+      "description": "Outer copper layer of the side measured.",
+      "type": "string"
+    },
+    "ref": {
+      "description": "Instead of x, y and layer: the part whose case top was measured (two-resistor parts).",
+      "type": "string"
+    },
+    "scenario": {
+      "description": "The scenario the board was running; absent: main.",
+      "type": "string"
+    },
+    "source": {
+      "description": "How it was measured: instrument, date.",
+      "type": "string"
+    },
+    "temp_c": {
+      "description": "Measured temperature, °C.",
+      "type": "number"
+    },
+    "x": {
+      "description": "Board coordinate, mm.",
+      "type": "number"
+    },
+    "y": {
+      "description": "Board coordinate, mm.",
+      "type": "number"
+    }
+  },
+  "TomlMountingSettings": {
+    "chassis_v": {
+      "description": "Voltage of the screws and the chassis relative to ground, V; 0 when absent.",
+      "type": "number"
+    },
+    "head_mm": {
+      "description": "Outer diameter of the screw head or washer (the larger one), mm; 0: no screw head.",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
   "TomlNetSettings": {
     "kind": {
       "description": "What the net is for.",
@@ -344,9 +458,26 @@
     }
   },
   "TomlPartSettings": {
+    "cite": {
+      "description": "Where the value of a key comes from, by key.",
+      "type": "object",
+      "values": {
+        "type": "string"
+      }
+    },
     "heatsink": {
       "description": "The part sheds its heat on a heatsink, not into the board.",
       "type": "boolean"
+    },
+    "height_mm": {
+      "description": "Height of the part above its side of the board, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "p_rated_w": {
+      "description": "Power the part is rated for, W.",
+      "exclusiveMinimum": 0,
+      "type": "number"
     },
     "power_w": {
       "description": "Power the part dissipates, W.",
@@ -380,8 +511,13 @@
       "type": "number"
     },
     "theta_jc": {
-      "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
+      "description": "Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with θjb, to the top of the case (two-resistor model).",
       "minimum": 0,
+      "type": "number"
+    },
+    "v_rated": {
+      "description": "Voltage the part is rated for, V.",
+      "exclusiveMinimum": 0,
       "type": "number"
     }
   },

@@ -89,17 +89,16 @@ def test_natural_and_forced_convection_laws():
     m.q = [np.full((100, 100), 0.0005) for _ in range(2)]
     L = m.area_m2 / m.perimeter_m
     assert L == pytest.approx(0.1 * 0.1 / 0.4)
-    h = th.face_h(m, 20.0, 20.0)
-    assert h["conv_top"] == pytest.approx(1.32 * (20.0 / L) ** 0.25) and h["conv_bottom"] == pytest.approx(h["conv_top"] / 2)
-    assert h["rad_top"] == pytest.approx(4 * 0.9 * th.SIGMA * (25 + 273.15 + 10) ** 3)
+    (top, rad, _), (bottom, _, _) = th.face_h(m, 20.0, "top"), th.face_h(m, 20.0, "bottom")
+    assert top == pytest.approx(1.32 * (20.0 / L) ** 0.25) and bottom == pytest.approx(top / 2)
+    assert rad == pytest.approx(0.9 * th.SIGMA * ((25 + 273.15 + 20) ** 4 - (25 + 273.15) ** 4) / 20)
     sol = th.solve(m)
     assert sol.balance_err < 0.01 and sol.h["model"] == "natural" and sol.h["top"] > sol.h["bottom"]
     m.airflow, m.speed_ms = "forced", 2.0
-    hf = th.face_h(m, 20.0, 20.0)
-    assert hf["conv_top"] == hf["conv_bottom"] == pytest.approx(3.9 * math.sqrt(2.0 / 0.1))
+    assert th.face_h(m, 20.0, "top")[0] == th.face_h(m, 20.0, "bottom")[0] == pytest.approx(3.9 * math.sqrt(2.0 / 0.1))
     assert th.solve(m).h["model"] == "forced"
     m.speed_ms = 0.0
-    assert th.face_h(m, 20.0, 20.0)["model"] == "natural"        # forced without air speed falls back to natural
+    assert th.convection_model(m) == "natural"          # forced without air speed falls back to natural
 
 
 def test_helpers():
@@ -326,7 +325,7 @@ def test_cli_run_lines(tmp_path):
     p = subprocess.run([sys.executable, "-m", "cuprum", str(project.dir), "--run"], cwd=REPO, capture_output=True, text=True, timeout=600)
     print(f"\n--run took {time.time() - t:.1f}s exit {p.returncode}\n{p.stdout}")
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("[") and ("Thermal ·" in ln or "Parts ·" in ln)]
-    assert len(lines) == 7
+    assert len(lines) == 8
     import json
     data = saved(project.dir)
     for row in data["checks"]:

@@ -17,8 +17,10 @@ INPUTS = {
     "settings.nets": lambda ctx: keys.fingerprint(ctx.raw.merged["nets"]),
     "settings.currents": lambda ctx: keys.fingerprint(ctx.raw.merged["currents"], ctx.raw.merged["tree"]),
     "settings.parts": lambda ctx: keys.fingerprint(ctx.raw.declared.parts, ctx.raw.declared.heatsinks),
+    "settings.measurements": lambda ctx: keys.fingerprint(ctx.raw.declared.measurements),
     "settings.accepted": lambda ctx: keys.fingerprint([a for a in ctx.raw.declared.accepted if a.get("rule")]),
     "settings.insulation": lambda ctx: keys.fingerprint(ctx.raw.declared.insulation, ctx.raw.declared.barriers),
+    "settings.mechanics": lambda ctx: keys.fingerprint(ctx.raw.declared.enclosure, ctx.raw.declared.mounting, ctx.raw.declared.holes),
     "project.files": lambda ctx: keys.project_files(ctx.raw.project),
     "tool.kicad_cli": lambda ctx: keys.tool("kicad-cli"),
     "tool.ngspice": lambda ctx: keys.tool("ngspice"),
@@ -26,7 +28,8 @@ INPUTS = {
 MERGED = {"environment": "settings.environment", "stackup": "settings.stackup", "nets": "settings.nets", "currents": "settings.currents", "tree": "settings.currents"}
 DECLARED = {"parts": "settings.parts", "heatsinks": "settings.parts", "accepted": "settings.accepted", "currents": "settings.currents",
             "nets": "settings.nets", "environment": "settings.environment",
-            "insulation": "settings.insulation", "barriers": "settings.insulation"}
+            "insulation": "settings.insulation", "barriers": "settings.insulation", "measurements": "settings.measurements",
+            "enclosure": "settings.mechanics", "mounting": "settings.mechanics", "holes": "settings.mechanics"}
 
 
 @dataclass(frozen=True)

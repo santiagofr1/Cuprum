@@ -2,7 +2,7 @@
 forms (`cuprum PROJECT --run`) are still read, by legacy.py.
 
 Exit codes: 0 done and nothing to report; 1 the board or cuprum.toml has problems (`run`: findings at or above
---fail-on; `validate`, `import-kipi`: errors in the file); 2 the command could not be carried out (wrong usage, a project
+--fail-on; `validate`, `import-kipi`, `import-datasheets`: errors in the file); 2 the command could not be carried out (wrong usage, a project
 that cannot be read, a file that cannot be written); 130 interrupted."""
 import contextlib
 import json
@@ -327,6 +327,39 @@ def resistance(session, a, b):
     return OK
 
 
+def calibrate_board(session, emissivity, write):
+    """Fit the thermal model to the measured temperatures of cuprum.toml and print it; `write` keeps it there."""
+    from . import calibrate
+    from .runner import make_context
+    try:
+        session.load(cache=True)
+        ctx = make_context(session.project, session.state.run_input())
+        found = calibrate.fit(ctx, emissivity)
+    except ValueError as e:
+        raise Failure(str(e)) from None
+    except Exception as e:  # a board that cannot be read
+        raise Failure(f"could not load {session.project.pcb}: {e}") from None
+    print(f"{'measurement':<20} {'measured':>9} {'before':>9} {'fitted':>9}  (°C)")
+    for r in found["rows"]:
+        print(f"{r['name']:<20} {r['measured_c']:>9.1f} {r['before_c']:>9.1f} {r['after_c']:>9.1f}")
+    print(f"rms difference: {found['rms_before_k']:.2f} K before, {found['rms_after_k']:.2f} K fitted")
+    print(f"convection_factor = {found['convection_factor']:.3f}, emissivity = {found['emissivity']:.3f}"
+          f" (fitted: {', '.join(found['fitted'])})")
+    for problem in found["problems"]:
+        print(f"not to be trusted: {problem}")
+    if found["problems"]:
+        return FINDINGS
+    if write:
+        try:
+            calibrate.write(session.project, found)
+        except (ValueError, OSError) as e:
+            raise Failure(str(e)) from None
+        print("written to cuprum.toml as proposed values")
+    else:
+        print("nothing written (--write keeps it in cuprum.toml)")
+    return OK
+
+
 def list_board(session):
     """The board as JSON. Writes nothing."""
     with only_document():
@@ -356,6 +389,21 @@ def import_kipi(session, path):
     except Exception as e:  # a board that cannot be read
         raise Failure(f"could not import into {session.project.pcb}: {e}") from None
     print(kipi.report(result))
+    print(agents.report(check))
+    return FINDINGS if check["errors"] or check["power_tree_errors"] else OK
+
+
+def import_datasheets(session, folder=None):
+    """Write the ratings of the datasheet extractions into cuprum.toml, then validate it."""
+    from . import agents, datasheets
+    try:
+        result = session.import_datasheets(folder)
+        check = session.validate()
+    except datasheets.DatasheetError as e:
+        raise Failure(str(e)) from None
+    except Exception as e:  # a board that cannot be read
+        raise Failure(f"could not import into {session.project.pcb}: {e}") from None
+    print(datasheets.report(result))
     print(agents.report(check))
     return FINDINGS if check["errors"] or check["power_tree_errors"] else OK
 
@@ -440,6 +488,15 @@ def run_command(project: Project,
     _with_project(run_checks, project, only, skip, mode, jobs, fmt, output, fail_on, watch)
 
 
+@app.command("calibrate")
+def calibrate_command(project: Project,
+                      emissivity: Annotated[bool, typer.Option("--emissivity", help="fit the emissivity too (needs points at "
+                                            "different temperatures)")] = False,
+                      write: Annotated[bool, typer.Option("--write", help="keep the fit in cuprum.toml, marked as proposed")] = False):
+    """Fit the thermal model to temperatures measured on the board ([measurements])."""
+    _with_project(calibrate_board, project, emissivity, write)
+
+
 @app.command("trust")
 def trust_command(project: Project,
                   yes: Annotated[bool, typer.Option("--yes", help="do not ask; for a script of yours, after reading the files")] = False,
@@ -499,6 +556,14 @@ def import_kipi_command(project: Project,
                         setup: Annotated[str, typer.Argument(metavar="FILE", help="<board>.kipi-setup.yml")]):
     """Add the power tree of a KiPI setup to cuprum.toml, marked as proposed."""
     _with_project(import_kipi, project, setup)
+
+
+@app.command("import-datasheets")
+def import_datasheets_command(project: Project,
+                              folder: Annotated[Optional[str], typer.Option(
+                                  "--dir", metavar="DIR", help="extractions; default: <project>/datasheets/extracted")] = None):
+    """Add part ratings from kicad-happy datasheet extractions to cuprum.toml, marked as proposed with their source."""
+    _with_project(import_datasheets, project, folder)
 
 
 @app.command("bug-report")

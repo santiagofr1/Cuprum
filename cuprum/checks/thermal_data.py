@@ -55,7 +55,10 @@ def part_rows(ctx, scenario):
             if p.candidate or d:
                 missing.append(ref)
             continue
+        jc = _eff(ctx.declared, ref, "theta_jc", p.theta_jc.value)
         rows.append({"ref": ref, "power": power, "value": p.value, "role": p.role,
+                     "theta_jc": None if jc is None else float(jc),
+                     "theta_jc_source": source_of(d, "theta_jc") if d and d.theta_jc is not None else p.theta_jc.source,
                      "heatsink": is_heatsinked(ctx.declared, ref, p),
                      "theta_jb": float(_eff(ctx.declared, ref, "theta_jb", p.theta_jb.value) or 0.0),
                      "t_max": float(_eff(ctx.declared, ref, "t_max_c", p.t_max_c.value)),
@@ -75,6 +78,7 @@ def sink_rows(ctx, scenario) -> List[dict]:
     out = []
     for ref, (sink, power) in on.items():
         p, d = ctx.inferred.parts[ref], ctx.declared.parts.get(ref) or PartSettings()
+        theta_jc = _eff(ctx.declared, ref, "theta_jc", p.theta_jc.value)
         mates = [r for r, (s, _) in on.items() if s == sink]
         unknown = [r for r in mates if not on[r][1].known]
         s = ctx.declared.heatsinks.get(sink)
@@ -82,20 +86,21 @@ def sink_rows(ctx, scenario) -> List[dict]:
         others = [r for r in unknown if r != ref]
         missing = ([f"power of {ref}"] if not power.known else []) + \
             ([f"power of {', '.join(others)} (same heatsink)"] if others else []) + \
-            ([f"θjc of {ref}"] if d.theta_jc is None else []) + ([f"θcs of {ref}"] if d.theta_cs is None else []) + \
+            ([f"θjc of {ref}"] if theta_jc is None else []) + ([f"θcs of {ref}"] if d.theta_cs is None else []) + \
             ([f"θsa of heatsink '{sink}'"] if theta_sa is None else [])
         total = None if unknown else sum(on[r][1].value for r in mates)
         t_sink = None if total is None or theta_sa is None else ambient + theta_sa * total
         t_case = None if t_sink is None or d.theta_cs is None else t_sink + power.value * d.theta_cs
-        t_junction = None if t_case is None or d.theta_jc is None else t_case + power.value * d.theta_jc
+        t_junction = None if t_case is None or theta_jc is None else t_case + power.value * theta_jc
         out.append({"ref": ref, "value": p.value, "sink": sink, "power": power, "mates": {r: on[r][1] for r in mates}, "total_w": total,
-                    "theta_jc": d.theta_jc, "theta_cs": d.theta_cs, "theta_sa": theta_sa, "missing": missing,
+                    "theta_jc": theta_jc, "theta_cs": d.theta_cs, "theta_sa": theta_sa, "missing": missing,
                     "t_sink": t_sink, "t_case": t_case, "t_junction": t_junction,
                     "t_max": float(_eff(ctx.declared, ref, "t_max_c", p.t_max_c.value)),
                     "t_max_source": source_of(d, "t_max_c") if d.t_max_c is not None else p.t_max_c.source,
                     "heatsink_source": source_of(d, "heatsink") if d.heatsink is not None else p.heatsink.source,
                     "sink_source": source_of(d, "sink") if d.sink else "default",
-                    "theta_jc_source": source_of(d, "theta_jc"), "theta_cs_source": source_of(d, "theta_cs"),
+                    "theta_jc_source": source_of(d, "theta_jc") if d.theta_jc is not None else p.theta_jc.source,
+                    "theta_cs_source": source_of(d, "theta_cs"),
                     "theta_sa_source": source_of(s, "theta_sa")})
     return out
 
@@ -109,10 +114,24 @@ def pad_center(ctx, ref):
             pads[0]["layers"][0] if pads[0]["layers"] else None)
 
 
+def _packages(ctx, rows):
+    """{ref: data} of the parts on the board that give both θjb and θjc: the two-resistor model. The body is the box of the
+    footprint's fabrication layer."""
+    out = {}
+    for r in rows:
+        if r["heatsink"] or r["theta_jc"] is None or r["theta_jb"] <= 0 or r["power"].value <= 0:
+            continue
+        fp = ctx.board.footprint(r["ref"])
+        if fp is not None:
+            out[r["ref"]] = {"theta_jb": r["theta_jb"], "theta_jc": r["theta_jc"], "box": fp.fab_box, "side": fp.side}
+    return out
+
+
 def _scenario(ctx, scenario):
     """Everything the solve of a scenario takes, but the board."""
     rows, missing = part_rows(ctx, scenario)
-    env = {"ambient": ctx.env("ambient_c"), "airflow": ctx.env("airflow"), "speed": ctx.env("air_speed_ms") or 0.0}
+    env = {"ambient": ctx.env("ambient_c"), "airflow": ctx.env("airflow"), "speed": ctx.env("air_speed_ms") or 0.0,
+           "convection_factor": ctx.env("convection_factor"), "emissivity": ctx.env("emissivity")}
     return rows, missing, env
 
 
@@ -121,15 +140,18 @@ def _key(ctx, scenario):
     return [scenario, ctx.input_key("board"), ctx.stack, ctx.board_thickness_mm, *_scenario(ctx, scenario), [[c.name, ctx.artifact_key("dc", c.index)] for c in cases]]
 
 
-def _solve(ctx, scenario, **knobs):
+def _solve(ctx, scenario, override=None, **knobs):
+    """`override` replaces values of the environment (ambient, convection_factor, emissivity), to compare with measurements."""
     rows, missing, env = _scenario(ctx, scenario)
+    env |= override or {}
     excluded = [r["ref"] for r in rows if r["heatsink"] and r["power"].value > 0]
     sources = {r["ref"]: r["power"].value for r in rows if not r["heatsink"] and r["power"].value > 0}
     out = Outcome(scenario, rows, excluded, missing)
     ctx.progress(f"Thermal solve of scenario '{scenario}'")
     try:
         out.result = tb.run_scenario(scenario, ctx.board, ctx.stack, ctx.board_thickness_mm, sources,
-                                     ctx.scenarios().get(scenario, []), ctx.dc, env, progress=ctx.progress, stop=ctx.stop, **knobs)
+                                     ctx.scenarios().get(scenario, []), ctx.dc, env, progress=ctx.progress, stop=ctx.stop,
+                                     packages=_packages(ctx, rows), **knobs)
         out.seconds = out.result.seconds
         out.result.heatsinks = list(excluded)
     except (ValueError, ArithmeticError) as e:
@@ -138,7 +160,7 @@ def _solve(ctx, scenario, **knobs):
 
 
 def outcome(ctx, scenario, **knobs) -> Outcome:
-    """The thermal solve of a scenario; `knobs` (copper_loss, radiation, h_fixed) are for tests and always solve again."""
+    """The thermal solve of a scenario; `knobs` (override, and copper_loss, radiation, h_fixed for tests) always solve again."""
     return _solve(ctx, scenario, **knobs) if knobs else ctx.artifact("thermal", scenario)
 
 

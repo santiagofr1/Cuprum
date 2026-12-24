@@ -101,7 +101,8 @@ def solve(board, net, injections, stack, step, grid, mask, geoms, temperature=No
     barrels = []                                                # (hole, k, upper points, lower points, conductance of each pair)
     for i, k, ring in joints:
         a, b = next(at[stack.names[k]]), next(at[stack.names[k + 1]])
-        whole = math.pi * holes[i]["drill"] * (dc.PLATING_UM * 1e-3) / (dc.RHO_CU * stack.rho_factor * 1e3 * stack.gaps_mm[k])
+        rho = dc.barrel_rho(temperature, stack.names, k, grid, holes[i]["x"], holes[i]["y"])
+        whole = math.pi * holes[i]["drill"] * (dc.PLATING_UM * 1e-3) / (rho * stack.rho_factor * 1e3 * stack.gaps_mm[k])
         g = np.full(len(a), whole / len(a))
         barrels.append((i, k, a, b, g))
         rows += [a, b, a, b]; cols += [a, b, b, a]; vals += [g, g, -g, -g]
@@ -170,13 +171,14 @@ def solve(board, net, injections, stack, step, grid, mask, geoms, temperature=No
         res.V[name], res.gs[name], res.flow[name], res.sheet_loss_w[name] = V, g_cell, (Jx, Jy), here
         loss += here
     res.derive()
-    per = {}
+    per, heat = {}, {}
     for i, k, a, b, g in barrels:
         if live[a[0]] and live[b[0]]:
             dv = v[a] - v[b]
             per.setdefault(i, {})[k] = float((g * dv).sum())
-            res.via_loss_w += float((g * dv * dv).sum())
-    res.add_vias(holes, per)
+            heat.setdefault(i, {})[k] = float((g * dv * dv).sum())
+            res.via_loss_w += heat[i][k]
+    res.add_vias(holes, per, heat)
     res.loss_w = loss + res.via_loss_w
     for inj, ids, share in kept:
         res.drops.append(dict(label=inj.label, amps=inj.amps, mv=float(np.average(v[ids], weights=share)) * 1000, ref=inj is injections[0]))

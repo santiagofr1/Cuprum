@@ -183,6 +183,7 @@ class Environment(Model):
     air_speed_ms: NumberValue
     copper_rise_c: NumberValue
     fab: TextValue
+    assembly: TextValue
     plane_edge_mm: NumberValue
     stitch_mm: NumberValue
     stub_mm: NumberValue
@@ -191,6 +192,9 @@ class Environment(Model):
     sense_area_mm: NumberValue
     return_offset_mv: NumberValue
     return_offset_pct: NumberValue
+    convection_factor: NumberValue
+    emissivity: NumberValue
+    calibration_source: TextValue
 
 
 class Corners(Model):
@@ -276,6 +280,23 @@ class Heatsink(Model):
     parts: List[str]
 
 
+class HeightRow(Model):
+    ref: str
+    value: str
+    side: Literal["front", "back"]
+    height_mm: NumberValue
+
+
+class MountingHole(Model):
+    ref: str
+    head_mm: NumberValue
+
+
+class DatasheetImport(Model):
+    imported: int                                   # values written to cuprum.toml, marked as proposed
+    report: str                                     # what was written, kept and left out, and why
+
+
 class PadProposal(Model):
     pad: str
     dir: int
@@ -317,6 +338,8 @@ class Settings(Model):
     currents: List[CurrentCase]
     parts: List[PartRow]
     heatsinks: List[Heatsink]
+    heights: List[HeightRow]                        # every part with pads
+    mounting_holes: List[MountingHole]
     pad_proposals: Dict[str, List[PadProposal]]     # by net
     scenarios: List[str]
     tree: PowerTree

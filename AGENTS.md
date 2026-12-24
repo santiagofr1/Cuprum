@@ -183,7 +183,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `sink` | text | Name of its heatsink; absent: one of its own, named after the ref. | Mechanical design: parts bolted to the same heatsink use the same name. |
 | `t_max_c` | number | Highest temperature the part stands, °C. | Datasheet, "Absolute maximum ratings": junction (or operating) temperature. |
 | `sense_ref` | text | Of a shunt: the ground pad (REF.NUM) its low side is measured from. | Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad. |
-| `soa` | list of list of number ≥ 0 | DC safe operating area from the datasheet: [V, A] points. | Datasheet, figure "Safe operating area": points [V_DS, I_D] of the DC curve. |
+| `soa` | list of list of number ≥ 0 | DC safe operating area from the datasheet: [V, A] points. | Datasheet, figure "Safe operating area": points [V_DS, I_D] of the DC curve at a case of 25 °C (Cuprum derates it for temperature). |
 | `height_mm` | number ≥ 0 | Height of the part above its side of the board, mm. | Datasheet package drawing (maximum height, leads bent as mounted) or the mechanical model. The symbol field `Cuprum_Height` says the same; absent, the 3D model of the footprint is measured. |
 | `v_rated` | number > 0 | Voltage the part is rated for, V. | Datasheet, "Absolute maximum ratings": V_DS, V_CEO, V_R (stand-off of a TVS) or the rated voltage. It wins over the `Cuprum_Vmax` field. `import-datasheets` takes it from a kicad-happy extraction. |
 | `p_rated_w` | number > 0 | Power the part is rated for, W. | Datasheet: the power rating at an ambient like that of the board (not the one with the case held at 25 °C). |
@@ -291,6 +291,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `working_v_rms` | number ≥ 0 | Working voltage across the barrier, V r.m.s.; absent: from the net voltages. | The circuit: r.m.s. voltage across the barrier in normal use. |
 | `working_v_peak` | number ≥ 0 | Peak working voltage across the barrier, V; absent: from the net voltages. | The circuit: highest repeated peak across the barrier. |
 | `transient_v` | number ≥ 0 | Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains. | Only where the circuit sets the transient (surge protection, internal source), not the mains. |
+| `off_mains` | true \| false | true: the circuit of the barrier is not connected to the mains, so the mains temporary overvoltage does not apply. | Only for a barrier inside circuits that never touch the mains, in equipment that declares `mains_v`. |
 
 ### [filters."CHECK.ID"]
 

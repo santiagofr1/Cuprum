@@ -63,6 +63,29 @@ def test_clearance(kind, pd, altitude, impulse, peak, mm):
     assert T.clearance_mm(kind, pd, altitude, impulse, peak)[0] == pytest.approx(mm, abs=1e-6)
 
 
+@pytest.mark.parametrize("kind, mains, impulse, mm, governs", [
+    ("basic", 230, 1500, 1.27 + (2.022325 - 2.0) * 1.06, "temporary"),       # 1430 V r.m.s., between the 2.0 and 2.5 kV rows
+    ("basic", 120, 1500, 0.76 + (1.866762 - 1.5) * 1.02, "temporary"),     # 1320 V r.m.s.
+    ("basic", 230, 2500, 1.5, "impulse"),
+    ("reinforced", 230, 1500, 2.4 + (3.23572 - 3.0) * 1.4, "temporary"),     # 160 %, not twice
+    ("reinforced", 230, 2500, 3.0, "impulse"),
+    ("functional", 230, 1500, 0.5, "impulse"),
+    ("basic", None, 1500, 0.5, "impulse"),                                   # not on the mains
+])
+def test_temporary_overvoltage(kind, mains, impulse, mm, governs):
+    got, steps = T.clearance_mm(kind, 2, 2000, impulse, 325, mains)
+    assert got == pytest.approx(mm, abs=2e-3) and governs in steps[0]
+
+
+def test_temporary_overvoltage_in_the_check(tmp_path):
+    base = toml(overvoltage_category='overvoltage_category = "I"')
+    res = check(tmp_path, base)
+    assert any("governed by the temporary overvoltage" in f.message for f in res.findings)
+    on = res.data["rows"][0]["required_clearance_mm"]
+    res = check(tmp_path, base.replace("[barriers.mains]", "[barriers.mains]\noff_mains = true"))
+    assert res.data["rows"][0]["required_clearance_mm"] < on
+
+
 def test_other_lookups():
     assert T.mains_impulse_v(230, "II")[0] == 2500 and T.mains_impulse_v(150, "III")[0] == 2500
     assert T.mains_impulse_v(151, "III")[0] == 4000

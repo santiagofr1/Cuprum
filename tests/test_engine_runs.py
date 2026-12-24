@@ -1,4 +1,5 @@
 """Runs with worker processes."""
+import math
 import threading
 import time
 
@@ -22,6 +23,17 @@ def room_for_workers(monkeypatch):
     monkeypatch.setattr(limits, "available_gb", lambda: 100)
 
 
+def same(a, b):
+    """Equal, the numbers to 1 part in 1e9: a worker solves with one thread and the iterative solver rounds by the thread."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+    return a == b
+
+
 def test_workers_give_the_same_results(project, tmp_path, room_for_workers):
     proj, inp, _ctx = project
     events = []
@@ -30,7 +42,7 @@ def test_workers_give_the_same_results(project, tmp_path, room_for_workers):
     alone = run_all(other, inp2, jobs=1)
     for a, b in zip(parallel["checks"], alone["checks"]):
         if a["id"] not in ("history.changes", "integrity.drc"):              # KiCad does not always list its findings in one order
-            assert comparable(a) == comparable(b), a["id"]
+            assert same(comparable(a), comparable(b)), a["id"]
     done = [d["id"] for k, d in events if k == "check"]
     assert sorted(done) == sorted(r["id"] for r in parallel["checks"]) and done[-1] == "history.changes"
     assert events[-1][0] == "done" and any(d.get("message", "").startswith("Solving") for k, d in events if k == "progress")

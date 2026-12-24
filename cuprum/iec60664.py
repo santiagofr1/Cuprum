@@ -3,9 +3,10 @@
 Sources, both public and read page by page (A is the official adoption of the standard, B the committee draft of the next
 edition; every table below is the same in both, unless its comment says otherwise):
 
-  A  IS 15382 (Part 1):2003, identical to IEC 60664-1:2002 (Tables 1, 2, 4, 7a, A.2 and clauses 2.7.1.3, 3.1, 3.2, 4.2)
+  A  IS 15382 (Part 1):2003, identical to IEC 60664-1:2002 (Tables 1, 2, 4, 7a, A.2 and clauses 2.7.1.3, 3.1, 3.2,
+     3.3.3.2.2, 4.2)
      https://law.resource.org/pub/in/bis/S05/is.15382.1.2003.pdf
-  B  IEC 109/166/CD, IEC 60664-1 edition 3, committee draft (Tables F.1, F.2, F.5, F.8a, A.2 and clauses 4.2.2.1, 5.2, 5.3,
+  B  IEC 109/166/CD, IEC 60664-1 edition 3, committee draft (Tables F.1, F.2, F.5, F.8a, A.2 and clauses 4.2, 5.2, 5.3, 5.4.3.2,
      6.7), published by BEAMA:
      https://www.beama.org.uk/static/c1c7dfdf-7e2b-4d9d-9340e9962f25c83c/Insulation-coordination-for-equipment-within-low-voltage-supply-systems-Part-1-Principlesrequirements-and-tests-Proposed-horizontal-standard.pdf
 
@@ -17,6 +18,7 @@ voltages above 1000 V, frequencies above 30 kHz (IEC 60664-4), coatings (IEC 606
 whose tables were not found in a source that can be cited.
 """
 from bisect import bisect_left
+from math import sqrt
 
 STANDARD = "IEC 60664-1"
 CREEPAGE_TABLE = "IEC 60664-1 Table F.5 (Table 4 of the 2002 edition)"
@@ -28,6 +30,9 @@ GROOVE_TABLE = "IEC 60664-1 clause 6.7, Table 1 (clause 4.2 of the 2002 edition)
 
 GROUPS = ("I", "II", "IIIa", "IIIb")       # by CTI: >= 600, 400-600, 175-400, 100-175 (B 5.3.2.4, A 2.7.1.3)
 MAX_RMS = 1000.0
+# short term temporary overvoltage of the mains, Un + this, V r.m.s. (B 5.4.3.2, A 3.3.3.2.2; both from IEC 60364-4-44);
+# the long term one, Un + 250 V, asks less
+TEMPORARY_V = 1200
 
 # Table F.5 / 4, general columns: V r.m.s., then mm for PD1 and for PD2 and PD3 by material group (III is IIIa and IIIb)
 RMS_V = (10, 12.5, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630, 800, 1000)
@@ -145,23 +150,30 @@ def groove_mm(pollution, clearance=None):
     return min(x, clearance / 3) if clearance is not None and clearance < 3 else x
 
 
-def clearance_mm(kind, pollution, altitude_m, impulse_v, peak_v):
-    """(mm, [steps in words]) of the clearance of an insulation: the larger of what the impulse voltage and the peak voltage
-    ask, times the altitude factor. `impulse_v` is that of basic insulation; reinforced steps it up, and takes 160 % of the
-    peak (B 5.2.5)."""
-    steps = []
+def clearance_mm(kind, pollution, altitude_m, impulse_v, peak_v, mains_v=None):
+    """(mm, [steps in words]) of the clearance of an insulation: the largest of what the impulse voltage, the working peak
+    voltage and the temporary overvoltage of the mains ask (B 5.2.5, A 3.1), times the altitude factor. The first step says
+    which of them governs. `impulse_v` is that of basic insulation; reinforced steps it up, and takes 160 % of the other two
+    (B 5.2.5). `mains_v` (line to neutral, r.m.s.) only for a circuit connected to the mains; functional insulation has no
+    temporary overvoltage (B 5.2.4)."""
+    steps, factor = [], 1.0
     if kind == "reinforced":
         impulse_v, rule = reinforced_impulse_v(impulse_v)
-        steps.append(f"reinforced: {impulse_v:g} V impulse ({rule}) and 160 % of the peak")
-        peak_v = 1.6 * peak_v
-    a, where_a = impulse_clearance_mm(impulse_v, pollution)
-    b, where_b = peak_clearance_mm(peak_v)
-    mm, table, where = max((a, IMPULSE_TABLE, where_a), (b, PEAK_TABLE, where_b))
-    steps.append(f"{table}, {where}")
-    factor, row = altitude_factor(altitude_m)
-    if factor != 1:
-        steps.append(f"x {factor:g} for altitude ({ALTITUDE_TABLE}, {row})")
-    return mm * factor, steps
+        steps.append(f"reinforced: {impulse_v:g} V impulse ({rule}) and 160 % of the peak and temporary voltages")
+        factor = 1.6
+    mm, where = impulse_clearance_mm(impulse_v, pollution)
+    asked = [(mm, "impulse voltage", IMPULSE_TABLE, where)]
+    mm, where = peak_clearance_mm(factor * peak_v)
+    asked.append((mm, "working peak voltage", PEAK_TABLE, where))
+    if mains_v is not None and kind != "functional":
+        mm, where = peak_clearance_mm(factor * sqrt(2) * (mains_v + TEMPORARY_V))
+        asked.append((mm, f"temporary overvoltage of the mains ({mains_v:g} V + {TEMPORARY_V} V r.m.s.)", PEAK_TABLE, where))
+    mm, criterion, table, where = max(asked, key=lambda x: x[0])
+    steps.insert(0, f"governed by the {criterion}: {table}, {where}")
+    altitude, row = altitude_factor(altitude_m)
+    if altitude != 1:
+        steps.append(f"x {altitude:g} for altitude ({ALTITUDE_TABLE}, {row})")
+    return mm * altitude, steps
 
 
 def required_creepage_mm(kind, pollution, group, volts_rms, clearance=None):

@@ -8,7 +8,6 @@ import statistics
 import subprocess
 
 from shapely.geometry import LineString, MultiLineString, Point
-from shapely.prepared import prep
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
@@ -36,7 +35,11 @@ class NetTracks:
         self.vias = [v for v in board.vias if v.net == net]
         self.pads = [p for p in board.pads() if p.net == net]
         self.edges = {}             # node -> {other node: mm}
-        self.copper = {}            # node -> points of the track(s) from it (to match the DRC items)
+        self.half = {}              # end of a track -> half the width of the widest one: how far its round end reaches
+        for t in self.tracks:
+            for x, y in (t.start, t.end):
+                node = _key(t.layer, x, y)
+                self.half[node] = max(t.width / 2, self.half.get(node, 0.0))
         cuts = {}
         for t in self.tracks:
             for x, y in (t.start, t.end):
@@ -60,13 +63,12 @@ class NetTracks:
         nodes = list(self.edges)
         self.pad_nodes, self.via_nodes = {}, {}
         for v in self.vias:
-            here = [n for n in nodes if n[0] in v.layers and math.dist(n[1:], (v.x, v.y)) <= v.diameter[n[0]] / 2]
+            here = [n for n in nodes if n[0] in v.layers and math.dist(n[1:], (v.x, v.y)) <= v.diameter[n[0]] / 2 + self.half.get(n, 0.0)]
             self._join(("via", v.x, v.y), here, (v.x, v.y))
             for n in here:
                 self.via_nodes.setdefault(n, []).append(v)
         for i, p in enumerate(self.pads):
-            shapes = {layer: prep(s) for layer, s in p.shapes.items()}
-            here = [n for n in nodes if n[0] in shapes and shapes[n[0]].intersects(Point(n[1], n[2]))]
+            here = [n for n in nodes if n[0] in p.shapes and p.shapes[n[0]].dwithin(Point(n[1], n[2]), self.half.get(n, 0.0))]
             self.pad_nodes[i] = here
             self._join(("pad", i), here, (p.x, p.y))
 
@@ -80,6 +82,31 @@ class NetTracks:
     def _join(self, hub, nodes, at):
         for n in nodes:
             self._link(hub, n, math.dist(n[1:], at))
+
+    def _beside(self, layer, path):
+        """The tracks of a layer that are not of the branch `path` (its last node is where it joins the rest)."""
+        own = set(path[:-1])
+        return [t for t in self.tracks if t.layer == layer and not {_key(layer, *t.start), _key(layer, *t.end)} & own]
+
+    def runs_into(self, node, path):
+        """Whether the round end of the track at `node` overlaps another track of the net, one that is not of `path`."""
+        point = Point(node[1], node[2])
+        return any(LineString(t.points).dwithin(point, self.half.get(node, 0.0) + t.width / 2)
+                   for t in self._beside(node[0], path))
+
+    def leads_on(self, via, node, path, pours):
+        """Whether the via at the end `node` of the branch `path` connects it to anything else: a track, a pour or a pad
+        that its copper overlaps."""
+        centre = Point(via.x, via.y)
+        for layer in via.layers:
+            reach = via.diameter[layer] / 2
+            if layer in pours and pours[layer].intersects(centre):
+                return True
+            if any(layer in p.shapes and p.shapes[layer].dwithin(centre, reach) for p in self.pads):
+                return True
+            if any(LineString(t.points).dwithin(centre, reach + t.width / 2) for t in self._beside(layer, path)):
+                return True
+        return False
 
     def track_degree(self, node):
         """How many pieces of track meet at a node (the hubs of pads and vias are not tracks)."""
@@ -143,15 +170,11 @@ def dead_ends(ctx, graph):
         if graph.track_degree(node) != 1 or node in on_pad:
             continue
         layer, x, y = node
-        if layer in pours and pours[layer].intersects(Point(x, y)):
-            continue
-        vias = graph.via_nodes.get(node, ())
-        if any(len({t for t, *_ in graph.edges[("via", v.x, v.y)]}) > 1 or
-               any(l in pours and pours[l].intersects(Point(v.x, v.y)) for l in v.layers) or
-               any(p.net == v.net and any(s.intersects(Point(v.x, v.y)) for s in p.shapes.values()) for p in graph.pads)
-               for v in vias):
+        if layer in pours and pours[layer].dwithin(Point(x, y), graph.half.get(node, 0.0)):
             continue
         path, length, _junction = graph.walk(node, hubs)
+        if graph.runs_into(node, path) or any(graph.leads_on(v, node, path, pours) for v in graph.via_nodes.get(node, ())):
+            continue                # the copper touches there, whatever the middle lines do
         out.append((node, path, length))
     return out
 

@@ -668,7 +668,7 @@ heatsink = true
 theta_jc = 0.5            # K/W junction to case
 theta_cs = 0.5            # K/W case to heatsink (interface)
 sink = "main"             # its heatsink; absent = one of its own, named after the ref
-soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet
+soa = [[1, 60], [10, 6]]  # optional: DC SOA points (V, A) from the datasheet, at a case of 25 °C
 
 [heatsinks.main]
 theta_sa = 0.4            # K/W heatsink to ambient, with the airflow the owner has
@@ -1005,10 +1005,10 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Thermal | Junction | parts heating the board: board temperature under the part + P·θjb, or the junction of the two-resistor model when θjc is given too (see thermal.py); without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
 | Parts | Resistor power | P (declared or I²R of the scenario) vs rating (`p_rated_w`, field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
-| Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (`v_rated`, value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |
+| Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (`v_rated`, value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × category voltage (rated up to 85 °C, linear to 2/3 of it at 125 °C; 105 °C for polymer, told by "polymer" or "KO-CAP" in the value, footprint or fields, else MnO2 is assumed; temperature: board under the part, else ambient); film/other: error > rated; no rating: info listing | ok |
 | Parts | Semiconductor voltage | largest \|Δ v_max\| among the pins of diodes, transistors and regulators vs `v_rated` or a rating from a field (`Cuprum_Vmax`, `Vmax`, `Voltage`; never from the value); TVS: warning when the net exceeds its stand-off; no rating: info listing | error above, warning above 0.8 × |
 | Parts | Semiconductor power | power of every other part with `p_rated_w` (declared or computed, per scenario) against it, not derated for the temperature | error above, warning above 0.5 ×; warn when the power is unknown |
-| Parts | SOA | declared [V, A] points (log-log line; flat below the first point, nothing allowed above the last): V = largest \|Δ v_max\| among the pins, I = largest \|sum of injections\| at a pad over the scenario's cases; MOSFETs above 1 W without a SOA get an info | inside |
+| Parts | SOA | declared [V, A] points of the DC line at a case of 25 °C (log-log line; flat below the first point, nothing allowed above the last): V = largest \|Δ v_max\| among the pins, I = largest \|sum of injections\| at a pad over the scenario's cases; the allowed current is multiplied by (Tjmax − Tc) / (Tjmax − 25), at most 1 (TI SLUAAO2 eq. 1; Toshiba "Derating of the MOSFET Safe Operating Area" p. 4 derates the DC line the same way), Tjmax = `t_max_c`, Tc = case on the heatsink or board under the part (which the case is not colder than) from the thermal solve; without it only the ambient is derated for and inside the line is a warning; the factor is applied to the whole line, also where a datasheet limits by current or R_DS(on) (conservative); MOSFETs above 1 W without a SOA get an info | inside |
 | Switching | Hot loop | for every switching regulator from `infer`: the input capacitor is the capacitor between the regulator VIN net and a ground net with the shortest copper path to the VIN pin. Loop = cap VIN pad → regulator VIN pin → regulator ground pin or exposed pad → cap ground pad, each leg the shortest path along that net's copper (Dijkstra on a 0.1 mm raster of a window around the regulator, all layers, vias count their barrel length, 8 neighbours); area = `Polygon(path points).buffer(0).area` of the projected path (legs on different layers still enclose the magnetic area). Overlay: the path as an SVG polygon + polyline. No input capacitor: info "no input capacitor found for U16" | warn > 50 mm², fail > 150 mm² |
 | Switching | Switch node proximity | minimum distance from each switching net (any layer) to each analog net (any layer); finding at the closest points; info list of the closest otherwise; copper area of each switch node per layer | warn < 5 mm; warn above 100 mm² of switch node copper on a layer |
 | EMC | Return path | tracks of the covered nets crossing a gap of their reference plane (see "Routing of fast nets"); info without a ground pour. Never fails (heuristic) | warn |
@@ -1229,20 +1229,22 @@ and lead shapes above the board are not modelled, only the copper.
 
 Settings: `[insulation]` (pollution degree, material group, altitude, overvoltage category and mains voltage) and one
 `[barriers.NAME]` per isolation barrier (nets `a` and `b`, functional / basic / reinforced, working voltage r.m.s. and peak,
-optionally the transient voltage). Nothing has a default but the working voltages, which come from the net voltages (taken as
+optionally the transient voltage and `off_mains`). Nothing has a default but the working voltages, which come from the net voltages (taken as
 DC, said in the provenance). A distance with something missing is not evaluated, says what is missing and is a warning.
 
 **Sources of the tables.** IEC 60664-1 is paywalled. Every value was read from two public documents, which agree:
 [IS 15382 (Part 1):2003](https://law.resource.org/pub/in/bis/S05/is.15382.1.2003.pdf), the identical adoption of IEC
 60664-1:2002, and the [committee draft of edition 3](https://www.beama.org.uk/static/c1c7dfdf-7e2b-4d9d-9340e9962f25c83c/Insulation-coordination-for-equipment-within-low-voltage-supply-systems-Part-1-Principlesrequirements-and-tests-Proposed-horizontal-standard.pdf)
-(109/166/CD). The edition in force (2020) was not read. Table numbers are those of the draft, with those of 2002.
+(109/166/CD). The edition in force (2020) was not read, so the 160 % of reinforced clearance for temporary overvoltage
+rests on the draft alone. Table numbers are those of the draft, with those of 2002.
 
 | What | Table or clause | Rule |
 |---|---|---|
 | Rated impulse voltage | F.1 (1) | from the mains voltage line to neutral and the category; `transient_v` of a barrier replaces it |
 | Clearance, impulse | F.2 (2), case A | pollution degree column; linear between rows; the printed wiring relaxation of footnote 3 is not used |
-| Clearance, peak voltage | F.8a (7a), case A | linear between rows; the larger of this and the impulse one |
-| Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak: 160 % (from the draft, more than 2002 asks) |
+| Clearance, peak voltage | F.8a (7a), case A | linear between rows |
+| Clearance, temporary overvoltage | 5.2.5, 4.2.3, 5.4.3.2 (3.1, 3.3.3.2.2) | F.8a at the peak of Un + 1200 V r.m.s. (Un: `mains_v`), basic and reinforced, not functional; also with a declared `transient_v`, not with `off_mains`. The required clearance is the largest of the three and the finding says which governs |
+| Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak and temporary overvoltage: 160 % (from the draft, more than 2002 asks; for solid insulation the temporary one is twice, which is not checked) |
 | Altitude | A.2 | factor on the clearance; between rows, the upper one |
 | Creepage | F.5 (4), general columns | r.m.s. voltage, pollution degree, material group; linear between rows; at least the clearance (5.3.2.5) |
 | Reinforced creepage | 5.3.5 (3.2.3) | twice basic |
@@ -1343,10 +1345,11 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   transform it returns with it.
 - **thermal.py** (pure numpy; `thermal_board.py` builds the model from the board). Grid over the whole
   board, step 0.5 mm, coarsened (steps of 0.05 mm) until at most 400 k cells per layer; one node per cell per copper layer
-  inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4·t_share`, `t_share` = board thickness /
+  inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4,xy·t_share`, `t_share` = board thickness /
   number of copper layers, `fill` = copper fraction of the cell (all nets rasterized at 2× resolution and averaged),
-  harmonic mean between neighbours; k_Cu 385, k_FR4 0.3 W/m·K both in-plane and through-plane (in-plane FR4 is
-  nearer 0.8, but copper dominates and 0.3 is the conservative side). Between adjacent layers `k_FR4·A/d` (d from the
+  harmonic mean between neighbours; k_Cu 385, k_FR4 0.8 W/m·K in-plane and 0.3 through the board (Azar and Graebner
+  1996; Sarvar et al. 1990). A dielectric thicker than 0.5 mm is cut into
+  equal slabs of at most that, with nodes of their own. Between adjacent levels `k_FR4,z·A/d` (d from the
   stackup) plus, in the cell of every via and plated hole, `k_Cu·π·drill·25 µm/d` for each pair of layers it spans.
   Outer faces, cell by cell (#34): natural convection `h_top = 1.32·(ΔT/L)^0.25`, bottom face half of it, `L` = area /
   perimeter of the outline, ΔT the rise of that cell (floor 0.5 K); forced `h = 3.9·√(v/L_flow)` on both faces with

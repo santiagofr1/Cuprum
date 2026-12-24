@@ -4,6 +4,20 @@
 
 ### Changed
 
+- Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):
+  half of the category voltage, which is the rated one up to 85 °C (polymer: 105 °C) and 2/3 of it at 125 °C. It was half
+  of the rating at any temperature. The check takes the thermal solve, so it is not part of the quick run.
+- SOA: the DC line is derated for the temperature of the case, linearly to zero at the junction limit of the part (it was
+  used as drawn, for 25 °C, and could allow 2.5 times too much at 100 °C). The case temperature is that of the heatsinked
+  part, or of the board under it; when it cannot be computed only the ambient is derated for and a part inside the line is
+  a warning that says what is missing. The check now takes the thermal solve, so it is not part of the quick run.
+- Thermal map: FR4 conducts 0.8 W/mK along the board, as measured, and 0.3 through it (it was 0.3 in both). Boards come out
+  cooler, by up to a third for a small part on little copper without planes and a few percent with planes.
+- Thermal map: a thick dielectric is solved in slabs of 0.5 mm. With one, a small heated area on little copper came out
+  up to 27 % too cool against a 3D model; small parts on boards without planes now come out hotter. A large board takes
+  more time and memory in the thermal solve (up to three times as much memory on a two layer board).
+- Accuracy: the reference boards are rebuilt with what their documents have and the first reconstruction left out (the thin
+  tracks of the Fairchild boards, the junction to tab resistance of the ROHM part).
 - Thermal map: every cell of the outer faces loses heat at its own temperature, not with one coefficient per face from the
   face's mean rise. Hot spots come out cooler than before (a few degrees on hot boards), and the report says what is
   assumed.
@@ -66,7 +80,8 @@
   ends as info, not pass). Expect new silkscreen warnings on boards that passed before.
 - Creepage and clearance check (Voltage group) by IEC 60664-1: isolation barriers between groups of nets
   (`[insulation]` and `[barriers.NAME]` of cuprum.toml), creepage along the surface around slots and over the edges,
-  clearance through the air, functional, basic and reinforced insulation, altitude. Setup has an Isolation tab for both tables. A board whose outline does not close cannot pass it.
+  clearance through the air, functional, basic and reinforced insulation, altitude, and the temporary overvoltage of the
+  mains (Un + 1200 V r.m.s.; `off_mains` leaves a barrier out of it), with the governing criterion in the finding. Setup has an Isolation tab for both tables. A board whose outline does not close cannot pass it.
   IEC 62368-1 is not implemented.
 - Thermal reliefs check (Current group): counts and measures the spokes on the filled copper around every pad, warns of
   starved reliefs on any net (fewer spokes than `min_resolved_spokes` of the project) and compares the current of a pad with

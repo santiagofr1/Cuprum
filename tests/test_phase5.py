@@ -38,7 +38,7 @@ def test_vertical_conduction_through_the_dielectric():
     qc = 0.002
     m.q = [np.full((40, 40), qc), np.zeros((40, 40))]      # heat only on the top layer
     sol = th.solve(m, radiation=False, h_fixed=10.0)
-    gv, hA = th.K_FR4 * A / 1.6e-3, 10.0 * A
+    gv, hA = th.K_FR4_Z * A / 1.6e-3, 10.0 * A
     # top: q = hA*Tt + gv*(Tt-Tb); bottom: gv*(Tt-Tb) = hA*Tb
     Tt = qc * (hA + gv) / (hA * hA + 2 * hA * gv)
     Tb = gv * Tt / (hA + gv)
@@ -61,7 +61,7 @@ def test_point_source_on_thick_copper_plate():
     m.q[0][c, c] = 1.0
     h_each = 1000.0
     sol = th.solve(m, radiation=False, h_fixed=h_each)          # one layer: both faces -> 2*h_each
-    gs = th.K_CU * 1e-3 + th.K_FR4 * 1.6e-3
+    gs = th.K_CU * 1e-3 + th.K_FR4_XY * 1.6e-3
     A = (s * 1e-3) ** 2
     # independent finite differences: Neumann Laplacian by Kronecker products + convection on the diagonal
     import scipy.sparse as sp
@@ -305,10 +305,12 @@ def test_soa(tmp_path):
     res = check(ctx, "parts.soa")
     by = {f.where["refs"][0]: f for f in res.findings}
     assert by["Q1"].severity == "error" and "outside the DC SOA line" in by["Q1"].message
-    assert by["Q2"].severity == "info" and "inside the DC SOA line" in by["Q2"].message
+    assert by["Q2"].severity == "warning" and "inside the DC SOA line" in by["Q2"].message
+    assert "case temperature is unknown (missing θcs of Q2; θsa of heatsink 'Q2')" in by["Q2"].message
     row = next(r for r in res.data["rows"] if r["ref"] == "Q1")
     assert row["amps"] == pytest.approx(7.25) and row["v"] == pytest.approx(60.0)
-    assert row["allowed"] == pytest.approx(math.exp(math.log(6) + (math.log(60 / 10) / math.log(6)) * math.log(0.5 / 6)), rel=1e-6)
+    assert row["allowed_25c"] == pytest.approx(math.exp(math.log(6) + (math.log(60 / 10) / math.log(6)) * math.log(0.5 / 6)), rel=1e-6)
+    assert row["allowed"] == pytest.approx(row["allowed_25c"] * (125 - 30) / 100)      # heatsink of unknown θsa: derated for the air only
     assert res.status == "fail"
     # a MOSFET above 1 W without SOA data gets the reminder; heatsink parts stay out of the board heat
     ctx2 = make_env(tmp_path / "b", TOML5.replace("[parts.Q1]\nheatsink = true\n", "[parts.Q1]\nheatsink = true\npower_w = 12\n"))[2]

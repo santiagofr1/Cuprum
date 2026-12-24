@@ -59,6 +59,8 @@ def artifacts_of(check, ctx):
     from ..checks import filters
     if check.inputs is None or ctx.missing(check.needs):
         return []
+    if check.uses_artifacts and not check.uses_artifacts(ctx):
+        return []
     chosen = filters.selection(check, ctx)
     if chosen and chosen.total and not chosen.covered:
         return []

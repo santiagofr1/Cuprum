@@ -2074,6 +2074,11 @@ export interface components {
              */
             insulation?: "functional" | "basic" | "reinforced";
             /**
+             * Off Mains
+             * @description true: the circuit of the barrier is not connected to the mains, so the mains temporary overvoltage does not apply.
+             */
+            off_mains?: boolean;
+            /**
              * Proposed
              * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
              */

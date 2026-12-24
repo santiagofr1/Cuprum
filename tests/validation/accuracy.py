@@ -1,4 +1,4 @@
-"""How far Cuprum is from closed formulas and from other tools, on the boards of tests/boards.
+"""How far Cuprum is from closed formulas, from other tools and from published boards (reference_boards.py).
 
     .venv/bin/python tests/validation/accuracy.py            # prints the table
     .venv/bin/python tests/validation/accuracy.py --write    # and writes docs/ACCURACY.md
@@ -11,6 +11,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -27,6 +28,7 @@ DC_TOL = 3.0                        # %
 TRACK_TOL = 1.0
 THERMAL_TOL = 5.0                   # % against formulas
 FEM_TOL_K = 1.0                     # K against the 3D model, on a rise of 28 K
+CORRELATION_TOL = 10.0              # % against plate correlations, which scatter about that much against experiments
 
 
 @dataclass
@@ -39,6 +41,7 @@ class Row:
     cuprum: float
     tolerance: float
     absolute: bool = False          # tolerance in `unit` instead of %
+    known: bool = False             # outside its tolerance and reported as such: a bias of the model or of the reference
 
     @property
     def error(self):
@@ -70,8 +73,6 @@ TRACKS = [(angle, width) for angle in (0, 30, 45) for width in (0.1, 0.15, 0.2, 
 
 def track(angle, width, triangles, length=30.0):
     """(drop mV, the same by hand, DCResult, (x, y) of its middle) of a straight 35 um track with 1 A between full width pads at its ends."""
-    from types import SimpleNamespace
-
     from shapely import union_all
     from shapely.affinity import rotate
     from shapely.geometry import box
@@ -115,6 +116,13 @@ def _reference_board(folder, ends):
     return board
 
 
+def _symmetric_spsolve(A, b):
+    """spsolve of a symmetric positive definite matrix, which kicad-irdrop's is: the same direct solve by SuperLU with an
+    ordering made for symmetry, which fills far less."""
+    import scipy.sparse.linalg as spl
+    return spl.splu(A.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True}).solve(b)
+
+
 def dc_irdrop(tmp):
     """The power nets of Load against kicad-irdrop, with Cuprum's resistivity and via plating."""
     import pcbnew_reference  # noqa: F401  (it finds pcbnew for kicad-irdrop)
@@ -126,6 +134,8 @@ def dc_irdrop(tmp):
     board = _reference_board(ctx.project.dir, ("J1", "Q1", "Q2", "R5", "R41"))
     solver.RHO = dc.RHO_CU * 1e3
     solver.SIGMA = 1 / solver.RHO
+    # its GND solve has 2.7 million unknowns and took 5.7 GB with spsolve (4.4 GB with this one): pytest -n 4 was killed for lack of memory
+    solver.spl = SimpleNamespace(spsolve=_symmetric_spsolve)
     cu = [stackup.Layer(n, "copper", ctx.stack.copper_um[n] * 1e-3) for n in ctx.stack.names]
     stack = stackup.Stackup([cu[0], stackup.Layer("core", "core", ctx.stack.gaps_mm[0]), cu[1]])
     for net, source, loads, amps, grid, tol in (("/V_Load", "J1", ["Q1", "Q2"], 14.5, 0.1, DC_TOL), ("/SP1", "Q1", ["R5"], 7.25, 0.05, DC_TOL),
@@ -150,7 +160,7 @@ def thermal_formulas(_tmp):
     q = np.zeros((ny, nx))
     q[:, 0] = watts / ny
     T = th.solve(model(ny, nx, q), radiation=False, h_fixed=h).T[0].mean(axis=0) - 25
-    sheet = th.K_CU * t_cu + th.K_FR4 * board
+    sheet = th.K_CU * t_cu + th.K_FR4_XY * board
     m, length, w = math.sqrt(2 * h / sheet), nx * step * 1e-3, ny * step * 1e-3
     for j, where in ((10, "near the source"), (nx - 1, "at the far end")):
         x = j * step * 1e-3             # from the centre of the heated cells
@@ -183,36 +193,117 @@ def thermal_fem(tmp):
     ctx = _env(tmp, "heat")
     res = td.outcome(ctx, "main", copper_loss=False, radiation=False, h_fixed=10.0).result
     points = {(30, 30): "under the part", (40, 30): "on its pour", (52, 30): "outside the pour"}
-    ref = fem3d.rises(C.heat_dims(), points, th.K_CU, th.K_FR4, C.CU_UM * 1e-6, ctx.stack.gaps_mm[0] * 1e-3, 10.0)
+    ref = fem3d.rises(C.heat_dims(), points, th.K_CU, th.K_FR4_XY, th.K_FR4_Z, C.CU_UM * 1e-6, ctx.stack.gaps_mm[0] * 1e-3, 10.0)
     for p, where in points.items():
         for k, layer in enumerate(("F.Cu", "B.Cu")):
             yield Row("Thermal", f"`heat` {where}, {layer}", "3D FEM (scikit-fem)", "K", ref[p][k],
                       res.temp_at(*p, layer) - res.ambient, FEM_TOL_K, absolute=True)
 
 
-GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_balance, thermal_fem)}
+def thermal_hot_pad(_tmp):
+    """1 W in a small copper pad on a board with no other copper, where the heat goes through the FR4 in three dimensions,
+    against the 3D model; 0.07 mm copper on both faces of a 1.57 mm board, 10 W/m2K."""
+    import fem3d
+
+    from cuprum.solvers import thermal as th
+    t_cu, gap, step, n = 70e-6, 1.43e-3, 0.5, 120
+    at = (np.arange(n) + 0.5) * step - n * step / 2
+    for pad in (7.0, 5.0, 2.5):
+        side = np.clip(np.minimum(at + step / 2, pad / 2) - np.maximum(at - step / 2, -pad / 2), 0, None) / step
+        cover = np.outer(side, side)
+        q = cover / cover.sum()
+        sol = th.solve(th.Model(step, np.ones((n, n), bool), [t_cu] * 2, [cover, cover * 0], [gap * 1e3], 0.8e-3,
+                                [q, q * 0], 0.0), radiation=False, h_fixed=10.0)
+        yield Row("Thermal", f"{pad:g} x {pad:g} mm pad on a bare board", "3D FEM, small heated area", "K",
+                  fem3d.hot_pad(pad, th.K_CU, th.K_FR4_XY, th.K_FR4_Z, t_cu, gap, 10.0), float(sol.T[0].max()), THERMAL_TOL,
+                  known=pad == 2.5)
+
+
+def thermal_correlations(_tmp):
+    """Cuprum's natural convection coefficient against the Nusselt correlations of an isothermal plate: horizontal, 0.54 Ra^1/4
+    on the face up and 0.27 Ra^1/4 on the face down, L = area / perimeter; vertical (the mean of Cuprum's two faces, which knows
+    no orientation), 0.59 Ra^1/4 with L the height. Y. Shabany, notes of ME 211 Advanced Heat Transfer,
+    sjsu.edu/people/younes.shabany/courses/NaturalConvectionHeatTransfer.pdf. Dry air at 325 K (film of 50 K over 25 C):
+    k 0.02816 W/mK, nu 1.807e-5 m2/s, Pr 0.701, engineeringtoolbox.com/dry-air-properties-d_973.html."""
+    from cuprum.solvers import thermal as th
+    k, nu, pr, film, dt = 0.02816, 1.807e-5, 0.701, 325.0, 50.0
+
+    def nusselt_h(c, length):
+        return k / length * c * (9.81 / film * dt * length ** 3 * pr / nu ** 2) ** 0.25
+    for side in (50, 100, 150):
+        ones = np.ones((side, side))
+        m = th.Model(1.0, ones.astype(bool), [35e-6], [ones], [], 1.6e-3, [ones * 0], 25.0)
+        top, bottom = (float(th.face_h(m, dt, face, radiation=False)[0]) for face in ("top", "bottom"))
+        for where, reference, mine in (("face up", nusselt_h(0.54, side * 1e-3 / 4), top),
+                                       ("face down", nusselt_h(0.27, side * 1e-3 / 4), bottom),
+                                       ("vertical, mean of both faces", nusselt_h(0.59, side * 1e-3), (top + bottom) / 2)):
+            yield Row("Thermal", f"convection, {side} mm square plate, {where}", "plate correlations", "W/m²K", reference, mine,
+                      CORRELATION_TOL)
+
+
+# the cases of published boards that are outside MEASURED_TOL (docs/ACCURACY.md says by how much and why it is believed)
+OUTSIDE = {
+    "AN-1028": ("0.066", "0.3", "0.53", "0.76", "1 in²"),
+    "LM1117": (),
+    "AN-1026": ("0.01", "0.05", "0.1", "0.25", "0.4"),
+    "64AN140E": ("600 mm² bottom", "1200 mm² bottom", "5505 mm² bottom"),
+}
+
+
+def _published(source):
+    import reference_boards as rb
+    for case, reference, mine in rb.GROUPS[source]():
+        yield Row("Thermal", case, f"θJA of {source}", "K/W", reference, mine, rb.MEASURED_TOL,
+                  known=any(mark in case for mark in OUTSIDE[source]))
+
+
+def thermal_an1028(_tmp):
+    yield from _published("AN-1028")
+
+
+def thermal_lm1117(_tmp):
+    yield from _published("LM1117")
+
+
+def thermal_an1026(_tmp):
+    yield from _published("AN-1026")
+
+
+def thermal_rohm(_tmp):
+    yield from _published("64AN140E")
+
+
+GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_balance, thermal_fem,
+                                  thermal_hot_pad, thermal_correlations, thermal_an1028, thermal_lm1117, thermal_an1026, thermal_rohm)}
+import geometry  # noqa: E402  (the comparisons with KiCad's DRC)
+import spice  # noqa: E402
+
+GROUPS.update(geometry.groups(Row))
+GROUPS.update(spice.groups(Row))
 
 
 def table(rows):
     out = ["| Check | Case | Against | Reference | Cuprum | Error | Allowed |", "|---|---|---|---|---|---|---|"]
     for r in rows:
         out.append(f"| {r.check} | {r.case} | {r.against} | {r.reference:.2f} {r.unit} | {r.cuprum:.2f} {r.unit} | "
-                   f"{r.error:+.1f} {r.error_unit} | ±{r.tolerance:g} {r.error_unit} |")
+                   f"{r.error:+.1f} {r.error_unit} | ±{r.tolerance:g} {r.error_unit}{'' if r.ok else ' (**outside**)'} |")
     return "\n".join(out)
 
 
 def summary(rows):
-    out = ["| Check | Against | Cases | Mean error | Largest error |", "|---|---|---|---|---|"]
+    out = ["| Check | Against | Cases | Outside tolerance | Mean error | Largest error |", "|---|---|---|---|---|---|"]
     for key in dict.fromkeys((r.check, r.against, r.error_unit) for r in rows):
-        e = [abs(r.error) for r in rows if (r.check, r.against, r.error_unit) == key]
-        out.append(f"| {key[0]} | {key[1]} | {len(e)} | {sum(e) / len(e):.1f} {key[2]} | {max(e):.1f} {key[2]} |")
+        mine = [r for r in rows if (r.check, r.against, r.error_unit) == key]
+        e = [abs(r.error) for r in mine]
+        out.append(f"| {key[0]} | {key[1]} | {len(e)} | {sum(not r.ok for r in mine)} | {sum(e) / len(e):.1f} {key[2]} "
+                   f"| {max(e):.1f} {key[2]} |")
     return "\n".join(out)
 
 
 TEXT = """# Accuracy
 
 Written by `tests/validation/accuracy.py --write`; do not edit by hand. `tests/test_validation.py` runs the same cases on every
-pull request and daily, and fails when one leaves its tolerance.
+pull request and daily, and fails when one leaves its tolerance, or when one marked **outside** comes inside it.
 
 ## Per check
 
@@ -233,12 +324,48 @@ pull request and daily, and fails when one leaves its tolerance.
   against padne, a finite element one. Both run here with the same resistivity and plating.
 - kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
   board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
-- The 3D model has the same materials and a fixed 10 W/m²K on both faces. It checks conduction and spreading, **not** the
-  convection and radiation coefficients, which are textbook correlations applied to each cell at its own temperature: a real
-  board in still air can be several degrees off. `[[measurements]]` and `cuprum calibrate` compare and fit them against a
-  board; the fit itself is only tested with made-up measurements, never against a real board.
-- Not covered yet: temperature of vias under a part, inner layers, and the checks that are rules rather than numbers.
+- The 3D model has the same materials and a fixed 10 W/m²K on both faces: it checks conduction and spreading. Under a
+  heated area not much wider than the board is thick, Cuprum still reads low: 13 % for a 2.5 mm pad on bare 1.6 mm FR4. The plate
+  correlations check the convection coefficient of an evenly heated plate, not of a hot spot on a board. Radiation is the exact
+  formula with the emissivity of the settings.
+- `[[measurements]]` and `cuprum calibrate` compare and fit the coefficients against a board. The fit is tested against made-up
+  measurements, of Cuprum itself and of the 3D model under the same convection law, never against a real board.
+
+## Against published boards: the thermal results are not validated
+
+Many θJA are off by more than the ±{tol:g} % allowed, which was set before the first run. Cuprum's default constants were
+not changed to fit anything. Treat a junction temperature in still air as an estimate: on boards like these from about 20 %
+too cool to 60 % too hot.
+
+{sources}
+
+What the numbers show, and what they do not:
+
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +3 % to +7 % against TI, +36 % to +57 %
+  against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
+- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
+  +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
+- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -16 % to -19 % with 600 mm² or more on the
+  back, and -14 % on the four layer board (one layer and little copper: -10 % to +8 %). ROHM does not say whether its values are measured, and its θJC is taken from a
+  datasheet of one of its regulators, not from the note. What makes the rest is not known.
+- The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
+  86 K/W for a SOT-223. No single correction fits both.
+- The copper of the TI board is one of the unknowns that matter: its figures say 1 oz, the board it refers to has 2 oz. With
+  2 oz every LM1117 case would come out lower. The value was chosen before the first run and is kept.
+- The documents do not state the power. From half to twice the assumed power, θJA of Cuprum changes by up to 10 %.
+- The in-plane conductivity of FR4 (0.8 W/mK, against 0.3 through the board) moves θJA of the cases with copper on one
+  face by up to a third.
+- Not judged, because the documents do not fix them: layout 1 of the Fairchild boards (only pads and tracks of unstated width),
+  layouts with copper on the back (number of vias not stated), the TO-252 column of LM1117 (drawing of another footprint), and
+  D2PAK (Infineon AN-2021-02 and the TI copper area curves do not give the size of their boards).
+- Not covered yet: temperature of vias under a part, inner layers against a second solver, and the checks that are rules rather than
+  numbers.
 """
+
+
+def _sources(rb):
+    return "\n".join(f"- `{name}`: [{s['title']}]({s['url']}). {s['kind'].capitalize()}. Assumed here: {s['assumed']}."
+                     for name, s in rb.SOURCES.items())
 
 
 def main():
@@ -250,9 +377,11 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             rows += list(group(tmp))
     print(table(rows))
+    import reference_boards as rb
     if args.write:
-        (REPO / "docs" / "ACCURACY.md").write_text(TEXT.format(summary=summary(rows), table=table(rows)), encoding="utf-8")
-    return 0 if all(r.ok for r in rows) else 1
+        (REPO / "docs" / "ACCURACY.md").write_text(TEXT.format(summary=summary(rows), table=table(rows), tol=rb.MEASURED_TOL,
+                                                           sources=_sources(rb)) + geometry.NOTES + spice.NOTES, encoding="utf-8")
+    return 0 if all(r.ok != r.known for r in rows) else 1
 
 
 if __name__ == "__main__":

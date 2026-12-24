@@ -7,12 +7,13 @@ from ..model.settings import source_of
 from ..infer_parts import through_current
 from . import Check, Finding, Result, filters, fmt, register
 from .parts import _net_source, _sev_status, cited, listed, part_where, volts_across
-from .thermal_data import part_rows
+from .thermal_data import outcome, part_rows, sink_rows, temp_under
 
 TVS = re.compile(r"TVS|SMAJ|SMBJ|SMCJ|SMDJ|SMF\d|P6KE|P4KE|1\.5KE|PESD|TPD\d|ESD", re.I)
 FET = re.compile(r"FET|MOS", re.I)
 WARN_FRACTION = 0.8
 SOA_INFO_W = 1.0
+SOA_REF_C = 25.0          # case temperature of the SOA figure of a datasheet
 
 
 def semis(ctx):
@@ -81,6 +82,37 @@ def soa_current(points, v):
     return pts[-1][1]
 
 
+def soa_derating(t_case, t_max):
+    """Share of the 25 °C SOA current that is left with the case at t_case, for a junction limit t_max (TI SLUAAO2 eq. 1)."""
+    if t_max <= SOA_REF_C:
+        return 0.0
+    return min(1.0, max(0.0, (t_max - t_case) / (t_max - SOA_REF_C)))
+
+
+def _case_temp(ctx, scenario, ref):
+    """(°C, what it is, []) of the case of a part, or (None, "", what is missing to know it).
+
+    On a heatsink it comes from the thermal resistances. On the board it is the board under the part, which the case is not
+    colder than."""
+    sink = next((s for s in sink_rows(ctx, scenario) if s["ref"] == ref), None)
+    if sink:
+        if sink["t_case"] is not None:
+            return sink["t_case"], "case on its heatsink", []
+        return None, "", [m for m in sink["missing"] if not m.startswith("θjc")]        # the case does not take θjc
+    if not any(r["ref"] == ref for r in part_rows(ctx, scenario)[0]):
+        return None, "", [f"power of {ref}"]
+    t = temp_under(ctx, outcome(ctx, scenario).result, ref)
+    return (None, "", ["a thermal solve of the board"]) if t is None else (t, "board under it", [])
+
+
+def _t_max(ctx, ref):
+    """(junction limit in °C, its source) of a part."""
+    d, p = ctx.declared.parts.get(ref), ctx.inferred.parts[ref]
+    if d is not None and d.t_max_c is not None:
+        return d.t_max_c, source_of(d, "t_max_c")
+    return p.t_max_c.value, p.t_max_c.source
+
+
 def _currents_source(ctx, scenario):
     found = {c.source for c in ctx.scenarios().get(scenario, [])}
     return next((s for s in ("proposed", "inferred") if s in found), "declared")
@@ -114,17 +146,33 @@ def _soa(ctx):
                                         part_where(ctx, ref)))
                 continue
             v = across[0]
-            allowed = soa_current(d.soa, v)
-            rows.append({"scenario": name, "ref": ref, "v": v, "amps": amps, "allowed": allowed})
+            line = soa_current(d.soa, v)
+            t_max, t_max_source = _t_max(ctx, ref)
+            t_case, basis, unknown = _case_temp(ctx, name, ref)
+            # without a case temperature the air is all there is to derate with: the case can only be hotter
+            factor = soa_derating(ctx.env("ambient_c") if t_case is None else t_case, t_max)
+            allowed = None if line is None else line * factor
+            rows.append({"scenario": name, "ref": ref, "v": v, "amps": amps, "allowed": allowed, "allowed_25c": line,
+                         "t_case": t_case, "t_max": t_max, "derating": factor})
             out = allowed is None or amps > allowed
-            findings.append(Finding("error" if out else "info",
+            limit = f"Tj max {fmt(t_max)} °C" + (" assumed" if t_max_source == "default" else "")
+            if t_case is None:
+                why = (f"{fmt(line, 3)} A at 25 °C, derated only for the {fmt(ctx.env('ambient_c'))} °C of the air, {limit}; its "
+                       f"case temperature is unknown (missing {'; '.join(unknown)}) and a hotter case allows less")
+                heat = [ctx.prov(f"case temperature of {ref}", "missing"), ctx.env_prov("ambient_c", "ambient")]
+            else:
+                why = f"{fmt(line, 3)} A at 25 °C, derated for the {basis} at {fmt(t_case, 4)} °C, {limit}"
+                heat = [ctx.prov(f"case temperature of {ref} ({basis})", "inferred")]
+            findings.append(Finding("error" if out else "warning" if t_case is None else "info",
                                     f"{tag}{ref}: {fmt(amps, 3)} A at {fmt(v, 4)} V is " +
-                                    (f"outside the DC SOA line (allowed {fmt(allowed, 3)} A at that voltage)" if out else
-                                     f"inside the DC SOA line (allowed {fmt(allowed, 3)} A, margin {fmt((1 - amps / allowed) * 100, 3)} %)"),
+                                    (f"outside the DC SOA line (allowed {fmt(allowed, 3)} A at that voltage: {why})" if out else
+                                     f"inside the DC SOA line (allowed {fmt(allowed, 3)} A: {why}; margin "
+                                     f"{fmt((1 - amps / allowed) * 100, 3)} %)"),
                                     part_where(ctx, ref),
                                     [ctx.prov(f"SOA of {ref}", source_of(d, "soa")),
                                      ctx.prov(f"currents of scenario '{name}'", _currents_source(ctx, name)),
-                                     ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1]))], {"amps": amps, "v": v}))
+                                     ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1])),
+                                     ctx.prov(f"Tmax of {ref}", t_max_source), *heat], {"amps": amps, "v": v}))
     missing = {}
     for ref, w in _hot_fets(ctx):
         if ref not in declared and ctx.judges_part(ref):
@@ -179,6 +227,7 @@ register(
           scope=filters.parts(_rated_parts)),
     Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage, inputs=("board", "inferred", "settings.nets", "settings.parts"),
           scope=filters.parts(semis)),
-    Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents"), corners=True,
-          scope=filters.parts(_soa_parts)),
+    Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents",
+                                                         "settings.environment", "settings.stackup", "thermal"), corners=True,
+          scope=filters.parts(_soa_parts), uses_artifacts=lambda ctx: any(d.soa for d in ctx.declared.parts.values())),
 )

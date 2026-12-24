@@ -50,6 +50,7 @@ class Check:
     local: bool = False                 # it starts a process of its own (user rules): never sent to a worker
     version: str = ""                   # of code that code_version() does not cover: part of the key of its result
     blocked: str = ""                   # why it does not run (a rule that is not trusted); its row is "notrun"
+    uses_artifacts: Optional[Callable] = None   # ctx -> bool: False when this board needs none of the shared results of its inputs
 
     @property
     def selectable(self):

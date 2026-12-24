@@ -152,7 +152,8 @@ def _board_stack(board, what_if) -> dict:
 
 # conductivities: no file gives them; these are what the solvers assume
 _NOT_GIVEN = "neither the board file nor cuprum.toml gives it; the solver uses {}"
-_THERMAL = {"copper": "385 W/(m·K)", "core": "0.3 W/(m·K)", "prepreg": "0.3 W/(m·K)", "assumed": "0.3 W/(m·K)"}
+_FR4 = "0.8 W/(m·K) along the board and 0.3 across it"
+_THERMAL = {"copper": "385 W/(m·K)", "core": _FR4, "prepreg": _FR4, "assumed": _FR4}
 
 
 def cross_section(board, stackup) -> list:

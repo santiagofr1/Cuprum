@@ -3984,6 +3984,11 @@
             "title": "Insulation",
             "type": "string"
           },
+          "off_mains": {
+            "description": "true: the circuit of the barrier is not connected to the mains, so the mains temporary overvoltage does not apply.",
+            "title": "Off Mains",
+            "type": "boolean"
+          },
           "proposed": {
             "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
             "items": {

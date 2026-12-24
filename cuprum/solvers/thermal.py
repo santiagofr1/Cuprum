@@ -1,12 +1,15 @@
 """Thermal network of the board (steady state), pure numpy/scipy.
 
-One node per grid cell per copper layer inside the outline. Joined by
-  - in-plane conductance of each layer: k_Cu*t_cu*fill + k_FR4*t_share (the layer's share of the board thickness),
-    harmonic mean between neighbours (square cells, so the conductance of an edge equals the sheet conductance);
-  - through the dielectric between adjacent layers: k_FR4*A/d, plus the plated barrel of every via and hole;
+One node per grid cell per copper layer inside the outline, and per plane that cuts a dielectric into slabs of at most
+SLAB_MM. Joined by
+  - in-plane conductance: k_Cu*t_cu*fill of the copper layers, plus on every level k_FR4_XY times its share of the board
+    thickness (half of each slab next to it);
+  - through each slab: k_FR4_Z*A/d, plus the plated barrel of every via and hole;
   - the outer faces, where every cell loses heat to the ambient by convection + radiation according to its own temperature.
-k_FR4 is 0.3 W/m.K both in-plane and through-plane (in-plane FR4 is really ~0.8: the copper dominates anyway, and
-0.3 is on the safe side; the difference is below 1 % on a board with copper pours).
+FR4 is a woven laminate and conducts better along the weave than across it: k_FR4_XY = 0.8 W/m.K in-plane and
+k_FR4_Z = 0.3 W/m.K through the thickness. Measured: K. Azar and J. E. Graebner, "Experimental determination of thermal
+conductivity of printed wiring boards", SEMI-THERM XII, 1996, 0.81 and 0.29; F. Sarvar, N. J. Poole and P. A. Witting,
+J. Electron. Mater. 19 (1990) 1345, 1.06 and 0.34. The lower pair is used.
 """
 import math
 from dataclasses import dataclass, field
@@ -17,10 +20,13 @@ import scipy.sparse as sp
 
 from .linear import solve_spd
 
-K_CU, K_FR4 = 385.0, 0.3        # W/m.K
+K_CU = 385.0                    # W/m.K
+K_FR4_XY, K_FR4_Z = 0.8, 0.3    # W/m.K, along the laminate and across it
 SIGMA = 5.670374419e-8
 EMISSIVITY = 0.9
 PLATING_M = 25e-6
+SLAB_MM = 0.5                   # a dielectric is cut into slabs no thicker than this: under a heated area not much wider
+                                # than the board is thick the heat spreads in three dimensions, and one slab reads low
 CG_THRESHOLD = 100_000          # unknowns above this use multigrid: the layers on top of each other make a direct solve slow
 NATURAL_C = 1.32                # h_top = C * (dT / L)^0.25, bottom face half of it
 FORCED_C = 3.9                  # h = C * sqrt(v / L_flow)
@@ -107,13 +113,23 @@ class Network:
         self.m = m
         L = len(m.fill)
         ny, nx = m.inside.shape
-        self.idx, n = [], 0
-        for _ in range(L):
+        inner = int(m.inside.sum())
+        level_layer, slabs = [0], []        # the copper layer of each level (None: inside a dielectric); (m, gap) of each slab
+        for k, gap in enumerate(m.gaps_mm[:L - 1]):
+            count = max(int(math.ceil(gap / SLAB_MM - 1e-9)), 1)
+            slabs += [(gap * 1e-3 / count, k)] * count
+            level_layer += [None] * (count - 1) + [k + 1]
+        share = np.zeros(len(level_layer))
+        for i, (d, _) in enumerate(slabs):
+            share[i:i + 2] += d / 2
+        share = share * (m.t_share_m * L / share.sum()) if slabs else np.array([m.t_share_m])
+        level, n = [], 0
+        for _ in level_layer:
             ii = np.full((ny, nx), -1, np.int64)
-            ii[m.inside] = np.arange(n, n + int(m.inside.sum()))
-            n += int(m.inside.sum())
-            self.idx.append(ii)
-        self.n = n
+            ii[m.inside] = np.arange(n, n + inner)
+            n += inner
+            level.append(ii)
+        self.idx = [ii for ii, k in zip(level, level_layer) if k is not None]
         self.cell_area = (m.step_mm * 1e-3) ** 2
         rows, cols, vals = [], [], []
 
@@ -122,24 +138,23 @@ class Network:
             cols.extend([b, a, a, b])
             vals.extend([-g, -g, g, g])
 
-        for k in range(L):
-            gs = K_CU * m.t_cu_m[k] * m.fill[k] + K_FR4 * m.t_share_m
-            ii = self.idx[k]
+        for ii, k, t in zip(level, level_layer, share):
+            gs = np.full((ny, nx), K_FR4_XY * t)
+            if k is not None:
+                gs = gs + K_CU * m.t_cu_m[k] * m.fill[k]
             for a, c, ga, gc in ((ii[:-1, :], ii[1:, :], gs[:-1, :], gs[1:, :]),
                                  (ii[:, :-1], ii[:, 1:], gs[:, :-1], gs[:, 1:])):
                 ok = (a >= 0) & (c >= 0)
                 edge(a[ok], c[ok], (2 * ga * gc / (ga + gc))[ok])
-        for k in range(L - 1):
-            a, c = self.idx[k][m.inside], self.idx[k + 1][m.inside]
-            edge(a, c, np.full(len(a), m.vertical_scale * K_FR4 * self.cell_area / (m.gaps_mm[k] * 1e-3)))
-        for k in range(L - 1):
+        for i, (d, k) in enumerate(slabs):
+            a, c = level[i][m.inside], level[i + 1][m.inside]
+            edge(a, c, np.full(len(a), m.vertical_scale * K_FR4_Z * self.cell_area / d))
             sel = [v for v in m.vias if v[2] <= k < v[3] and m.inside[v[0], v[1]]]
             if sel:
                 ii = np.array([v[0] for v in sel])
                 jj = np.array([v[1] for v in sel])
                 dr = np.array([v[4] for v in sel])
-                g = K_CU * math.pi * dr * 1e-3 * PLATING_M / (m.gaps_mm[k] * 1e-3)
-                edge(self.idx[k][ii, jj], self.idx[k + 1][ii, jj], g)
+                edge(level[i][ii, jj], level[i + 1][ii, jj], K_CU * math.pi * dr * 1e-3 * PLATING_M / d)
         self.junction, self.under = np.arange(n, n + len(m.packages)), []
         for j, p in zip(self.junction, m.packages):      # theta_jb, shared evenly by the cells under the pads
             nodes = np.concatenate([self.idx[k][mask] for k, mask in enumerate(p.cells)])

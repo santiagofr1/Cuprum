@@ -75,7 +75,7 @@ WHERE = {
                    "Cuprum computes shunts, diodes, linear regulators and the power tree.",
         "heatsink": "Mechanical design: ask the user.",
         "theta_jb": "Datasheet, \"Thermal information\": R_θJB (junction to board).",
-        "theta_jc": "Datasheet: R_θJC, junction to case (bottom or top, the face on the heatsink).",
+        "theta_jc": "Datasheet: R_θJC. On a heatsink, of the face on the heatsink (bottom or top); on the board, R_θJC(top).",
         "theta_cs": "Datasheet of the thermal pad or paste: its thermal resistance for the contact area.",
         "sink": "Mechanical design: parts bolted to the same heatsink use the same name.",
         "t_max_c": "Datasheet, \"Absolute maximum ratings\": junction (or operating) temperature.",

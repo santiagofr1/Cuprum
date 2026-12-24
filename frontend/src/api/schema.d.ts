@@ -2445,7 +2445,7 @@ export interface components {
             theta_jb?: number;
             /**
              * Theta Jc
-             * @description Thermal resistance junction to case, K/W (heatsinked parts).
+             * @description Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with θjb, to the top of the case (two-resistor model).
              */
             theta_jc?: number;
         };

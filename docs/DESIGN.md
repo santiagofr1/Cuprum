@@ -267,7 +267,7 @@ something needs it, so `list`, `validate` and `snapshot` do not). The loaded pro
 name, `[[currents]]` by `name` (`{name, remove: true}` removes a case), `copper_um` by layer; `None` removes a key or an entry.
 With `proposed=True` every written value that can be marked is listed in `proposed`, and a change or removal of a value a
 person declared raises `Refused`, naming each, with nothing written. The person also declares in symbol fields (`Cuprum_P`,
-`Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink` of a part, `Cuprum_R` of a link): a proposed patch cannot write over those
+`Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_ThetaJC`, `Cuprum_Heatsink` of a part, `Cuprum_R` of a link): a proposed patch cannot write over those
 from the file either. A value written equal to the declared one stays as it
 is; with `proposed=False` that confirms it. In a case, `name`, `net` and `scenario` cannot be marked: they may be changed by a
 proposed patch only when all the case could mark is marked. Only the errors the patch introduces refuse it.
@@ -626,7 +626,7 @@ document `cuprum.toml` and `cuprum-results/` stand for these. The provenance of 
 |---|---|
 | `declared` | present in `cuprum.toml` |
 | `proposed` | present in `cuprum.toml` and named in the `proposed` list of its table: used like a declared value, shown apart until confirmed |
-| `field` | a symbol field `Cuprum_P`, `Cuprum_Vmax`, `Cuprum_I`, `Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_Heatsink`; wins over inferred, loses to declared |
+| `field` | a symbol field `Cuprum_P`, `Cuprum_Vmax`, `Cuprum_I`, `Cuprum_Tmax`, `Cuprum_ThetaJB`, `Cuprum_ThetaJC`, `Cuprum_Heatsink`; wins over inferred, loses to declared |
 | `inferred` | a rule in `infer.py`, with a `why` string in English |
 | `default` | a generic assumption, with `why` |
 | `missing` | no value (for example the power of a part nobody told us about) |
@@ -1001,7 +1001,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Voltage | Creepage and clearance | per barrier of `[barriers]`, the paths on the outer layers against IEC 60664-1 (see "Creepage and clearance") | distance ≥ required; warn when something cannot be evaluated; info without a barrier |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers of a bare board B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) ; an assembled board (`[environment] assembly`) has its own columns, see "Assembled board" | meets table |
 | Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and per-cell h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
-| Thermal | Junction | parts heating the board: board temperature under the part + P·θjb; without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
+| Thermal | Junction | parts heating the board: board temperature under the part + P·θjb, or the junction of the two-resistor model when θjc is given too (see thermal.py); without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
 | Parts | Resistor power | P (declared or I²R of the scenario) vs rating (field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
 | Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × rated; film/other: error > rated; no rating: info listing | ok |
@@ -1308,7 +1308,17 @@ columns, high frequencies, coatings, component bodies and packages, and IEC 6236
   finding: applying the plate correlation at the local ΔT is an approximation (the boundary layer belongs to the whole
   face, so air warmed by neighbouring cells is not modelled). A single-copper-layer board puts both faces on that layer.
   The copper self-heating is the linear solve with the final pass's coefficient of each cell held and only the copper's
-  sources. Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
+  sources.
+  **Two-resistor packages** (JEDEC JESD15-3, #53): a part on the board (not heatsinked) with θjb > 0 (junction to board,
+  measured as in JESD51-8) and θjc (junction to the top of the case) is a node of its own with its power: θjb to the
+  cells under its pads, shared evenly (so the board end is their mean), and θjc in series with the case's convection and
+  radiation to the ambient. The case is the box of the footprint's fabrication layer drawings (`Footprint.fab_box`); its
+  top loses heat by the same law and coefficients as a cell of that face, at its own temperature, and the board area
+  under it no longer does (cell by cell, by the covered fraction). Without that box no heat leaves to the air (all
+  through θjb, said in a warning). The part's data has `t_junction`, `t_case`, `to_board_w`, `to_air_w`; the balance
+  has `out.part_cases`. Assumptions: a boxy package of emissivity like the board's (not right for a bare metal lid), no
+  heat from the case sides or the leads of their own, and the two-resistor model itself, which JEDEC gives as an
+  approximation whose error grows when the board or the air differ much from the test conditions. Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
   spread over the cells of their pads on the layers they touch, plus the lateral copper loss per cell of every case of
   the scenario from the DC solver, plus the loss of every via barrel segment (g·ΔV², `segment_loss_w` of the DC
   result), half to each of the two layers it joins in the via's cell. Two passes: the DC cases

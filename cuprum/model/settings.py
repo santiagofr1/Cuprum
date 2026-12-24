@@ -170,7 +170,8 @@ class PartSettings:
     heatsink: Annotated[bool, Field(strict=True, description="The part sheds its heat on a heatsink, not into the board."),
                         Msg("Must be true or false")] = None
     theta_jb: _num("Thermal resistance junction to board, K/W; 0 reports the board temperature only.", _FINITE_MIN, ge=0) = None
-    theta_jc: _num("Thermal resistance junction to case, K/W (heatsinked parts).", _FINITE_MIN, ge=0) = None
+    theta_jc: _num("Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with "
+                  "θjb, to the top of the case (two-resistor model).", _FINITE_MIN, ge=0) = None
     theta_cs: _num("Thermal resistance case to heatsink (interface), K/W.", _FINITE_MIN, ge=0) = None
     sink: _text("Name of its heatsink; absent: one of its own, named after the ref.", "Must be a heatsink name",
                 pattern=r"\S") = None

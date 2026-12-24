@@ -108,7 +108,7 @@ class State:
     def field_values(self):
         """{(table, name, key)} of the values of cuprum.toml that the person gave in a Cuprum_* symbol field."""
         given = {("parts", ref, key) for ref, part in self.inferred.parts.items()
-                 for key in ("power_w", "heatsink", "theta_jb", "t_max_c") if getattr(part, key).source == "field"}
+                 for key in ("power_w", "heatsink", "theta_jb", "theta_jc", "t_max_c") if getattr(part, key).source == "field"}
         given |= {("links", ref, "ohms") for ref, c in self.netlist.components.items()
                   if parse_value(c.fields.get("Cuprum_R")) is not None}
         return given

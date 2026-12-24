@@ -290,7 +290,7 @@ judged with the higher voltage.
 
 A symbol field in the schematic wins over inference and loses to `cuprum.toml`:
 `Cuprum_P` (power in W), `Cuprum_Vmax` (rated volts), `Cuprum_I` (current), `Cuprum_Tmax` (max temperature),
-`Cuprum_ThetaJB` (°C/W junction to board), `Cuprum_R` (DC resistance of a fuse, ferrite or other part in series, for
+`Cuprum_ThetaJB` (°C/W junction to board), `Cuprum_ThetaJC` (°C/W junction to case), `Cuprum_R` (DC resistance of a fuse, ferrite or other part in series, for
 the power tree) and `Cuprum_Heatsink` (`true` when the part sheds its heat elsewhere).
 
 ## Your own simulations

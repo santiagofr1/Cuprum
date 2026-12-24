@@ -313,7 +313,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
                "power_w": _pick(d, "power_w", power),
                "heatsink": _pick(d, "heatsink", p.heatsink),
                "theta_jb": _pick(d, "theta_jb", p.theta_jb),
-               "theta_jc": _pick(d, "theta_jc", Value()),
+               "theta_jc": _pick(d, "theta_jc", p.theta_jc),
                "theta_cs": _pick(d, "theta_cs", Value()),
                "sink": _pick(d, "sink", Value(ref, "default", "its own heatsink, named after the part")),
                "t_max_c": _pick(d, "t_max_c", p.t_max_c),

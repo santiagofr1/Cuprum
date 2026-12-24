@@ -82,6 +82,7 @@ class ThermalResult:
         out = {}
         for face, q, rad in (("top", s.q_top_w, s.rad_top_w), ("bottom", s.q_bottom_w, s.rad_bottom_w)):
             out[f"{face}_convection"], out[f"{face}_radiation"] = q - rad, rad
+        out["part_cases"] = s.q_case_w
         return {"in": {"parts": parts, "copper": copper - barrels, "via_barrels": barrels}, "in_total": in_total, "solver_in": s.q_in, "unplaced": in_total - s.q_in,
                 "out": out, "out_total": s.q_out, "error": abs(s.q_out - in_total) / in_total if in_total > 0 else 0.0,
                 "not_included": {"outside_outline": self.lost_w,
@@ -146,6 +147,14 @@ def part_cells(board, grid, stack, inside, ref):
     return masks if any(m.any() for m in masks) else None
 
 
+def covered_by(box, grid):
+    """Fraction of the area of each cell of the grid that lies in the box (x0, y0, x1, y1)."""
+    h = grid.step / 2
+    xs, ys = grid.x0 + np.arange(grid.nx) * grid.step, grid.y0 + np.arange(grid.ny) * grid.step
+    wide = lambda at, lo, hi: np.clip(np.minimum(at + h, hi) - np.maximum(at - h, lo), 0, None) / grid.step
+    return np.outer(wide(ys, box[1], box[3]), wide(xs, box[0], box[2]))
+
+
 def loss_to_grid(res, stack, grid, inside, q):
     """Add the copper loss of a DC result to q (layer arrays): the sheet loss (W per cell on its own grid) and that of each
     via barrel segment, half to each of the two layers it joins (exact for heat made evenly along a 1D conductor between two
@@ -185,11 +194,13 @@ def temperature_on(res, Ts, ambient, grid):
 
 def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *, step=STEP_MM, progress=None,
                  copper_loss=True, radiation=True, h_fixed=None, vertical_scale=1.0, max_cells=MAX_CELLS,
-                 stop=None) -> ThermalResult:
+                 stop=None, packages=None) -> ThermalResult:
     """Solve one scenario.
 
     sources: {ref: watts} heat that goes into the board; cases: the scenario's cases; dc_solve(case, temperature=None)
     returns a DCResult (ValueError when a case cannot be solved); env: {ambient, airflow, speed}.
+    packages: {ref: {theta_jb, theta_jc, box (x0, y0, x1, y1 of the body, or None), side}} of the sources that are solved as
+    two-resistor packages; the others put all their heat into the board under their pads.
     """
     say = progress or (lambda m: None)
     t0 = time.time()
@@ -210,8 +221,20 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
             res.parts_not_applied[ref] = w
             continue
         n = sum(int(m.sum()) for m in masks)
-        for k, m in enumerate(masks):
-            model.q[k][m] += w / n
+        pk = (packages or {}).get(ref)
+        if pk:
+            face, b = "bottom" if pk["side"] == "B" else "top", pk["box"]
+            area = 0.0
+            if b:
+                area = (b[2] - b[0]) * (b[3] - b[1]) * 1e-6
+                model.covered[face] = np.minimum(model.covered.get(face, 0) + covered_by(b, grid), 1.0)
+            else:
+                res.warnings.append(f"{ref}: no body drawn on its fabrication layer, so the heat from the top of its case to the "
+                                    "air is left out (all its heat goes into the board)")
+            model.packages.append(th.Package(ref, w, pk["theta_jb"], pk["theta_jc"], masks, area, face))
+        else:
+            for k, m in enumerate(masks):
+                model.q[k][m] += w / n
         cells[ref] = masks
         res.heat_parts_w += w
     q_parts = [a.copy() for a in model.q]
@@ -252,7 +275,6 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
             res.lost_w += lost
             res.loss[case.name]["pass2_w"] = r2.loss_w
         res.loss2_w = sum(v.get("pass2_w", 0.0) for v in res.loss.values())
-        net.q = np.zeros(net.n)
         for k in range(L):
             net.q[net.idx[k][inside]] = model.q[k][inside]
         sol = th.solve(model, net, sol.rise, radiation=radiation, h_fixed=h_fixed, stop=stop)
@@ -273,7 +295,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
                 i, j = np.unravel_index(int(np.argmax(v)), v.shape)
                 if best is None or v[i, j] > best[0]:
                     best = (float(v[i, j]), stack.names[k], *res.xy(i, j))
-        res.parts[ref] = {"power_w": sources[ref], "t_board": best[0], "layer": best[1], "x": best[2], "y": best[3],
+        res.parts[ref] = {**next(({k: v for k, v in p.items() if k != "ref"} for p in sol.packages if p["ref"] == ref), {}), "power_w": sources[ref], "t_board": best[0], "layer": best[1], "x": best[2], "y": best[3],
                           "cells": sum(int(m.sum()) for m in masks)}
     res.carry = {n: np.zeros(inside.shape, bool) for n in stack.names}
     for r in dc1.values():

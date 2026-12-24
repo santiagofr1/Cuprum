@@ -10,6 +10,7 @@
   import { settings } from "../../settings/store.svelte";
   import { boardTemp, junctionTemp, sinkRows, thermalScenarios, type Run } from "../../settings/thermal";
   import DataGrid from "./DataGrid.svelte";
+  import Field from "./Field.svelte";
   import HeatsinkEditor from "./HeatsinkEditor.svelte";
   import HiddenMarks from "./HiddenMarks.svelte";
   import SoaEditor from "./SoaEditor.svelte";
@@ -20,6 +21,8 @@
     power: "P (W)",
     heatsink: "Heatsink",
     theta: "θjb",
+    case: "θjc",
+    caseWhy: "optional: with θjb, the two-resistor model sends part of the heat to the air from the top of the case",
     tmax: "Tmax",
     none: "No candidate parts",
     toggle: "θ",
@@ -46,6 +49,10 @@
     getPath(settings.draft, ["parts", p.ref, "theta_cs"]) ?? p.theta_cs.value,
     getPath(settings.draft, ["heatsinks", sinkOf(p), "theta_sa"]),
   ].some((v) => v === null || v === undefined);
+
+  // θjc goes with θjb (the two-resistor model): shown once there is one of the two, for a part without heatsink
+  const twoResistor = (p: PartRow) => !mounted(p) && (Number(getPath(settings.draft, ["parts", p.ref, "theta_jb"]) ?? p.theta_jb.value) > 0
+    || (getPath(settings.draft, ["parts", p.ref, "theta_jc"]) ?? p.theta_jc.value) !== null);
 
   // the heatsink rows that are open: at first those with data missing, then as the person (or an error) left them
   const COLUMNS = [
@@ -121,6 +128,15 @@
     {/if}
   {/snippet}
   {#snippet extra(ref, key)}
+    {#if key === "theta_jb" && twoResistor(byRef.get(ref)!)}
+      {const p = $derived(byRef.get(ref)!)}
+      <div class="jc">
+        <span class="muted small">{STRINGS.case}</span>
+        <Field table="TomlPartSettings" key="theta_jc" label="{STRINGS.case} {ref}" path={["parts", ref, "theta_jc"]}
+          errorPath={P.part(ref, "theta_jc")}
+          state={p.theta_jc.value === null ? { value: null, source: "default", why: STRINGS.caseWhy, keep: true } : p.theta_jc} />
+      </div>
+    {/if}
     {#if key === "heatsink" && mounted(byRef.get(ref)!)}
       <button type="button" tabindex="-1" class="hs-toggle" title={STRINGS.toggleTitle} aria-label="{STRINGS.toggleTitle} {ref}"
         aria-expanded={!!hsOpen.get(ref)}

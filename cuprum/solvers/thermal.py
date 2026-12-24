@@ -30,6 +30,19 @@ MAX_ITERATIONS = 40
 
 
 @dataclass
+class Package:
+    """A part as the JEDEC two-resistor model (JESD15-3): its junction is a node of its own, joined to the board through
+    theta_jb and to the top of its case through theta_jc; the case loses heat like a cell of the face it is on."""
+    ref: str
+    power: float                      # W made at the junction
+    theta_jb: float                   # K/W, above 0
+    theta_jc: float                   # K/W, junction to the top of the case
+    cells: List[np.ndarray]           # bool (ny, nx) per layer: the cells under its pads, the board end of theta_jb
+    area_m2: float = 0.0              # top of the case; 0: not known, so no heat leaves it to the air
+    face: str = "top"
+
+
+@dataclass
 class Model:
     step_mm: float
     inside: np.ndarray                # bool (ny, nx): cells inside the board outline
@@ -43,6 +56,8 @@ class Model:
     speed_ms: float = 0.0
     vias: List[tuple] = field(default_factory=list)   # (i, j, k0, k1, drill_mm), k0..k1 layer indices spanned
     vertical_scale: float = 1.0       # multiplies the dielectric conductance (tests only: 1e9 lumps the layers)
+    packages: List[Package] = field(default_factory=list)
+    covered: dict = field(default_factory=dict)   # face -> fraction (ny, nx) of each cell under the case of a package
     conv_factor: float = 1.0          # multiplies both convection correlations ([environment] convection_factor)
     emissivity: float = EMISSIVITY
 
@@ -80,6 +95,9 @@ class Solution:
     rad_bottom_w: float = 0.0
     rise: np.ndarray = None           # K over ambient of every node
     hA: np.ndarray = None             # W/K from every node to the ambient at the solution
+    q_case_w: float = 0.0             # heat leaving from the cases of the packages, and the part of it that is radiation
+    rad_case_w: float = 0.0
+    packages: List[dict] = field(default_factory=list)   # per Package: {ref, t_junction, t_case, to_board_w, to_air_w}
 
 
 class Network:
@@ -122,11 +140,19 @@ class Network:
                 dr = np.array([v[4] for v in sel])
                 g = K_CU * math.pi * dr * 1e-3 * PLATING_M / (m.gaps_mm[k] * 1e-3)
                 edge(self.idx[k][ii, jj], self.idx[k + 1][ii, jj], g)
+        self.junction, self.under = np.arange(n, n + len(m.packages)), []
+        for j, p in zip(self.junction, m.packages):      # theta_jb, shared evenly by the cells under the pads
+            nodes = np.concatenate([self.idx[k][mask] for k, mask in enumerate(p.cells)])
+            self.under.append(nodes)
+            edge(np.full(len(nodes), j), nodes, np.full(len(nodes), 1.0 / (p.theta_jb * len(nodes))))
+        self.cells_n, n = n, n + len(m.packages)
+        self.n = n
         r, c_, v = np.concatenate(rows), np.concatenate(cols), np.concatenate(vals)
         self.lap = sp.coo_matrix((v, (r, c_)), shape=(n, n)).tocsr()
         self.q = np.zeros(n)
         for k in range(L):
             self.q[self.idx[k][m.inside]] = m.q[k][m.inside]
+        self.q[self.junction] = [p.power for p in m.packages]
         self.top = self.idx[0][m.inside]
         self.bottom = self.idx[-1][m.inside]
 
@@ -159,6 +185,25 @@ def face_h(m: Model, rise, face, radiation=True, h_fixed=None):
     return conv, rad, slope + 4 * m.emissivity * SIGMA * ts ** 3
 
 
+def case_h(m: Model, p: Package, rise_j, radiation=True, h_fixed=None):
+    """(rise of the case, convection W/K, radiation W/K, dq/dT of the junction node) of the path junction -> theta_jc -> case
+    -> ambient, for a junction `rise_j` K over the ambient."""
+    if not p.area_m2:
+        return rise_j, 0.0, 0.0, 0.0
+    x = rise_j
+    for _ in range(50):              # x + theta_jc q(x) = rise_j: monotone and convex, Newton comes down to it
+        conv, rad, slope = face_h(m, x, p.face, radiation, h_fixed)
+        step = (x + p.theta_jc * p.area_m2 * float(conv + rad) * x - rise_j) / (1 + p.theta_jc * p.area_m2 * float(slope))
+        x -= step
+        if abs(step) < 1e-9:
+            break
+    conv, rad, slope = face_h(m, x, p.face, radiation, h_fixed)
+    q1 = p.area_m2 * float(conv + rad)
+    share = x / rise_j if rise_j else 1.0 / (1 + p.theta_jc * q1)
+    series = p.area_m2 * float(slope)
+    return float(x), p.area_m2 * float(conv) * share, p.area_m2 * float(rad) * share, series / (1 + p.theta_jc * series)
+
+
 def convection_model(m: Model, h_fixed=None):
     return "fixed" if h_fixed is not None else "forced" if m.airflow == "forced" and m.speed_ms > 0 else "natural"
 
@@ -179,11 +224,16 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
     cell = net.cell_area
 
     def faces(rise):
-        """[(nodes, conv W/K, rad W/K, slope W/K)] of the two outer faces (one layer: both are on the same nodes)."""
+        """[(nodes, conv W/K, rad W/K, slope W/K)] of the two outer faces (one layer: both are on the same nodes) and of the
+        cases of the packages."""
         out = []
         for face, nodes in (("top", net.top), ("bottom", net.bottom)):
             conv, rad, slope = face_h(m, rise[nodes], face, radiation, h_fixed)
-            out.append((nodes, conv * cell, rad * cell, slope * cell))
+            open_ = cell * (1 - m.covered[face][m.inside]) if face in m.covered else cell
+            out.append((nodes, conv * open_, rad * open_, slope * open_))
+        if m.packages:
+            cases = [case_h(m, p, float(rise[j]), radiation, h_fixed) for j, p in zip(net.junction, m.packages)]
+            out.append((net.junction, *(np.array([c[i] for c in cases]) for i in (1, 2, 3))))
         return out
 
     def add(pairs):
@@ -212,11 +262,12 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
     now = faces(rise)
     if hA is None:
         hA = add((n, c + r) for n, c, r, _ in now)
-        face_w = [(float(((c + r) * rise[n]).sum()), float((r * rise[n]).sum())) for n, c, r, _ in now]
+        lost_w = [(float(((c + r) * rise[n]).sum()), float((r * rise[n]).sum())) for n, c, r, _ in now]
     else:                                        # the caller's coefficients: what each face loses is not asked for
-        face_w = [(float((hA[n] * rise[n]).sum()) / (2 if L == 1 else 1), 0.0) for n, _, _, _ in now]
-    (q_top, rad_top), (q_bot, rad_bot) = face_w
-    q_out = q_top + q_bot
+        lost_w = [(float((hA[n] * rise[n]).sum()) / (2 if L == 1 and i < 2 else 1), 0.0) for i, (n, _, _, _) in enumerate(now)]
+    (q_top, rad_top), (q_bot, rad_bot) = lost_w[:2]
+    q_case, rad_case = lost_w[2] if m.packages else (0.0, 0.0)
+    q_out = q_top + q_bot + q_case
     q_in = float(qv.sum())
     T = []
     for k in range(L):
@@ -224,10 +275,15 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
         t[m.inside] = m.ambient + rise[net.idx[k][m.inside]]
         T.append(t)
     h = {"model": convection_model(m, h_fixed), "area_m2": m.area_m2, "perimeter_m": m.perimeter_m, "length_m": m.length_m}
-    for name, (_, conv, rad, _) in zip(("top", "bottom"), now):
-        h.update({f"conv_{name}": float(conv.mean()) / cell, f"rad_{name}": float(rad.mean()) / cell,
-                  name: float((conv + rad).mean()) / cell, f"{name}_min": float((conv + rad).min()) / cell,
-                  f"{name}_max": float((conv + rad).max()) / cell})
+    for name, nodes in (("top", net.top), ("bottom", net.bottom)):     # of the surface, under a package case or not
+        conv, rad, _ = face_h(m, rise[nodes], name, radiation, h_fixed)
+        h.update({f"conv_{name}": float(conv.mean()), f"rad_{name}": float(rad.mean()), name: float((conv + rad).mean()),
+                  f"{name}_min": float((conv + rad).min()), f"{name}_max": float((conv + rad).max())})
     dT = (float(rise[net.top].mean()), float(rise[net.bottom].mean()))
+    packages = []
+    for j, p, under in zip(net.junction, m.packages, net.under):
+        x_case, conv, rad, _ = case_h(m, p, float(rise[j]), radiation, h_fixed)
+        packages.append({"ref": p.ref, "t_junction": m.ambient + float(rise[j]), "t_case": m.ambient + x_case,
+                         "to_board_w": float((rise[j] - rise[under]).mean() / p.theta_jb), "to_air_w": float((conv + rad) * rise[j])})
     return Solution(T, h, dT, q_in, q_out, abs(q_out - q_in) / q_in if q_in > 0 else 0.0, iterations, net.n, q_top, q_bot,
-                    rad_top, rad_bot, rise, hA)
+                    rad_top, rad_bot, rise, hA, q_case, rad_case, packages)

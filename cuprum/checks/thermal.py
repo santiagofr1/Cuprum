@@ -103,9 +103,10 @@ def _balance_findings(findings, tag, b, status):
     out = b["out"]
     top, bottom = out["top_convection"] + out["top_radiation"], out["bottom_convection"] + out["bottom_radiation"]
     sev = "warning" if b["error"] > BALANCE_WARN else "info"
+    cases = f", part cases {fmt(out['part_cases'])}" if out.get("part_cases") else ""
     barrels = f", via barrels {fmt(b['in']['via_barrels'])}" if b["in"].get("via_barrels") else ""
     findings.append(Finding(sev, f"{tag}Energy balance: {fmt(b['in_total'])} W in (parts {fmt(b['in']['parts'])}, copper "
-                            f"{fmt(b['in']['copper'])}{barrels}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}), "
+                            f"{fmt(b['in']['copper'])}{barrels}), {fmt(b['out_total'])} W out (top {fmt(top)}, bottom {fmt(bottom)}{cases}), "
                             f"error {fmt(b['error'] * 100, 2)} %", {}, [], {"balance": b}))
     skipped = b["not_included"]
     parts = sum(skipped["parts_not_applied"].values())
@@ -199,17 +200,24 @@ def _severity(t, t_max):
 def _board_junction(ctx, tag, row, p):
     """(finding, data row) of a part that heats the board: board temperature under it + P × θjb."""
     tb, pw, th = p["t_board"], row["power"].value, row["theta_jb"]
-    tj = tb + pw * th
-    if th > 0:
+    two = "t_junction" in p
+    tj = p["t_junction"] if two else tb + pw * th
+    if two:
+        msg = (f"{tag}{row['ref']} ({row['value']}): junction {fmt(tj, 4)} °C, case {fmt(p['t_case'], 4)} °C (two-resistor model: of "
+               f"{fmt(pw, 3)} W, {fmt(p['to_board_w'], 3)} W into the board through θjb {fmt(th)} °C/W and {fmt(p['to_air_w'], 3)} W "
+               f"to the air through θjc {fmt(row['theta_jc'])} °C/W; limit {fmt(row['t_max'])} °C)")
+    elif th > 0:
         msg = (f"{tag}{row['ref']} ({row['value']}): junction {fmt(tj, 4)} °C = board {fmt(tb, 4)} °C + {fmt(pw, 3)} W × "
                f"{fmt(th)} °C/W (limit {fmt(row['t_max'])} °C)")
     else:
         msg = (f"{tag}{row['ref']} ({row['value']}): board temperature only (no θjb), {fmt(tb, 4)} °C "
                f"at {fmt(pw, 3)} W (limit {fmt(row['t_max'])} °C)")
     finding = Finding(_severity(tj, row["t_max"]), msg, _where(ctx, row["ref"]) | {"x": p["x"], "y": p["y"], "layer": p["layer"]},
-                      _prov(ctx, row) + [ctx.prov(f"θjb of {row['ref']}", row["theta_source"])],
+                      _prov(ctx, row) + [ctx.prov(f"θjb of {row['ref']}", row["theta_source"])]
+                      + ([ctx.prov(f"θjc of {row['ref']}", row["theta_jc_source"])] if two else []),
                       {"t_junction": tj, "t_board": tb, "theta_jb": th})
-    return finding, {"kind": "board", "ref": row["ref"], "t_board": tb, "t_junction": tj, "theta_jb": th, "t_max": row["t_max"]}
+    extra = {k: p[k] for k in ("t_case", "to_board_w", "to_air_w")} | {"theta_jc": row["theta_jc"]} if two else {}
+    return finding, {"kind": "board", "ref": row["ref"], "t_board": tb, "t_junction": tj, "theta_jb": th, "t_max": row["t_max"], **extra}
 
 
 def _sink_junction(ctx, tag, s):

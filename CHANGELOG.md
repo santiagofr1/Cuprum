@@ -20,6 +20,9 @@
 
 ### Added
 
+- Two-resistor package model (JEDEC): a part on the board with `theta_jb` and `theta_jc` (`[parts]`, Setup, or the new
+  symbol field `Cuprum_ThetaJC`) splits its heat between the board and the air above its case; Junction reports the
+  junction, case and both heats. The package outline is the one drawn on the fabrication layer.
 - The loss of the via and plated hole barrels is heat in the thermal map, half in each layer they join, and in the energy
   balance; in the second pass their resistance follows the temperature too.
 - Clearance by voltage of an assembled board (IPC-2221B): `[environment] assembly` (Setup, tab Environment) is `bare`

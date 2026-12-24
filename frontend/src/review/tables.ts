@@ -105,7 +105,7 @@ export function budgetLines(rows: Row[]): BudgetLine[] {
 interface Balance {
   in: { parts: number; copper: number; via_barrels: number };
   in_total: number;
-  out: Record<"top_convection" | "top_radiation" | "bottom_convection" | "bottom_radiation", number>;
+  out: Record<"top_convection" | "top_radiation" | "bottom_convection" | "bottom_radiation" | "part_cases", number>;
   out_total: number;
   error: number;
   unplaced: number;
@@ -133,7 +133,8 @@ export function balanceBlocks(rows: Row[]): { scenario: string; lines: BalanceLi
       ...(Math.abs(b.unplaced) > 1e-6 ? [line("Not placed by the solver", watts(b.unplaced), "bad")] : []),
       { label: "Out", kind: "section" }, line("Top, convection", watts(o.top_convection)),
       line("Top, radiation", watts(o.top_radiation)), line("Bottom, convection", watts(o.bottom_convection)),
-      line("Bottom, radiation", watts(o.bottom_radiation)), line("Total", watts(b.out_total), "total"),
+      line("Bottom, radiation", watts(o.bottom_radiation)),
+      ...(o.part_cases ? [line("Part cases to air", watts(o.part_cases))] : []), line("Total", watts(b.out_total), "total"),
       line("Error", `${+(b.error * 100).toPrecision(3)} %`, b.error > 0.01 ? "bad" : undefined),
       { label: "Not included in the board", kind: "section" },
       line("Copper loss outside the outline", watts(n.outside_outline)),

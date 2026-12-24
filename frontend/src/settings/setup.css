@@ -28,6 +28,7 @@
 .setup .grid tr.marks-row td { border: 0; padding: 0 4px; }
 .setup .grid.parts input.num { width: 64px; }
 .setup .grid.parts td.name { max-width: 90px; }
+.setup .grid.parts .jc { margin-top: 4px; }
 .setup .grid.nets td.name { max-width: 150px; }
 .setup .grid.loads td.name, .setup .grid.heatsinks td.name { max-width: 110px; }
 .setup .grid.loads input.num, .setup .grid.heatsinks input.num { width: 56px; }

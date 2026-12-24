@@ -4493,7 +4493,7 @@
             "type": "number"
           },
           "theta_jc": {
-            "description": "Thermal resistance junction to case, K/W (heatsinked parts).",
+            "description": "Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with \u03b8jb, to the top of the case (two-resistor model).",
             "minimum": 0,
             "title": "Theta Jc",
             "type": "number"

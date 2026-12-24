@@ -13,7 +13,7 @@ from shapely.geometry import Point
 
 from .. import fab_rules
 from ..engine.registry import Artifact, register_artifact
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 
 FAB_DIR = Path(__file__).resolve().parent.parent / "fab"
 IGNORE = shutil.ignore_patterns("*-backups", "cuprum-results", ".git", "fp-info-cache", "*.lck", "*.kicad_prl")
@@ -421,7 +421,7 @@ CORNER_TEXT = {"right": "90 degree corner in a track", "acute": "acute angle in 
 
 
 def _angles(ctx):
-    corners = track_corners(ctx.board)
+    corners = [c for c in track_corners(ctx.board) if ctx.judges_net(c[1])]
     findings = [Finding("warning", f"{CORNER_TEXT[kind]} of {net} on {layer} at ({fmt(x, 5)}, {fmt(y, 5)})",
                         {"x": round(x, 3), "y": round(y, 3), "layer": layer, "net": net}, [ctx.prov("tracks of the board", "declared")])
                 for kind, net, layer, x, y in corners]
@@ -453,12 +453,16 @@ def _stackup(ctx):
                           f"{len(findings)} layer(s)", findings)
 
 
+def _track_nets(ctx):
+    return sorted({t.net for t in ctx.board.tracks if t.net})
+
+
 register(
     Check("integrity.drc", "Integrity", "DRC + schematic parity", ["kicad_files", "kicad_cli"], _drc, inputs=("project.files", "drc")),
     Check("integrity.erc", "Integrity", "ERC", ["kicad_files", "kicad_cli", "schematic"], _erc, cost="slow",
           inputs=("project.files", "tool.kicad_cli", "board")),
     Check("integrity.fab", "Integrity", "Fab rules", ["kicad_files", "kicad_cli"], _fab, cost="slow",
           inputs=("project.files", "tool.kicad_cli", "board", "settings.environment", "settings.stackup")),
-    Check("integrity.angles", "Integrity", "Track angles", [], _angles, inputs=("board",)),
+    Check("integrity.angles", "Integrity", "Track angles", [], _angles, inputs=("board",), scope=filters.nets(_track_nets)),
     Check("integrity.stackup", "Integrity", "Stackup", [], _stackup, inputs=("board", "settings.stackup")),
 )

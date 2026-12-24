@@ -12,7 +12,7 @@ const row = (id: string, status: Row["status"], findings: Finding[] = []): Row =
   ({ id, group: "Current", title: id, status, findings, overlays: [] });
 const check = (id: string, more: Partial<PlannedCheck> = {}): PlannedCheck => ({
   id, group: "Current", title: id, needs: [], missing: [], has_fallback: false, selectable: true, selected: true,
-  quick: true, last_elapsed_s: 1, ...more,
+  quick: true, last_elapsed_s: 1, objects: null, coverage: null, ...more,
 });
 
 describe("groups", () => {

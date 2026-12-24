@@ -46,6 +46,7 @@ class Check:
     inputs: Optional[Tuple[str, ...]] = None
     cost: str = "fast"
     corners: bool = False               # also run in the worst case (corners.py)
+    scope: Optional[object] = None      # filters.Scope: what [filters] of cuprum.toml chooses from; None: it cannot be filtered
 
     @property
     def selectable(self):

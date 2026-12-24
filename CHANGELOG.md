@@ -17,6 +17,9 @@
 
 ### Added
 
+- Filters per check: `[filters."check.id"]` with `include` and `exclude` patterns over net name, kind and net class,
+  and over reference, value and symbol field, edited in Setup, tab Checks. The checks picker says how many nets, parts or
+  pins each check covers; results say what was left out, and a filter that leaves nothing is skipped, not passed.
 - Return under sensing check (Current group): the current of the power returning on each ground net, from the power tree and
   the current cases, under the analog nets and their parts: how much of which load's current passes there and the mV it
   puts between their grounds, with a map. DC only. New keys of `[environment]` (Setup): `sense_area_mm`,

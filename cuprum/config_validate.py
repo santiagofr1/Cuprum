@@ -1,7 +1,7 @@
 """Validation of declared values before saving (messages in English, with the field path). What a value may be comes
 from the schema (model/settings.py); here is only what depends on the board or on several values."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
-                             TREE_TABLES, BarrierSettings, CopperUm, InsulationSettings, WhatIf, WhatIfCopper,
+                             TREE_TABLES, BarrierSettings, CopperUm, FilterSettings, InsulationSettings, WhatIf, WhatIfCopper,
                              WhatIfDielectric, declared_from_dict, message, names, problem, proposable)
 
 TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
@@ -86,6 +86,8 @@ def validate(raw, ctx: Ctx):
     _fields("corners", Corners, dict_of("corners"), err)
     _what_if(dict_of("what_if"), ctx, err)
     _fields("insulation", InsulationSettings, dict_of("insulation"), err)
+    for check_id, s in dict_of("filters").items():
+        _filter(check_id, s, err)
     for name, s in dict_of("barriers").items():
         _barrier(f"barriers.{name}", name, s, ctx, err)
     for name, s in dict_of("nets").items():
@@ -124,6 +126,23 @@ def validate(raw, ctx: Ctx):
     if errs:
         return None, errs
     return declared_from_dict(raw), []
+
+
+def _filter(check_id, s, err):
+    """One [filters."check.id"]: the check can be filtered and every pattern is about what it judges."""
+    from .checks import all_checks, filters                    # the checks import the configuration
+    p = f'filters."{check_id}"'
+    check = next((c for c in all_checks() if c.id == check_id), None)
+    if check is None:
+        return err(p, f"Unknown check id: {check_id}")
+    if check.scope is None:
+        return err(p, f"The check {check_id} cannot be filtered")
+
+    def patterns(path, v):
+        for text in v:
+            if why := filters.pattern_problem(text, check.scope.objects):
+                err(path, why)
+    _fields(p, FilterSettings, s, err, {"include": patterns, "exclude": patterns})
 
 
 def _barrier(p, name, s, ctx, err):

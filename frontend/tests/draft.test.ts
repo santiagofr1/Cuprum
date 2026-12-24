@@ -11,7 +11,7 @@ describe("normalize", () => {
   it("gives every table of an empty draft", () => {
     expect(normalize({})).toEqual({
       environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
-      sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {},
+      sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
     });
   });
 
@@ -34,6 +34,17 @@ describe("normalize", () => {
     expect(draft({ environment: { copper_um: { "F.Cu": 70, "B.Cu": undefined } } }).environment)
       .toEqual({ copper_um: { "F.Cu": 70 } });
     expect(draft({ environment: { copper_um: { "F.Cu": null } } }).environment).toEqual({});
+  });
+
+  it("keeps a pattern per line of a filter, and drops a filter without any", () => {
+    const out = draft({ filters: { "current.vias": { include: [" kind:ground ", ""], exclude: [] }, "emc.stubs": { include: [""] } } });
+    expect(out.filters).toEqual({ "current.vias": { include: ["kind:ground"] } });
+  });
+
+  it("sends the filters only when they changed, empty when they were removed", () => {
+    const declared = { filters: { "current.vias": { include: ["kind:ground"] } } };
+    expect("filters" in saveBody(draft(declared), declared)).toBe(false);
+    expect(saveBody(draft({}), declared).filters).toEqual({});
   });
 
   it("keeps the marks of the values a table still has", () => {

@@ -183,7 +183,7 @@ def _drc_dangling(ctx):
 
 
 def stubs(ctx):
-    nets = {n: why for n, why in covered(ctx).items() if why != "switching node"}
+    nets = {n: why for n, why in covered(ctx).items() if why != "switching node" and ctx.judges_net(n)}
     if not nets:
         return Result("info", NONE_TEXT)
     least = ctx.env("stub_mm")
@@ -270,6 +270,8 @@ def pair_shape(board, a, b):
 
 def differential_pairs(ctx):
     found, left = pairs(ctx)
+    found = [(a, b, how) for a, b, how in found if ctx.judges_net(a, b)]
+    left = [(a, b, why) for a, b, why in left if ctx.judges_net(a, b)]
     out_text = "; ".join(f"{a} / {b} left out ({why})" for a, b, why in left)
     if not found:
         return Result("info", "no differential pair: nets named _P/_N, _DP/_DM or +/-, or declared with `pair` in cuprum.toml"

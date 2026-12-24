@@ -226,7 +226,7 @@ A symlink stays a link, the mode of an existing file is kept.
 | GET | `/api/results/<id>/findings` | `{total, offset, findings}`; filters `check`, `group`, `severity`, `net`, `ref`, `new=1`; pages with `offset` and `limit` (100) |
 | GET | `/api/results/<id>/maps/<map id>` | one map as PNG |
 | POST | `/api/results/<id>/accept` | body `{id, reason, base_revision?}`: writes the `[[accept]]` (`Session.accept`) and returns the merged JSON of `/api/config`; 400 `{errors}` (empty reason, a note), 404 for an unknown run or finding, 409 `{error, conflict: true}` when the file is not at `base_revision`. It counts from the next run |
-| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, quick, last_elapsed_s}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
+| GET | `/api/checks` | the check plan, computed from cached state (needs vs merged config, never waits for a run): `[{id, group, title, needs, missing: [{need, message, tab}], has_fallback, selectable, selected, quick, last_elapsed_s, objects, coverage}]` (the Run tab lists `missing`; `last_elapsed_s` is the time of the check in the newest result file in which it ran, else null) |
 | GET | `/api/report` | the report of the last run (`<id>/report.html`, built when missing or older than its `summary.json` or the report code, see "Report"); `?download=1` adds `Content-Disposition: attachment`; 404 before the first run |
 
 Bind to 127.0.0.1 only. Routes that call `Session` run in threads; the events of a run are
@@ -440,7 +440,7 @@ refuses).
 ## MCP server (api/mcp.py)
 
 `cuprum mcp [PROJECT]`: the official `mcp` SDK (2.x, `MCPServer`) over stdio. One `Session` per server, and every tool is a few calls
-to it: `open_project`, `get_settings` (by section, name and source), `propose_current`, `set_settings`
+to it: `open_project`, `get_settings` (by section, name and source; `filters` has the checks that can be filtered and their coverage), `propose_current`, `set_settings`
 (`patch_settings(proposed=True)`), `run_checks`, `get_findings`, `get_map`, `get_report`, `compare_runs`, `resistance`.
 
 - **Short answers.** JSON text, no structured duplicate. Lists come in pages (`total`, `offset`, `items`, `next_offset`) cut at
@@ -957,7 +957,7 @@ the footprint) and the energy balance.
 
 Check modules register their checks with `register(Check(id, group, title, needs, run, run_without=None))`
 (`checks/__init__.py`; `checks/context.py` has the `Context`; the user interface and all result text are English); `run(ctx)` returns
-`Result(status, summary, findings, overlays, data)`. `status` is `pass | warn | fail | info |
+`Result(status, summary, findings, overlays, data)`. A check that can be filtered also gives a `scope` (below). `status` is `pass | warn | fail | info |
 skipped | notrun`; a finding has `severity`, `message`, `where` (x, y, layer, net, refs), `provenance`.
 
 **Temporary copy.** DRC, ERC, the fab rules and kicad-happy run on a copy of the project folder (`integrity._copy`). In the
@@ -1021,6 +1021,37 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
 | History | Changes | compares each check that ran with the newest earlier run in which that same check ran (status not `notrun`), walking back over them; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (by their id, see "Results"; one accepted since then counts as none of them). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+
+### Filters (checks/filters.py, #48)
+
+`[filters."check.id"]` of the toml has `include` and `exclude`, lists of `selector:glob` patterns (and `proposed`). A net is
+matched by `net:`, `kind:` (of the net settings) and `class:` (the net classes of the `.kicad_pro`: assignments and patterns,
+read by `ingest/kicad_files` into `BoardModel.net_classes`; a net with none is `Default`). A part is matched by `ref:`,
+`value:` and `field:NAME` (a symbol field that is not empty, "no", "false" or "0") or `field:NAME=glob`. An object is judged
+when it matches any include pattern, or there is none, and no exclude pattern; something between two objects (a clearance
+pair, a differential pair, two courtyards) is included by either and excluded by either.
+
+A check that can be filtered has a `Scope`: what its objects are (`nets`, `parts`, or `pins`, which take both kinds of
+pattern) and `universe(ctx)`, all of them. In `run` it asks the context before it reports something (`ctx.judges_net`,
+`judges_part`, `judges_pin`, `judged_cases`). **A filter never changes the physics**: artifacts and what checks share are
+worked out without it (`ctx.unnoted`), so filtered and unfiltered runs solve the same things and reuse them.
+
+| Objects | Checks |
+|---|---|
+| nets | `integrity.angles`, `slivers`, `acid_traps`; `current.density`, `capacity`, `vias`, `fusing`, `return`; `voltage.drop`, `budget` (the supply net of the load), `clearance`; `assembly.testpoints`; `emc.returnpath`, `planeedge`, `layerchange`, `stubs`, `pairs`; `switching.proximity` |
+| parts | `thermal.junction`, `vias`; `parts.resistors`, `capacitors`, `semis`, `soa`; `assembly.courtyards`, `polarity`; `switching.hotloop` (the regulator) |
+| pins | `integrity.mask_bridges`, `current.reliefs`, `voltage.ground`, `voltage.kelvin` (the shunt, on the sensed net), `emc.decoupling` |
+
+The others cannot be filtered: DRC, ERC and fab rules (KiCad's reports), stackup, power tree, thermal map, fiducials (the
+board as a whole), creepage (its barriers say what it judges), kicad-happy (accept its findings), SPICE, the user's
+simulations and History. A filter on one of them, on an unknown id, or a pattern about something the check does not judge is
+a validation error (in a file edited by hand, a run warns and does not use it).
+
+A filtered result says it: the summary ends with "filter: N of M nets (K left out)", `data.filter` has the counts and what was
+left out, and a pattern that matches none of the objects is a warning. When the filter leaves nothing, the check does not
+run and is `skipped`. History does not count as fixed a finding about something now left out. The key of a filtered result
+also takes its patterns and what they choose; the key of the others does not change. `GET /api/checks` gives each check its
+`objects` and `coverage` (`{covered, total, unmatched}`).
 
 ## Return current under sensing (checks/returncurrent.py)
 

@@ -53,7 +53,11 @@ def is_quick(check):
 
 def artifacts_of(check, ctx):
     """[(name, arg)] of the artifacts a check needs; none when it is going to run without its data."""
+    from ..checks import filters
     if check.inputs is None or ctx.missing(check.needs):
+        return []
+    chosen = filters.selection(check, ctx)
+    if chosen and chosen.total and not chosen.covered:
         return []
     return [(i, arg) for i in check.inputs if i in ARTIFACTS for arg in ARTIFACTS[i].args(ctx)]
 
@@ -62,4 +66,8 @@ def check_key(check, ctx):
     """Key of the result of a check, or None when it is not to be kept."""
     if check.inputs is None:
         return None
-    return keys.fingerprint(check.id, keys.code_version(), ctx.missing(check.needs), [[i, ctx.input_key(i)] for i in check.inputs])
+    from ..checks import filters
+    rules, chosen = filters.rules_of(check, ctx.raw.declared), filters.selection(check, ctx)
+    # only a filtered check gets more in its key: what it chooses, however it got to choose it
+    extra = [[rules, chosen and chosen.key()]] if rules else []
+    return keys.fingerprint(check.id, keys.code_version(), ctx.missing(check.needs), [[i, ctx.input_key(i)] for i in check.inputs], *extra)

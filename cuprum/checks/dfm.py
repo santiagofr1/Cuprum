@@ -13,7 +13,7 @@ from shapely.prepared import prep
 from shapely.strtree import STRtree
 
 from .. import fab_rules
-from . import Check, Finding, Result, fmt, register, worst_status
+from . import Check, Finding, Result, filters, fmt, register, worst_status
 from .integrity import _fab_limits, _joints
 
 GAP_EPS = 0.001          # mm: curves are polygons drawn inside them by up to this
@@ -94,6 +94,8 @@ def _bridges(ctx):
         used[std] = {"green_mm": green, "black_white_mm": dark}
         groups = {}
         for hit in mask_bridges(ctx.board, layer, dark):
+            if not ctx.judges(*((net, ref) for _shape, _label, ref, net in hit[3:5])):
+                continue
             refs = tuple(sorted({r for r in (hit[3][2], hit[4][2]) if r}))
             groups.setdefault((hit[0] >= green - GAP_EPS, refs), []).append(hit)
         for (dark_only, refs), hits in sorted(groups.items()):
@@ -154,6 +156,8 @@ def _slivers(ctx):
         width = lim["layers"][std]["track_mm"]
         groups = {}
         for hit in copper_slivers(ctx.board, name, width):
+            if not ctx.judges_net(hit[3]):
+                continue
             groups.setdefault(hit[3], []).append(hit)
         for net, hits in sorted(groups.items()):
             length, x, y, _net = max(hits, key=lambda h: (h[0], h[1], h[2]))
@@ -267,6 +271,8 @@ def _traps(ctx):
                      "degrees as a trap", "default")]
     groups = {}
     for hit in acid_traps(ctx.board):
+        if not ctx.judges_net(hit[4]):
+            continue
         groups.setdefault((hit[3], hit[4]), []).append(hit)
     std = {l.name: l.std for l in ctx.board.layers}
     findings, total = [], 0
@@ -283,10 +289,22 @@ def _traps(ctx):
     return Result(worst_status(findings), summary, _capped(findings), [], {"traps": total})
 
 
+def _opening_pins(ctx):
+    return [(p.ref, p.net, p.number) for p in ctx.board.pads() if p.openings and p.kind != "npth"]
+
+
+def _copper_nets(ctx):
+    return sorted(ctx.board.nets)
+
+
+def _track_nets(ctx):
+    return sorted({t.net for t in ctx.board.tracks if t.net})
+
+
 register(
     Check("integrity.mask_bridges", "Integrity", "Solder mask bridges", [], _bridges,
-          inputs=("board", "settings.environment", "settings.stackup")),
+          inputs=("board", "settings.environment", "settings.stackup"), scope=filters.pins(_opening_pins)),
     Check("integrity.slivers", "Integrity", "Copper slivers", [], _slivers,
-          inputs=("board", "settings.environment", "settings.stackup")),
-    Check("integrity.acid_traps", "Integrity", "Acid traps", [], _traps, inputs=("board",)),
+          inputs=("board", "settings.environment", "settings.stackup"), scope=filters.nets(_copper_nets)),
+    Check("integrity.acid_traps", "Integrity", "Acid traps", [], _traps, inputs=("board",), scope=filters.nets(_track_nets)),
 )

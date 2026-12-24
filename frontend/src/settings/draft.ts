@@ -36,6 +36,8 @@ export interface Draft {
   links: Record<string, Table>;
   insulation: Table;
   barriers: Record<string, Table>;
+  /** [filters."check.id"]: {include, exclude} lists of patterns. */
+  filters: Record<string, Table>;
   /** Thicknesses of a what-if run: {copper_um: {layer}, dielectric_mm: {name}}. */
   what_if?: WhatIf;
 }
@@ -84,7 +86,7 @@ function keepMarks<T extends object>(out: T, src: { proposed?: string[] } | unde
 export function normalize(d: Partial<Draft>): Draft {
   const out: Draft = {
     environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
-    sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {},
+    sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
   };
   for (const [k, v] of Object.entries(d.environment || {})) {
     if (!given(v) || k === "proposed") continue;
@@ -116,6 +118,14 @@ export function normalize(d: Partial<Draft>): Draft {
     const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
     out.barriers[name] = keepMarks(f, s);
   }
+  for (const [id, s] of Object.entries(d.filters || {})) {
+    const f: Table = {};
+    for (const side of ["include", "exclude"] as const) {
+      const patterns = ((s[side] as string[] | null | undefined) ?? []).map((p) => p.trim()).filter(Boolean);
+      if (patterns.length) f[side] = patterns;
+    }
+    if (Object.keys(f).length) out.filters[id] = keepMarks(f, s);
+  }
   const whatIf = Object.fromEntries(Object.entries(d.what_if || {})
     .map(([k, v]) => [k, Object.fromEntries(Object.entries(v as object).filter(([, x]) => given(x)))])
     .filter(([, v]) => Object.keys(v as object).length));
@@ -133,12 +143,12 @@ export function isDirty(draft: Draft, declared: unknown): boolean {
   return canon(normalize(draft)) !== canon(normalize(declared as Partial<Draft>));
 }
 
-/** The body of PUT /api/config: a table of the tree or of the isolation goes only when it differs from the loaded one
+/** The body of PUT /api/config: a table of the tree, of the isolation or of the filters goes only when it differs from the loaded one
  *  ({} when its last entry was removed), and the server keeps the saved one otherwise. */
 export function saveBody(draft: Draft, declared: unknown): Partial<Draft> {
   const out: Partial<Draft> = normalize(draft);
   const loaded = normalize(declared as Partial<Draft>);
-  for (const key of [...TREE, "insulation", "barriers"] as const) if (canon(out[key]) === canon(loaded[key])) delete out[key];
+  for (const key of [...TREE, "insulation", "barriers", "filters"] as const) if (canon(out[key]) === canon(loaded[key])) delete out[key];
   // as the tables of the tree: sent only when it changed, {} when it was cleared
   if (canon(out.what_if) === canon(loaded.what_if)) delete out.what_if;
   else out.what_if ??= {};
@@ -266,6 +276,8 @@ export const P = {
   load: (n: string, k: string) => `loads.${n}.${k}`,
   insulation: (k: string) => `insulation.${k}`,
   barrier: (n: string, k: string) => `barriers.${n}.${k}`,
+  filterTable: (id: string) => `filters."${id}"`,
+  filter: (id: string, k: string) => `filters."${id}".${k}`,
   cur: (i: number, rest = "") => `currents[${i}]${rest}`,
   inj: (i: number, j: number, rest = "") => `currents[${i}].injections[${j}]${rest}`,
 };

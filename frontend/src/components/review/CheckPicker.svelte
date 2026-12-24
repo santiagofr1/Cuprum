@@ -1,6 +1,6 @@
 <script lang="ts">
   // Which checks run: groups and checks with what each one lacks, saved as they are ticked.
-  import { estimate, estimateText, groupsOf, seconds, selectedIds, setupTab, type PlannedCheck } from "../../review/logic";
+  import { coverageText, estimate, estimateText, groupsOf, seconds, selectedIds, setupTab, type PlannedCheck } from "../../review/logic";
   import { review } from "../../review/store.svelte";
 
   const STRINGS = {
@@ -17,6 +17,7 @@
     allSet: "All the data the checks need is declared.",
     goTo: "Go to Setup",
     close: "Close",
+    unmatched: "; a pattern of its filter matches nothing",
   };
 
   let { onsetup }: { onsetup: (tab: number) => void } = $props();
@@ -99,6 +100,9 @@
               <span>{c.title}</span>
               {#if c.last_elapsed_s !== null}<span class="time muted mono">{STRINGS.estimate(seconds(c.last_elapsed_s))}</span>{/if}
             </label>
+            {#if c.coverage && c.objects}
+              <p class="muted note" data-coverage={c.id}>{coverageText(c.coverage, c.objects)}{c.coverage.unmatched.length ? STRINGS.unmatched : ""}</p>
+            {/if}
             {#if review.mode === "quick" && c.selectable && !c.quick}<p class="muted note">{STRINGS.notQuick}</p>{/if}
             {#each c.missing as m (m.need)}
               <p class="muted note">{m.message} ({c.has_fallback ? STRINGS.fallback : STRINGS.skipped})</p>

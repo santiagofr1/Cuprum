@@ -3,7 +3,7 @@ import re
 
 from shapely.strtree import STRtree
 
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .integrity import drc_courtyards
 from .parts import cap_kind, part_where
 
@@ -41,10 +41,15 @@ def _probeable(ctx, net):
     return None
 
 
+def _probed_nets(ctx):
+    return [n for n in ctx.merged["nets"]
+            if n["kind"]["value"] in ("power", "ground") and any(p["net"] == n["name"] for p in ctx.facts["pads"])]
+
+
 def _test_points(ctx):
     findings, missing, ok = [], [], 0
-    for n in ctx.merged["nets"]:
-        if n["kind"]["value"] not in ("power", "ground") or not any(p["net"] == n["name"] for p in ctx.facts["pads"]):
+    for n in _probed_nets(ctx):
+        if not ctx.judges_net(n["name"]):
             continue
         if _probeable(ctx, n["name"]):
             ok += 1
@@ -73,6 +78,8 @@ def _courtyards(ctx):
                 if b <= a:
                     continue
                 rb, _sb, gb = group[b]
+                if not ctx.judges_part(ra, rb):
+                    continue
                 inter = ga.intersection(gb)
                 if inter.area <= OVERLAP_MIN_MM2:
                     continue
@@ -86,15 +93,19 @@ def _courtyards(ctx):
     return findings, f"{pairs} overlapping courtyard pairs ({len(drc)} already reported by DRC)", {"pairs": pairs}
 
 
+def _polarized(ctx):
+    for fp in ctx.board.footprints:
+        part = ctx.inferred.parts.get(fp.ref)
+        if part and (part.role in ("diode", "led", "ic")
+                     or part.role == "capacitor" and cap_kind(part) in ("electrolytic", "tantalum")):
+            yield fp, part
+
+
 def _polarity(ctx):
     findings, polarized = [], 0
-    for fp in ctx.board.footprints:
+    for fp, part in _polarized(ctx):
         ref = fp.ref
-        part = ctx.inferred.parts.get(ref)
-        if part is None:
-            continue
-        pol = part.role in ("diode", "led", "ic") or (part.role == "capacitor" and cap_kind(part) in ("electrolytic", "tantalum"))
-        if not pol:
+        if not ctx.judges_part(ref):
             continue
         polarized += 1
         if not fp.silkscreen:
@@ -115,9 +126,23 @@ def _make(title_fn):
     return run
 
 
+def _testpoint_nets(ctx):
+    return [n["name"] for n in _probed_nets(ctx)]
+
+
+def _courtyard_parts(ctx):
+    return [fp.ref for fp in ctx.board.footprints if not fp.courtyard.is_empty]
+
+
+def _polarity_parts(ctx):
+    return [fp.ref for fp, _part in _polarized(ctx)]
+
+
 register(
     Check("assembly.fiducials", "Assembly", "Fiducials", [], _make(_fiducials), inputs=("board",)),
-    Check("assembly.testpoints", "Assembly", "Test points", [], _make(_test_points), inputs=("board", "settings.nets")),
-    Check("assembly.courtyards", "Assembly", "Courtyard overlap", [], _make(_courtyards), inputs=("board", "drc")),
-    Check("assembly.polarity", "Assembly", "Polarity marks", ["schematic"], _make(_polarity), inputs=("board", "inferred")),
+    Check("assembly.testpoints", "Assembly", "Test points", [], _make(_test_points), inputs=("board", "settings.nets"),
+          scope=filters.nets(_testpoint_nets)),
+    Check("assembly.courtyards", "Assembly", "Courtyard overlap", [], _make(_courtyards), inputs=("board", "drc"), scope=filters.parts(_courtyard_parts)),
+    Check("assembly.polarity", "Assembly", "Polarity marks", ["schematic"], _make(_polarity), inputs=("board", "inferred"),
+          scope=filters.parts(_polarity_parts)),
 )

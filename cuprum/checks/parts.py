@@ -1,7 +1,7 @@
 """Parts checks, passive side: resistor power (derated at the board temperature) and capacitor voltage."""
 import re
 
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .thermal_data import derate_factor, outcome, part_rows, temp_under
 
 MAX_LISTED = 25
@@ -68,7 +68,7 @@ def _resistors(ctx):
         res = outcome(ctx, name).result
         tag = f"[{name}] " if len(ctx.scenarios()) > 1 else ""
         for row in part_rows(ctx, name)[0]:
-            if row["role"] != "resistor":
+            if row["role"] != "resistor" or not ctx.judges_part(row["ref"]):
                 continue
             ref, P = row["ref"], row["power"].value
             part = ctx.inferred.parts[ref]
@@ -117,7 +117,7 @@ def cap_kind(p):
 def _capacitors(ctx):
     findings, rows, unknown = [], [], []
     for ref, p in ctx.inferred.parts.items():
-        if p.role != "capacitor":
+        if p.role != "capacitor" or not ctx.judges_part(ref):
             continue
         across = volts_across(ctx, ref)
         if not p.rated_volts.known:
@@ -155,8 +155,18 @@ def _net_source(ctx, net):
     return n["v_max"]["source"] if n else "missing"
 
 
+def _resistor_refs(ctx):
+    return [row["ref"] for name in ctx.scenarios() for row in part_rows(ctx, name)[0] if row["role"] == "resistor"]
+
+
+def _capacitor_refs(ctx):
+    return [ref for ref, p in ctx.inferred.parts.items() if p.role == "capacitor"]
+
+
 register(
     Check("parts.resistors", "Parts", "Resistor power", ["heat"], _resistors,
-          inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal"), corners=True),
-    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors, inputs=("board", "inferred", "settings.nets")),
+          inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal"), corners=True,
+          scope=filters.parts(_resistor_refs)),
+    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors, inputs=("board", "inferred", "settings.nets"),
+          scope=filters.parts(_capacitor_refs)),
 )

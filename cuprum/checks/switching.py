@@ -3,7 +3,7 @@ import numpy as np
 from shapely.geometry import LineString, Polygon
 from shapely.ops import nearest_points
 
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .netpath import get_graph, window
 from .parts import part_where
 from .voltage_clear import _layer_geoms
@@ -99,7 +99,7 @@ def hot_loop(ctx, reg, only_cap=None):
 
 
 def _hot_loop(ctx):
-    regs = switching_regulators(ctx)
+    regs = [r for r in switching_regulators(ctx) if ctx.judges_part(r.ref)]
     if not regs:
         return Result("info", "no switching regulator found")
     findings, overlays, rows = [], [], []
@@ -129,9 +129,11 @@ def _proximity(ctx):
     findings, rows, areas = [], [], []
     for s in sw:
         for layer, per in geoms.items():
-            if s in per and per[s].area > 0:
+            if s in per and per[s].area > 0 and ctx.judges_net(s):
                 areas.append({"net": s, "layer": layer, "area_mm2": per[s].area})
         for a in analog:
+            if not ctx.judges_net(s, a):
+                continue
             best = None
             for l1, p1 in geoms.items():
                 for l2, p2 in geoms.items():
@@ -168,7 +170,17 @@ def _proximity(ctx):
                   findings, [], {"rows": rows, "areas": areas})
 
 
+def _regulator_refs(ctx):
+    return [r.ref for r in switching_regulators(ctx)]
+
+
+def _noisy_and_quiet_nets(ctx):
+    return [n["name"] for n in ctx.merged["nets"] if n["kind"]["value"] in ("switching", "analog")]
+
+
 register(
-    Check("switching.hotloop", "Switching", "Hot loop", ["schematic"], _hot_loop, inputs=("board", "inferred", "settings.nets", "settings.stackup")),
-    Check("switching.proximity", "Switching", "Switch node proximity", ["schematic"], _proximity, inputs=("board", "inferred", "settings.nets", "settings.stackup")),
+    Check("switching.hotloop", "Switching", "Hot loop", ["schematic"], _hot_loop, inputs=("board", "inferred", "settings.nets", "settings.stackup"),
+          scope=filters.parts(_regulator_refs)),
+    Check("switching.proximity", "Switching", "Switch node proximity", ["schematic"], _proximity, inputs=("board", "inferred", "settings.nets", "settings.stackup"),
+          scope=filters.nets(_noisy_and_quiet_nets)),
 )

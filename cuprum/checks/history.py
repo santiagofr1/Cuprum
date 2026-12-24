@@ -19,7 +19,22 @@ def compare(rows, prev_rows):
         if pair[1]["severity"] in PROBLEM:
             (still if i in was else new).append(pair)
     gone = lambda i: i not in now or now[i][1]["severity"] not in PROBLEM and "accepted" not in (now[i][1].get("data") or {})
-    return new, still, [before[i] for i in before if i in was and gone(i)]
+    out = {r["id"]: f for r in rows if (f := (r.get("data") or {}).get("filter"))}
+    return new, still, [before[i] for i in before if i in was and gone(i) and not _left_out(out.get(before[i][0]["id"]), before[i][1])]
+
+
+def _left_out(filtered, finding):
+    """Is a finding about something the filter of its check now leaves out? Then it was not fixed, only not looked at."""
+    if not filtered or not filtered["excluded"]:
+        return False
+    if not filtered["covered"]:
+        return True
+    where, data = finding.get("where") or {}, finding.get("data") or {}
+    nets = {where.get("net"), *(data.get("nets") or [])}
+    refs = {*(where.get("refs") or []), *(data.get("components") or [])}
+    if filtered["objects"] == "pins":
+        return any(ref in refs and (where.get("net") in (net, None)) for ref, net in filtered["excluded"])
+    return bool((nets if filtered["objects"] == "nets" else refs) & set(filtered["excluded"]))
 
 
 def _changes(rows, prev_rows):

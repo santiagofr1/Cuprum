@@ -190,7 +190,7 @@ def build(session: Session) -> MCPServer:
         return out
 
     @tool
-    def get_settings(section: Literal["overview", "environment", "nets", "currents", "parts", "heatsinks", "power_tree", "insulation"] = "overview",
+    def get_settings(section: Literal["overview", "environment", "nets", "currents", "parts", "heatsinks", "power_tree", "insulation", "filters"] = "overview",
                      name: Optional[str] = None, source: Optional[Literal["declared", "field", "proposed", "inferred",
                                                                           "default", "missing"]] = None,
                      offset: int = 0, limit: int = 30):
@@ -201,6 +201,12 @@ def build(session: Session) -> MCPServer:
         if section == "overview":
             return overview()
         view, values = _view(session)
+        if section == "filters":        # every check that can be filtered, and how much of the board each one covers
+            declared = values["declared"].get("filters", {})
+            rows = [{"name": c["id"], "objects": c["objects"], "coverage": c["coverage"], **declared.get(c["id"], {})}
+                    for c in session.plan().checks if c["objects"] or c["id"] in declared]
+            rows = [r for r in rows if not name or name.lower() in r["name"].lower()]
+            return clip({"rows": rows[offset:offset + limit], "total": len(rows), "revision": view.revision})
         if section == "environment":
             return clip(compact({"environment": values["environment"], "stackup": values["stackup"],
                                  "corners": values["corners"], "revision": view.revision}, True))
@@ -233,7 +239,8 @@ def build(session: Session) -> MCPServer:
         the tables of cuprum.toml:
         {"environment": {"ambient_c": 40}, "nets": {"+12V": {"v_max": 12}}, "parts": {"U1": {"power_w": 1.5}},
          "currents": [{"name": "motor", "net": "+12V", "injections": [{"pad": "J1.1", "amps": 2}, {"pad": "Q1.2", "amps": -2}]}]}
-        also heatsinks, corners, sources, regulators, loads, links, insulation, barriers. Amps in a case add up to 0; a case is removed with
+        also heatsinks, corners, sources, regulators, loads, links, insulation, barriers, filters ({"emc.decoupling":
+        {"include": ["field:Cuprum_Decouple"]}}: which nets or parts a check judges; see get_settings "filters"). Amps in a case add up to 0; a case is removed with
         {"name": ..., "remove": true}. base_revision (from get_settings): refuse if the file changed since."""
         view = session.patch_settings(patch, base_revision, proposed=True)
         tree = view.values["tree"]

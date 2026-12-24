@@ -157,7 +157,7 @@ def context(mask, src, snk, amps, fault=0.0):
     prov = lambda *a: {"what": "test", "source": "declared"}
     sections = {"F.Cu": cross_sections(V, dc.edge_currents(V, GS), jx, jy, STEP)}
     return SimpleNamespace(cache={}, note=lambda *a: None, artifact=lambda *a: sections, stack=stack,
-                           cases=lambda: [case], dc=lambda c: res, env=env.get, k_ipc=lambda n: K, progress=lambda m: None,
+                           cases=lambda: [case], judged_cases=lambda: [case], dc=lambda c: res, env=env.get, k_ipc=lambda n: K, progress=lambda m: None,
                            nearest_pad=lambda *a: "J1.1", prov=prov, env_prov=prov, case_prov=lambda *a: [prov()])
 
 

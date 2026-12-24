@@ -5,7 +5,7 @@ import numpy as np
 from shapely.geometry import Point
 
 from ..config import is_heatsinked
-from . import Check, Finding, Result, fmt, register, worst_status
+from . import Check, Finding, Result, filters, fmt, register, worst_status
 from .context import MISSING_TEXT
 from .maps import overlay
 from .thermal_data import Outcome, n_vias_needed, outcome, pad_center, part_rows, sink_rows
@@ -231,8 +231,9 @@ def _junction(ctx, board=True):
         o = outcome(ctx, name) if board else None
         made = []
         if o and o.result:
-            made += [_board_junction(ctx, tag, row, o.result.parts[row["ref"]]) for row in o.rows if row["ref"] in o.result.parts]
-        made += [_sink_junction(ctx, tag, s) for s in sink_rows(ctx, name)]
+            made += [_board_junction(ctx, tag, row, o.result.parts[row["ref"]]) for row in o.rows
+                     if row["ref"] in o.result.parts and ctx.judges_part(row["ref"])]
+        made += [_sink_junction(ctx, tag, s) for s in sink_rows(ctx, name) if ctx.judges_part(s["ref"])]
         for finding, row in made:
             findings.append(finding)
             rows.append({"scenario": name, **row})
@@ -294,7 +295,7 @@ def _vias(ctx):
     power = {}
     for name in ctx.scenarios():
         for row in outcome(ctx, name).rows:
-            if not row["heatsink"] and row["power"].value >= VIA_MIN_W:
+            if not row["heatsink"] and row["power"].value >= VIA_MIN_W and ctx.judges_part(row["ref"]):
                 prev = power.get(row["ref"])
                 if prev is None or row["power"].value > prev["power"].value:
                     power[row["ref"]] = row
@@ -322,9 +323,28 @@ def _vias(ctx):
     return Result(status, f"{len(rows)} parts with an exposed pad above {VIA_MIN_W} W", findings, [], {"rows": rows})
 
 
+def _junction_parts(ctx):
+    out = []
+    for name in ctx.scenarios():
+        out += [row["ref"] for row in part_rows(ctx, name)[0]] + [s["ref"] for s in sink_rows(ctx, name)]
+    return out
+
+
+def _via_parts(ctx):
+    """The parts thermal.vias looks at: enough power into the board, and an exposed pad."""
+    out = []
+    for name in ctx.scenarios():
+        for row in part_rows(ctx, name)[0]:
+            fp = ctx.board.footprint(row["ref"])
+            if not row["heatsink"] and row["power"].value >= VIA_MIN_W and fp and exposed_pad(fp) is not None:
+                out.append(row["ref"])
+    return out
+
+
 SOLVED = ("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "settings.stackup", "thermal")
 register(
     Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED, "slow", corners=True),
-    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED, corners=True),
-    Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED, corners=True),
+    Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED, corners=True,
+          scope=filters.parts(_junction_parts)),
+    Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED, corners=True, scope=filters.parts(_via_parts)),
 )

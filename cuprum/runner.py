@@ -15,7 +15,7 @@ from . import __version__
 
 from .board import board_facts
 from .board_json import board_to_json
-from .checks import GROUPS, Finding, Result, all_checks, selection
+from .checks import GROUPS, Finding, Result, all_checks, filters, selection
 from .checks.context import MISSING_TEXT, Cancelled, Context, has_need
 from .config import load_declared, merged, results_dir, what_if_changes, what_if_run
 from .corners import NOMINAL, WORST, combine, worst_case
@@ -102,14 +102,29 @@ def check_plan(project, inp, selected=None, mode="full"):
     if mode == "quick":
         chosen = [c.id for c in checks if c.id in chosen and is_quick(c)]
     times = last_ran(project, [c.id for c in checks if c.selectable])
+    ctx = Context(project, inp.board, inp.facts, inp.netlist, inp.inferred, declared, m)
     out = []
     for c in checks:
         miss = [{"need": n, "message": MISSING_TEXT[n][0], "tab": MISSING_TEXT[n][1]}
                 for n in c.needs if not has_need(n, project, declared, m, inp.netlist)]
         out.append({"id": c.id, "group": c.group, "title": c.title, "needs": c.needs, "missing": miss,
                     "has_fallback": c.run_without is not None, "selectable": c.selectable,
-                    "selected": not c.selectable or c.id in chosen, "quick": is_quick(c), "last_elapsed_s": times[c.id][1] if c.id in times else None})
+                    "selected": not c.selectable or c.id in chosen, "quick": is_quick(c), "last_elapsed_s": times[c.id][1] if c.id in times else None,
+                    "objects": c.scope.objects if c.scope else None, "coverage": coverage(c, ctx)})
     return out
+
+
+def coverage(check, ctx):
+    """{covered, total, unmatched: [pattern]} of what a check judges, or None when it cannot be filtered or lacks its data."""
+    if check.scope is None or ctx.missing(check.needs) and check.run_without is None:
+        return None
+    rules = filters.rules_of(check, ctx.raw.declared)
+    try:
+        found = filters.resolve(check.scope, ctx, rules and rules.include, rules and rules.exclude)
+    except (ValueError, RuntimeError, OSError):         # the run says what is wrong
+        log.warning("could not count what %s covers", check.id, exc_info=True)
+        return None
+    return {"covered": len(found.covered), "total": found.total, "unmatched": [p for _side, p in found.unmatched]}
 
 
 def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None, run_id=None, jobs=None, mode="full", what_if=False):
@@ -150,6 +165,11 @@ def run_all(project, config: RunInput, on_event=None, cancel=None, selected=None
             sources = {c.name: source_of(c, "injections") for c in ctx.raw.declared.currents}
             res.findings += [Finding("info", f"Case '{name}' skipped: {why}", {}, [Context.prov(f"case '{name}'", sources[name])])
                              for name, why in ctx.skipped]
+        if not check.selectable:            # history: it also says what no other row can
+            unknown = sorted(set(ctx.raw.declared.filters) - set(by_id))
+            res.findings += [Finding("warning", f"cuprum.toml filters a check that does not exist: {i}", {},
+                                     [Context.prov(f'[filters."{i}"]', "declared")]) for i in unknown]
+            res.status = "warn" if unknown else res.status
         row = {"id": check.id, "group": check.group, "title": check.title, "needs": check.needs, "status": res.status,
                "summary": res.summary, "elapsed_s": round(elapsed, 2), "took_s": round(elapsed, 2) if took is None else took, "kept": kept,
                "findings": with_ids(check.id, [asdict(f) for f in res.findings]),

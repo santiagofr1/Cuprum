@@ -4,7 +4,7 @@ import re
 
 from ..model.settings import source_of
 from ..infer_parts import through_current
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .parts import _net_source, _sev_status, listed, part_where, volts_across
 from .thermal_data import part_rows
 
@@ -27,6 +27,8 @@ def is_tvs(p):
 def _voltage(ctx):
     findings, rows, unknown = [], [], []
     for ref in semis(ctx):
+        if not ctx.judges_part(ref):
+            continue
         p = ctx.inferred.parts[ref]
         across = volts_across(ctx, ref)
         rated = p.rated_volts.value if p.rated_volts.source == "field" else None
@@ -82,9 +84,22 @@ def _currents_source(ctx, scenario):
     return next((s for s in ("proposed", "inferred") if s in found), "declared")
 
 
+def _hot_fets(ctx):
+    """(ref, W) of the MOSFETs that dissipate enough to ask for their SOA, per scenario."""
+    for name in ctx.scenarios():
+        for row in part_rows(ctx, name)[0]:
+            p = ctx.inferred.parts[row["ref"]]
+            if p.role == "transistor" and FET.search(f"{p.lib} {p.value}") and row["power"].value > SOA_INFO_W:
+                yield row["ref"], row["power"].value
+
+
+def _soa_parts(ctx):
+    return [r for r, d in ctx.declared.parts.items() if d.soa] + [ref for ref, _w in _hot_fets(ctx)]
+
+
 def _soa(ctx):
     findings, rows = [], []
-    declared = {r: d for r, d in ctx.declared.parts.items() if d.soa}
+    declared = {r: d for r, d in ctx.declared.parts.items() if d.soa and ctx.judges_part(r)}
     for name in ctx.scenarios():
         tag = f"[{name}] " if len(ctx.scenarios()) > 1 else ""
         cfg = ctx.scenario_cfg(name)
@@ -109,12 +124,9 @@ def _soa(ctx):
                                      ctx.prov(f"currents of scenario '{name}'", _currents_source(ctx, name)),
                                      ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1]))], {"amps": amps, "v": v}))
     missing = {}
-    for name in ctx.scenarios():
-        for row in part_rows(ctx, name)[0]:
-            p = ctx.inferred.parts[row["ref"]]
-            if (p.role == "transistor" and FET.search(f"{p.lib} {p.value}") and row["power"].value > SOA_INFO_W
-                    and row["ref"] not in declared):
-                missing[row["ref"]] = max(missing.get(row["ref"], 0.0), row["power"].value)
+    for ref, w in _hot_fets(ctx):
+        if ref not in declared and ctx.judges_part(ref):
+            missing[ref] = max(missing.get(ref, 0.0), w)
     for ref, w in sorted(missing.items()):
         findings.append(Finding("info", f"{ref}: dissipates {fmt(w, 3)} W; declare the DC SOA from the datasheet "
                                 "(Parts tab, points of V and A)", part_where(ctx, ref), [ctx.prov(f"SOA of {ref}", "missing")]))
@@ -126,6 +138,8 @@ def _soa(ctx):
 
 
 register(
-    Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage, inputs=("board", "inferred", "settings.nets")),
-    Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents"), corners=True),
+    Check("parts.semis", "Parts", "Semiconductor voltage", ["v_max"], _voltage, inputs=("board", "inferred", "settings.nets"),
+          scope=filters.parts(semis)),
+    Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents"), corners=True,
+          scope=filters.parts(_soa_parts)),
 )

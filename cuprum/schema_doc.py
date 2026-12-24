@@ -19,7 +19,7 @@ TABLES = [("top level", "Settings"), ("[environment]", "Environment"), ("[corner
           ("[heatsinks.NAME]", "HeatsinkSettings"), ("[sources.NAME]", "SourceSettings"),
           ("[regulators.REF]", "RegulatorSettings"), ("[loads.NAME]", "LoadSettings"), ("[links.REF]", "LinkSettings"),
           ("[insulation]", "InsulationSettings"),
-          ("[barriers.NAME]", "BarrierSettings"), ("[[accept]]", "Accept"), ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
+          ("[barriers.NAME]", "BarrierSettings"), ('[filters."CHECK.ID"]', "FilterSettings"), ("[[accept]]", "Accept"), ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
 
 _USER = "Ask the user: it is about where and how the board is used."
 _LIST = "`list`: the pads of the net."
@@ -28,7 +28,7 @@ WHERE = {
         "schema": "Write 1.", "environment": "Table below.", "corners": "Table below.", "nets": "Table below.",
         "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "sources": "Table below.",
         "regulators": "Table below.", "loads": "Table below.", "links": "Table below.", "accept": "Table below.",
-        "run": "Table below.", "what_if": "Table below.", "insulation": "Table below.", "barriers": "Table below.",
+        "run": "Table below.", "what_if": "Table below.", "filters": "Table below.", "insulation": "Table below.", "barriers": "Table below.",
     },
     "Environment": {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
@@ -123,6 +123,10 @@ WHERE = {
         "working_v_rms": "The circuit: r.m.s. voltage across the barrier in normal use.",
         "working_v_peak": "The circuit: highest repeated peak across the barrier.",
         "transient_v": "Only where the circuit sets the transient (surge protection, internal source), not the mains.",
+    },
+    "FilterSettings": {
+        "include": "What the user wants judged; `list` gives the nets, parts, values and symbol fields.",
+        "exclude": "What the user says to leave out; never to make a finding go away.",
     },
     "Accept": {
         "id": "`id` of the finding in `findings.json`.", "rule": "`check`, or the rule named in the finding.",

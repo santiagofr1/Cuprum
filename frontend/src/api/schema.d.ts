@@ -875,6 +875,15 @@ export interface components {
              */
             warn: number;
         };
+        /** Coverage */
+        Coverage: {
+            /** Covered */
+            covered: number;
+            /** Total */
+            total: number;
+            /** Unmatched */
+            unmatched: string[];
+        };
         /** CurrentCase */
         CurrentCase: {
             fault_amps: components["schemas"]["NumberValue"];
@@ -915,6 +924,13 @@ export interface components {
              */
             currents?: components["schemas"]["TomlCurrentCase"][];
             environment?: components["schemas"]["TomlEnvironment"];
+            /**
+             * Filters
+             * @description Which nets and parts each check judges, by check id.
+             */
+            filters?: {
+                [key: string]: components["schemas"]["TomlFilterSettings"];
+            };
             /**
              * Heatsinks
              * @description By name.
@@ -1461,6 +1477,7 @@ export interface components {
         };
         /** PlannedCheck */
         PlannedCheck: {
+            coverage: components["schemas"]["Coverage"] | null;
             /** Group */
             group: string;
             /** Has Fallback */
@@ -1473,6 +1490,8 @@ export interface components {
             missing: components["schemas"]["Missing"][];
             /** Needs */
             needs: string[];
+            /** Objects */
+            objects: ("nets" | "parts" | "pins") | null;
             /** Quick */
             quick: boolean;
             /** Selectable */
@@ -2094,6 +2113,27 @@ export interface components {
              * @description Longest stub tolerated on a fast net, mm.
              */
             stub_mm?: number;
+        };
+        /**
+         * FilterSettings
+         * @description [filters."check.id"]: which nets or parts one check judges.
+         */
+        TomlFilterSettings: {
+            /**
+             * Exclude
+             * @description These are not judged, whatever include says; the same patterns.
+             */
+            exclude?: string[];
+            /**
+             * Include
+             * @description Only these are judged: `net:`, `kind:`, `class:` (of a net), `ref:`, `value:`, `field:NAME` or `field:NAME=value` (of a part), each followed by a glob.
+             */
+            include?: string[];
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
         };
         /**
          * HeatsinkSettings

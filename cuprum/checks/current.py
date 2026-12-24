@@ -9,7 +9,7 @@ from ..solvers import width as W
 from ..solvers.dc import pad_cells
 from ..solvers.sections import cross_sections
 
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from ..engine.registry import Artifact, register_artifact
 from .context import Context, case_indices
 from .maps import RATIO_STOPS, arrows, overlay
@@ -122,7 +122,7 @@ def _where(ctx, case, name, x, y):
 def _density(ctx):
     findings, overlays, rows, peaks = [], [], [], []
     worst = (0.0, None, None)
-    for case in ctx.cases():
+    for case in ctx.judged_cases():
         try:
             res = ctx.dc(case)
         except ValueError as e:
@@ -192,12 +192,16 @@ def _tree(ctx):
     return Result(status, summary, findings, [], {"nodes": tree["nodes"], "scenarios": tree["scenarios"]})
 
 
+def _bare_power_nets(ctx, declared):
+    return [n["name"] for n in ctx.merged["nets"] if n["kind"]["value"] == "power" and n["name"] not in declared]
+
+
 def _capacity(ctx):
     """Narrowest neck along each power net without a current case."""
     declared = {c.net for c in ctx.cases()}
     dt = ctx.env("copper_rise_c")
     findings, rows = [], []
-    nets = [n["name"] for n in ctx.merged["nets"] if n["kind"]["value"] == "power" and n["name"] not in declared]
+    nets = [n for n in _bare_power_nets(ctx, declared) if ctx.judges_net(n)]
     for net in nets:
         ctx.progress(f"Narrowest neck of {net}")
         best = None
@@ -250,7 +254,7 @@ def _vias(ctx):
     dt = ctx.env("copper_rise_c")
     findings, worst, count = [], (0.0, None), 0
     holes = {}                  # one row per via or plated hole: its worst case
-    for case in ctx.cases():
+    for case in ctx.judged_cases():
         try:
             res = ctx.dc(case)
         except ValueError:
@@ -284,7 +288,7 @@ def _vias(ctx):
 def _fusing(ctx):
     findings, rows = [], []
     ta = ctx.env("ambient_c")
-    for case in ctx.cases():
+    for case in ctx.judged_cases():
         fault = case.fault["value"]
         if not fault:
             continue
@@ -325,12 +329,27 @@ def _fusing(ctx):
 
 register_artifact(Artifact("sections", case_indices, lambda ctx, i: ctx.artifact_key("dc", i), _case_sections,
                            needs=lambda ctx, i: [("dc", i)]))
+def _case_nets(ctx):
+    return [c.net for c in ctx.cases()]
+
+
+def _capacity_nets(ctx):
+    return _bare_power_nets(ctx, set(_case_nets(ctx)))
+
+
+def _fault_nets(ctx):
+    return [c.net for c in ctx.cases() if c.fault["value"]]
+
+
 CASES = ("board", "settings.stackup", "settings.environment", "settings.currents", "dc")
 register(
     Check("current.tree", "Current", "Power tree", [], _tree, inputs=("settings.currents",)),
-    Check("current.density", "Current", "Current density", ["currents"], _density, inputs=(*CASES, "sections"), cost="slow", corners=True),
+    Check("current.density", "Current", "Current density", ["currents"], _density, inputs=(*CASES, "sections"), cost="slow", corners=True,
+          scope=filters.nets(_case_nets)),
     Check("current.capacity", "Current", "Capacity without data", [], _capacity, cost="slow",
-          inputs=("board", "settings.nets", "settings.stackup", "settings.environment", "settings.currents"), corners=True),
-    Check("current.vias", "Current", "Vias", ["currents"], _vias, inputs=CASES, corners=True),
-    Check("current.fusing", "Current", "Fusing (Onderdonk)", ["currents"], _fusing, inputs=(*CASES, "sections"), cost="slow", corners=True),
+          inputs=("board", "settings.nets", "settings.stackup", "settings.environment", "settings.currents"), corners=True,
+          scope=filters.nets(_capacity_nets)),
+    Check("current.vias", "Current", "Vias", ["currents"], _vias, inputs=CASES, corners=True, scope=filters.nets(_case_nets)),
+    Check("current.fusing", "Current", "Fusing (Onderdonk)", ["currents"], _fusing, inputs=(*CASES, "sections"), cost="slow", corners=True,
+          scope=filters.nets(_fault_nets)),
 )

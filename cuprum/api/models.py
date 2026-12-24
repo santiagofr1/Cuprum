@@ -373,6 +373,12 @@ class Missing(Model):
     tab: int
 
 
+class Coverage(Model):
+    covered: int
+    total: int
+    unmatched: List[str]                            # patterns of its filter that match none of them
+
+
 class PlannedCheck(Model):
     id: str
     group: str
@@ -384,6 +390,8 @@ class PlannedCheck(Model):
     selected: bool
     quick: bool                                     # part of the quick mode
     last_elapsed_s: Optional[float]
+    objects: Optional[Literal["nets", "parts", "pins"]]  # what a [filters] table chooses from; null: it cannot be filtered
+    coverage: Optional[Coverage]                    # null when it cannot be filtered or lacks its data
 
 
 class SelectionRequest(Model):

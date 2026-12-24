@@ -5,11 +5,12 @@ The patch has the structure of the file, without [run] and [[accept]]. Only what
 removes a key, or a whole entry. With `proposed`, what is written is marked as proposed and what a person declared is
 never changed or removed. A value the person gave in a Cuprum_* symbol field (`given`) is theirs too: a proposed change
 may not write over it from cuprum.toml."""
-from .model.settings import (BarrierSettings, CurrentCase, Corners, Environment, HeatsinkSettings, InsulationSettings, NetSettings,
-                             PartSettings, TREE_TABLES, proposable)
+from .model.settings import (BarrierSettings, CurrentCase, Corners, Environment, FilterSettings, HeatsinkSettings,
+                             InsulationSettings, NetSettings, PartSettings, TREE_TABLES, proposable)
 
 SINGLE = {"environment": Environment, "corners": Corners, "insulation": InsulationSettings}
-NAMED = {"nets": NetSettings, "parts": PartSettings, "heatsinks": HeatsinkSettings, "barriers": BarrierSettings, **TREE_TABLES}
+NAMED = {"nets": NetSettings, "parts": PartSettings, "heatsinks": HeatsinkSettings, "barriers": BarrierSettings,
+         "filters": FilterSettings, **TREE_TABLES}
 
 
 class Refused(Exception):

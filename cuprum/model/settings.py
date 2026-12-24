@@ -287,6 +287,20 @@ class BarrierSettings:
     proposed: Proposed = _proposed()
 
 
+def _patterns(description):
+    return Annotated[List[PadName], Field(min_length=1, description=description), Msg("Must be a list of patterns (selector:glob)")]
+
+
+@dataclass
+class FilterSettings:
+    """[filters."check.id"]: which nets or parts one check judges."""
+    __pydantic_config__ = _table
+    include: _patterns("Only these are judged: `net:`, `kind:`, `class:` (of a net), `ref:`, `value:`, `field:NAME` or "
+                       "`field:NAME=value` (of a part), each followed by a glob.") = None
+    exclude: _patterns("These are not judged, whatever include says; the same patterns.") = None
+    proposed: Proposed = _proposed()
+
+
 @dataclass
 class RunSettings:
     """[run]: how to run the checks."""
@@ -325,6 +339,7 @@ class Settings:
     links: Annotated[Dict[str, LinkSettings], Field(description="Power tree: parts that join two nets, by reference.")] = None
     insulation: InsulationSettings = None
     barriers: Annotated[Dict[str, BarrierSettings], Field(description="Isolation barriers, by name.")] = None
+    filters: Annotated[Dict[str, FilterSettings], Field(description="Which nets and parts each check judges, by check id.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
     what_if: WhatIf = None
@@ -417,6 +432,7 @@ class Declared:
     what_if_run: bool = False                     # never written: this is the copy of a run with the what-if
     insulation: InsulationSettings = field(default_factory=InsulationSettings)
     barriers: Dict[str, BarrierSettings] = field(default_factory=dict)
+    filters: Dict[str, FilterSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -434,6 +450,8 @@ class Declared:
         optional = {k: tables(getattr(self, k)) for k in ("heatsinks", *TREE)}
         if tables(self.barriers):
             optional["barriers"] = tables(self.barriers)
+        if tables(self.filters):
+            optional["filters"] = tables(self.filters)
         if clean(self.insulation):
             optional["insulation"] = clean(self.insulation)
         return {**{k: v for k, v in optional.items() if v},
@@ -485,6 +503,12 @@ def _make(cls, table):
     return cls(**{k: v for k, v in table.items() if k in names(cls)}, proposed=_marks(cls, table))
 
 
+def _make_filter(table):
+    """A [filters] table; what is not a list of texts is as if it was not there."""
+    kept = {k: [p for p in v if isinstance(p, str)] for k, v in table.items() if k in ("include", "exclude") and isinstance(v, list)}
+    return FilterSettings(**{k: v for k, v in kept.items() if v}, proposed=_marks(FilterSettings, table))
+
+
 def declared_from_dict(d: dict) -> Declared:
     """Build Declared from the structure of the file, or of an already validated request."""
     cur = [CurrentCase(name=c.get("name", ""), net=c.get("net", ""),
@@ -508,4 +532,5 @@ def declared_from_dict(d: dict) -> Declared:
                     **{k: {n: _make(cls, s) for n, s in d.get(k, {}).items()} for k, cls in TREE_TABLES.items()},
                     what_if=_valid_what_if(d.get("what_if")),
                     insulation=_make(InsulationSettings, d.get("insulation", {})),
-                    barriers={n: _make(BarrierSettings, s) for n, s in d.get("barriers", {}).items()})
+                    barriers={n: _make(BarrierSettings, s) for n, s in d.get("barriers", {}).items()},
+                    filters={n: _make_filter(s) for n, s in d.get("filters", {}).items()})

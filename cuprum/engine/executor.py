@@ -6,7 +6,7 @@ import time
 import traceback
 from multiprocessing.connection import wait as wait_any
 
-from ..checks import Finding, Result
+from ..checks import Finding, Result, filters
 from ..checks.context import MISSING_TEXT, Cancelled
 from ..corners import NOMINAL
 from .limits import worker_count
@@ -14,6 +14,10 @@ from .pool import Pool
 
 
 def run_check(check, ctx):
+    return filters.apply(check, ctx, lambda: _run_check(check, ctx))
+
+
+def _run_check(check, ctx):
     missing = ctx.missing(check.needs)
     if not missing:
         return check.run(ctx)

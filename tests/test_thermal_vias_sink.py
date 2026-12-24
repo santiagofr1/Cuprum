@@ -23,7 +23,7 @@ def run(board, monkeypatch):
     row = {"ref": "U1", "heatsink": False, "power": Value(0.6, "declared", ""), "value": "AMS1117"}
     monkeypatch.setattr(thermal, "outcome", lambda ctx, name: SimpleNamespace(rows=[row]))
     monkeypatch.setattr(thermal, "_prov", lambda ctx, r: [])
-    ctx = SimpleNamespace(board=board, scenarios=lambda: ["main"], stack=SimpleNamespace(names=["F.Cu", "B.Cu"]))
+    ctx = SimpleNamespace(board=board, judges_part=lambda *refs: True, scenarios=lambda: ["main"], stack=SimpleNamespace(names=["F.Cu", "B.Cu"]))
     return thermal._vias(ctx)
 
 

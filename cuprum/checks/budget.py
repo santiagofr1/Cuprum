@@ -11,7 +11,7 @@ not evaluated: nothing is assumed."""
 import re
 
 from ..model.circuit import _components
-from . import Check, Finding, Result, fmt, register
+from . import Check, Finding, Result, filters, fmt, register
 from .context import MISSING_TEXT
 
 MAX_PATHS = 64
@@ -215,9 +215,14 @@ def _loads(ctx):
     return ctx.merged["tree"]["budget"].get("loads", [])
 
 
+def _load_nets(ctx):
+    return [load["supply"]["net"] for load in _loads(ctx) if "supply" in load]
+
+
 def _budget(ctx):
     tree = ctx.merged["tree"]
-    loads = _loads(ctx)
+    # a load that is not resolved has no net: no filter leaves it out
+    loads = [load for load in _loads(ctx) if "supply" not in load or ctx.judges_net(load["supply"]["net"])]
     if not loads:
         return Result("info", "no loads: declare [sources] and [loads] in cuprum.toml")
     budget, rows, findings = tree["budget"], [], []
@@ -270,4 +275,5 @@ def _without_currents(ctx):
 
 
 register(Check("voltage.budget", "Voltage", "Voltage budget", ["currents"], _budget, _without_currents,
-               inputs=("board", "settings.stackup", "settings.currents", "dc"), cost="slow", corners=True))
+               inputs=("board", "settings.stackup", "settings.currents", "dc"), cost="slow", corners=True,
+               scope=filters.nets(_load_nets)))

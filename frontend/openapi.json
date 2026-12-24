@@ -778,6 +778,33 @@
         "title": "Counts",
         "type": "object"
       },
+      "Coverage": {
+        "additionalProperties": false,
+        "properties": {
+          "covered": {
+            "title": "Covered",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unmatched": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unmatched",
+            "type": "array"
+          }
+        },
+        "required": [
+          "covered",
+          "total",
+          "unmatched"
+        ],
+        "title": "Coverage",
+        "type": "object"
+      },
       "CurrentCase": {
         "additionalProperties": false,
         "properties": {
@@ -859,6 +886,14 @@
           },
           "environment": {
             "$ref": "#/components/schemas/TomlEnvironment"
+          },
+          "filters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlFilterSettings"
+            },
+            "description": "Which nets and parts each check judges, by check id.",
+            "title": "Filters",
+            "type": "object"
           },
           "heatsinks": {
             "additionalProperties": {
@@ -2405,6 +2440,16 @@
       "PlannedCheck": {
         "additionalProperties": false,
         "properties": {
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -2442,6 +2487,22 @@
             "title": "Needs",
             "type": "array"
           },
+          "objects": {
+            "anyOf": [
+              {
+                "enum": [
+                  "nets",
+                  "parts",
+                  "pins"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objects"
+          },
           "quick": {
             "title": "Quick",
             "type": "boolean"
@@ -2469,7 +2530,9 @@
           "selectable",
           "selected",
           "quick",
-          "last_elapsed_s"
+          "last_elapsed_s",
+          "objects",
+          "coverage"
         ],
         "title": "PlannedCheck",
         "type": "object"
@@ -3933,6 +3996,42 @@
           }
         },
         "title": "Environment",
+        "type": "object"
+      },
+      "TomlFilterSettings": {
+        "additionalProperties": false,
+        "description": "[filters.\"check.id\"]: which nets or parts one check judges.",
+        "properties": {
+          "exclude": {
+            "description": "These are not judged, whatever include says; the same patterns.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "include": {
+            "description": "Only these are judged: `net:`, `kind:`, `class:` (of a net), `ref:`, `value:`, `field:NAME` or `field:NAME=value` (of a part), each followed by a glob.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Include",
+            "type": "array"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "FilterSettings",
         "type": "object"
       },
       "TomlHeatsinkSettings": {

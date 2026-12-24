@@ -96,7 +96,11 @@ def validate(raw, ctx: Ctx):
         def moves_with(path, v, name=name):
             if v not in ctx.net_names or v == name:
                 err(path, problem(NetSettings, "moves_with", None))
-        _fields(f'nets."{name}"', NetSettings, s, err, {"v_min": v_min, "moves_with": moves_with})
+
+        def pair(path, v, name=name):
+            if v not in ctx.net_names or v == name:
+                err(path, problem(NetSettings, "pair", None))
+        _fields(f'nets."{name}"', NetSettings, s, err, {"v_min": v_min, "moves_with": moves_with, "pair": pair})
     cases = raw.get("currents", [])
     if not isinstance(cases, list):
         err("currents", "Must be a list")

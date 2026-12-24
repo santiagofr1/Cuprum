@@ -34,6 +34,11 @@ WHERE = {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
         "copper_rise_c": "Design requirement of the user; 10 when nobody says.",
         "fab": "Who manufactures the board: ask the user.",
+        "plane_edge_mm": "Design rule of the user; 0.5 when nobody says (Cuprum's own choice).",
+        "stitch_mm": "Design rule of the user; 3 when nobody says (Cuprum's own choice).",
+        "stub_mm": "Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice).",
+        "pair_mismatch_mm": "Layout guide of the interface or the datasheet of the transceiver; 1 when nobody says (Cuprum's own choice).",
+        "pair_uncoupled_mm": "Layout guide of the interface; 5 when nobody says (Cuprum's own choice).",
         "copper_um": "Fab order or stackup sheet (1 oz = 35 µm); only when the board file does not say it right.",
     },
     "Corners": {
@@ -47,6 +52,7 @@ WHERE = {
         "v_max": "The circuit: supply or output voltage that reaches the net, from the regulator datasheet or the source.",
         "v_min": "The circuit: lowest level of the signal (negative rails, gate drives).",
         "moves_with": "The circuit: bootstrap, gate or snubber nets that ride on a switch node.",
+        "pair": "The schematic: the net that carries the other half of the signal (nets named _P/_N, _DP/_DM or +/- need no key).",
     },
     "CurrentCase": {
         "name": "Any name that says the situation.", "net": "`list`: a key of `nets`.",

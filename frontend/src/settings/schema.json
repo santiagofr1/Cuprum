@@ -145,6 +145,31 @@
         "pcbway"
       ],
       "type": "string"
+    },
+    "pair_mismatch_mm": {
+      "description": "Largest length difference between the two nets of a differential pair, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "pair_uncoupled_mm": {
+      "description": "Longest length of a differential pair that may run uncoupled, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "plane_edge_mm": {
+      "description": "A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "stitch_mm": {
+      "description": "Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "stub_mm": {
+      "description": "Longest stub tolerated on a fast net, mm.",
+      "minimum": 0,
+      "type": "number"
     }
   },
   "TomlHeatsinkSettings": {
@@ -277,6 +302,10 @@
     },
     "moves_with": {
       "description": "Another net that rises and falls together with this one.",
+      "type": "string"
+    },
+    "pair": {
+      "description": "The other net of its differential pair, when their names do not say it.",
       "type": "string"
     },
     "v_max": {

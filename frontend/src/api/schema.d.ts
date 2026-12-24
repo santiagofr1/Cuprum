@@ -1043,6 +1043,11 @@ export interface components {
             ambient_c: components["schemas"]["NumberValue"];
             copper_rise_c: components["schemas"]["NumberValue"];
             fab: components["schemas"]["TextValue"];
+            pair_mismatch_mm: components["schemas"]["NumberValue"];
+            pair_uncoupled_mm: components["schemas"]["NumberValue"];
+            plane_edge_mm: components["schemas"]["NumberValue"];
+            stitch_mm: components["schemas"]["NumberValue"];
+            stub_mm: components["schemas"]["NumberValue"];
         };
         /** Error */
         Error: {
@@ -1304,6 +1309,8 @@ export interface components {
             moves_with: string | null;
             /** Name */
             name: string;
+            /** Pair */
+            pair: string | null;
             /** Proposed */
             proposed: string[];
             v_low?: components["schemas"]["LowVoltage"] | null;
@@ -2040,10 +2047,35 @@ export interface components {
              */
             fab?: "generic" | "jlcpcb" | "pcbway";
             /**
+             * Pair Mismatch Mm
+             * @description Largest length difference between the two nets of a differential pair, mm.
+             */
+            pair_mismatch_mm?: number;
+            /**
+             * Pair Uncoupled Mm
+             * @description Longest length of a differential pair that may run uncoupled, mm.
+             */
+            pair_uncoupled_mm?: number;
+            /**
+             * Plane Edge Mm
+             * @description A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it.
+             */
+            plane_edge_mm?: number;
+            /**
              * Proposed
              * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
              */
             proposed?: string[];
+            /**
+             * Stitch Mm
+             * @description Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.
+             */
+            stitch_mm?: number;
+            /**
+             * Stub Mm
+             * @description Longest stub tolerated on a fast net, mm.
+             */
+            stub_mm?: number;
         };
         /**
          * HeatsinkSettings
@@ -2216,6 +2248,11 @@ export interface components {
              * @description Another net that rises and falls together with this one.
              */
             moves_with?: string;
+            /**
+             * Pair
+             * @description The other net of its differential pair, when their names do not say it.
+             */
+            pair?: string;
             /**
              * Proposed
              * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.

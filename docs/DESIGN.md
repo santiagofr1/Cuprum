@@ -86,8 +86,8 @@ cuprum/
   fab_rules.py            fab limits by via / PTH pad and by the copper weight of each layer, as .kicad_dru rules
   checks/                 one module per check group, registered in checks/__init__.py; thermal.py (3 checks) with
                           thermal_data.py (part powers, the cached per-scenario solve, heatsink temperatures), parts.py (resistors,
-                          capacitors), parts_semi.py (semiconductors, SOA), switching.py, emc.py (return path,
-                          decoupling) with kicad_happy.py, assembly.py, circuit.py (SPICE, user simulations),
+                          capacitors), parts_semi.py (semiconductors, SOA), switching.py, emc.py (decoupling, and the
+                          checks of signals.py, refplane.py and routing.py, see "Routing of fast nets") with kicad_happy.py, assembly.py, circuit.py (SPICE, user simulations),
                           history.py (runs last); netpath.py is the shortest-path-along-copper helper
                           (raster graph of one net, all layers, vias as edges) used by the hot loop and decoupling
   solvers/                dc.py (current/voltage FEM on the grid), sections.py (cross sections of the copper and
@@ -1006,7 +1006,11 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Parts | SOA | declared [V, A] points (log-log line; flat below the first point, nothing allowed above the last): V = largest \|Δ v_max\| among the pins, I = largest \|sum of injections\| at a pad over the scenario's cases; MOSFETs above 1 W without a SOA get an info | inside |
 | Switching | Hot loop | for every switching regulator from `infer`: the input capacitor is the capacitor between the regulator VIN net and a ground net with the shortest copper path to the VIN pin. Loop = cap VIN pad → regulator VIN pin → regulator ground pin or exposed pad → cap ground pad, each leg the shortest path along that net's copper (Dijkstra on a 0.1 mm raster of a window around the regulator, all layers, vias count their barrel length, 8 neighbours); area = `Polygon(path points).buffer(0).area` of the projected path (legs on different layers still enclose the magnetic area). Overlay: the path as an SVG polygon + polyline. No input capacitor: info "no input capacitor found for U16" | warn > 50 mm², fail > 150 mm² |
 | Switching | Switch node proximity | minimum distance from each switching net (any layer) to each analog net (any layer); finding at the closest points; info list of the closest otherwise; copper area of each switch node per layer | warn < 5 mm; warn above 100 mm² of switch node copper on a layer |
-| EMC | Return path | tracks (merged per net and layer) of highspeed and switching nets and of signal nets named like SDA/SCL/SCK/MOSI/MISO/CLK/USB; sampled every 0.5 mm; on the adjacent copper layer (next in the stack, previous for the last layer, the other layer on a 2-layer board) a sample with no ground-kind copper within 0.3 mm is a gap; one warning per stretch > 1 mm with length and position. Info without a ground pour. Never fails (heuristic) | warn |
+| EMC | Return path | tracks of the covered nets crossing a gap of their reference plane (see "Routing of fast nets"); info without a ground pour. Never fails (heuristic) | warn |
+| EMC | Plane edge | tracks over their reference plane but closer than `plane_edge_mm` to its edge for 2 mm or more (see "Routing of fast nets") | warn |
+| EMC | Reference plane changes | vias of the covered nets whose two sides have different reference planes, against the nearest stitching via or capacitor | warn beyond `stitch_mm` |
+| EMC | Stubs | dead ends the DRC did not report, and branches to a test point, on the covered nets but switching nodes | warn above `stub_mm` |
+| EMC | Differential pairs | length difference and uncoupled length of each pair | warn above `pair_mismatch_mm` / `pair_uncoupled_mm` |
 | EMC | Decoupling distance | for each IC (role ic, a regulator, or a library name that looks like an MCU/regulator/op-amp) power pin (netlist pin type `power_in` on a `power` net with v_max > 0; a regulator's VOUT net is skipped, its output caps belong to the hot loop): the nearest capacitor pad on the same net measured along copper (Dijkstra, 15 mm radius) | warn > 3 mm; warn "no decoupling capacitor within 15 mm" |
 | EMC | kicad-happy | when `~/.claude/plugins/cache/kicad-happy/kicad-happy/<newest>/skills` exists: `analyze_schematic.py`, `analyze_pcb.py --full`, `analyze_emc.py --stage layout` (like the old `verificar.sh`) on a temporary copy of the project, cwd = a work folder inside a temp dir (the analysers write `analysis/` next to it), timeout 120 s. Each finding becomes a warning (error/warning) or info, tag `kicad-happy (heuristic)`; at most 60 are listed. Skipped with the reason when not installed | warn if any warning, else info |
 | Assembly | Fiducials | footprints matching `^FID` or `Fiducial` per side that has SMD parts | warn < 2 on a populated side (matters only for machine assembly, said in the message) |
@@ -1016,6 +1020,46 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
 | History | Changes | compares each check that ran with the newest earlier run in which that same check ran (status not `notrun`), walking back over them; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (by their id, see "Results"; one accepted since then counts as none of them). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+
+## Routing of fast nets (checks/signals.py, refplane.py, routing.py)
+
+**Covered nets**: kind `switching` or `highspeed`; `signal` nets named like a bus or a clock (SDA, SCL, SCK, MOSI, MISO, CLK,
+USB, SPI, XTAL); and both nets of a differential pair. A kind declared in `cuprum.toml` decides: any other than `highspeed` or
+`switching` leaves the net out. Each result names the nets and why (`data.nets`). **Pairs**: names that differ in `_P`/`_N`,
+`_DP`/`_DM` or `+`/`-` only, unless one is ground, power or analog (listed as left out: a sense pair carries no timing), and
+the pairs declared with `[nets."A"] pair = "B"`.
+
+The limits are keys of `[environment]`, edited in Setup with the environment. No standard gives them; the defaults are
+Cuprum's own choice:
+
+| Key | Default | |
+|---|---|---|
+| `plane_edge_mm` | 0.5 | from the edge of the track to the edge of the plane; 0 skips it |
+| `stitch_mm` | 3 | from a via that changes plane to the return via or capacitor |
+| `stub_mm` | 3 | longest stub |
+| `pair_mismatch_mm` | 1 | interfaces that need less say so in their layout guides |
+| `pair_uncoupled_mm` | 5 | leaves room for the fan out at both ends |
+
+**Reference plane**: filled zones of ground and power nets. The reference of a net on a layer is the nearest layer of the
+stackup with plane under at least half of those tracks, else under the most of them. Holes of a plane under 3 mm both ways are
+antipads and fill artifacts, and planes are closed over slits under 0.1 mm. Around the net's own vias and through-hole pads
+(their copper plus 1 mm) nothing is reported. A gap is 0.2 mm of track or more without plane under it, measured on the
+geometry. Edge stretches next to a gap are the gap's, not the edge's.
+
+**Layer changes**: a via with tracks of its net on two layers whose references differ. Both planes of one net: the distance to
+the nearest via or plated pad of that net spanning both. Different nets: to the farther pad of the nearest capacitor (`C*`)
+between them. A side with no plane at the via is left to Return path.
+
+**Stubs**: a graph of each net's tracks, split where a track or via meets their middle. A dead end is a track end on no pad,
+pour or via that leads anywhere; its length runs to the next junction. The DRC reports dangling tracks and vias, so those it
+reported are not repeated (with a snapshot or without `kicad-cli` they are all reported). A branch to a test point (`TP*` or
+a TestPoint footprint) is measured from the junction. Branches to other pads are destinations, not stubs.
+
+**Pairs**: the length of a net is the longest of the shortest paths along its tracks between two of its pads, so stubs do not
+count. Spacing: every 0.25 mm of each net, the gap to the other on the same layer; the pair's usual gap is the median of those
+under 1 mm, and what is wider by 0.2 mm, or has no partner on its layer, is uncoupled.
+
+One finding per net and layer (plane) or per net or pair, with the places in `data.at`.
 
 ## Manufacturing checks (checks/dfm.py, fab rules)
 

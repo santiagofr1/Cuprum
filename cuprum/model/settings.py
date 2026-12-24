@@ -93,6 +93,13 @@ class Environment:
     fab: Annotated[Fab, Field(description="Manufacturing rule set."), Msg("Must be {choices}")] = None
     copper_um: Annotated[Dict[str, CopperUm], Field(description="Copper thickness by layer name, µm; overrides the stackup."),
                          Msg("Must be an object {{layer: µm}}")] = None
+    plane_edge_mm: _num("A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it.",
+                        _FINITE_MIN, ge=0) = None
+    stitch_mm: _num("Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.",
+                    _FINITE_MIN, ge=0) = None
+    stub_mm: _num("Longest stub tolerated on a fast net, mm.", _FINITE_MIN, ge=0) = None
+    pair_mismatch_mm: _num("Largest length difference between the two nets of a differential pair, mm.", _FINITE_MIN, ge=0) = None
+    pair_uncoupled_mm: _num("Longest length of a differential pair that may run uncoupled, mm.", _FINITE_MIN, ge=0) = None
     proposed: Proposed = _proposed()
 
 
@@ -120,6 +127,7 @@ class NetSettings:
     v_min: _num("Lowest voltage of the net relative to ground, V; not above v_max.",
                 "Must be a finite number, not above v_max") = None
     moves_with: _text("Another net that rises and falls together with this one.", "Must be another net of the board") = None
+    pair: _text("The other net of its differential pair, when their names do not say it.", "Must be another net of the board") = None
     proposed: Proposed = _proposed()
 
 

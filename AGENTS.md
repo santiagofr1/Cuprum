@@ -100,6 +100,11 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `copper_rise_c` | number ≥ 0 | Allowed temperature rise of the copper over ambient, °C. | Design requirement of the user; 10 when nobody says. |
 | `fab` | `generic` \| `jlcpcb` \| `pcbway` | Manufacturing rule set. | Who manufactures the board: ask the user. |
 | `copper_um` | table of number > 0 | Copper thickness by layer name, µm; overrides the stackup. | Fab order or stackup sheet (1 oz = 35 µm); only when the board file does not say it right. |
+| `plane_edge_mm` | number ≥ 0 | A fast track closer than this to the edge of its reference plane is reported, mm; 0 skips it. | Design rule of the user; 0.5 when nobody says (Cuprum's own choice). |
+| `stitch_mm` | number ≥ 0 | Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm. | Design rule of the user; 3 when nobody says (Cuprum's own choice). |
+| `stub_mm` | number ≥ 0 | Longest stub tolerated on a fast net, mm. | Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice). |
+| `pair_mismatch_mm` | number ≥ 0 | Largest length difference between the two nets of a differential pair, mm. | Layout guide of the interface or the datasheet of the transceiver; 1 when nobody says (Cuprum's own choice). |
+| `pair_uncoupled_mm` | number ≥ 0 | Longest length of a differential pair that may run uncoupled, mm. | Layout guide of the interface; 5 when nobody says (Cuprum's own choice). |
 
 ### [corners]
 
@@ -122,6 +127,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `v_max` | number ≥ 0 | Highest voltage of the net relative to ground, V. | The circuit: supply or output voltage that reaches the net, from the regulator datasheet or the source. |
 | `v_min` | number | Lowest voltage of the net relative to ground, V; not above v_max. | The circuit: lowest level of the signal (negative rails, gate drives). |
 | `moves_with` | text | Another net that rises and falls together with this one. | The circuit: bootstrap, gate or snubber nets that ride on a switch node. |
+| `pair` | text | The other net of its differential pair, when their names do not say it. | The schematic: the net that carries the other half of the signal (nets named _P/_N, _DP/_DM or +/- need no key). |
 
 ### [[currents]]
 

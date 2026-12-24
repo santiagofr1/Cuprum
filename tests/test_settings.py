@@ -27,7 +27,12 @@ air_speed_ms = 1.5
 copper_rise_c = 10
 fab = "jlcpcb"
 copper_um = { "F.Cu" = 70, "B.Cu" = 35 }
-proposed = ["ambient_c", "copper_um"]
+plane_edge_mm = 0.8
+stitch_mm = 2
+stub_mm = 1
+pair_mismatch_mm = 0.15
+pair_uncoupled_mm = 3
+proposed = ["ambient_c", "copper_um", "stitch_mm"]
 
 [corners]
 copper_tolerance_pct = 10
@@ -41,6 +46,7 @@ kind = "power"
 v_max = 48
 v_min = 40
 moves_with = "/B"
+pair = "/C"
 proposed = ["v_max"]
 
 [[currents]]

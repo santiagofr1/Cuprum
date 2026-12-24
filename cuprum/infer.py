@@ -197,6 +197,11 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         "air_speed_ms": Value(0, "default", "natural convection"),
         "copper_rise_c": Value(10, "default", "allowed copper temperature rise"),
         "fab": Value("generic", "default", "generic fab rules"),
+        "plane_edge_mm": Value(0.5, "default", "Cuprum's own choice, from no standard"),
+        "stitch_mm": Value(3, "default", "Cuprum's own choice, from no standard"),
+        "stub_mm": Value(3, "default", "Cuprum's own choice, from no standard"),
+        "pair_mismatch_mm": Value(1, "default", "Cuprum's own choice: fast interfaces ask for less, see their datasheets"),
+        "pair_uncoupled_mm": Value(5, "default", "Cuprum's own choice, to allow the fan out at both ends"),
     }
     st = board["stackup"]
     for lname in board["layers"]:

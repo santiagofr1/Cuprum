@@ -20,6 +20,11 @@ Each small board shows one defect and has a healthy twin `<name>_ok`; the number
 | `stackup` | no stackup block in the board file | `integrity.stackup` warns for both copper layers; the twin has a 70 um / 1.6 mm stackup |
 | `relief` | two 3 x 3 mm pads take 8 A through thermal reliefs of 4 spokes of 0.3 mm; a ground pad with the pour on one side only | `current.reliefs` fails: the spokes carry 6.6 A (IPC-2221), 1.21 x, on both pads, and warns that the ground pad has 1 spoke of 2; the twin (1 mm spokes, pour all round) passes at 0.5 x |
 | `creepage` | a mains net 4 mm from a SELV net, reinforced insulation at 250 V r.m.s. | `voltage.creepage` fails: IEC 60664-1 asks 5 mm along the surface (the 4 mm through the air are enough, 3 mm needed); the twin has a 1.2 x 8 mm slot between them and the creepage, around its end, is 6.9 mm |
+| `split` | a clock track over a 1 mm slot of the ground plane | `emc.returnpath` finds one gap of 1 mm; the twin (no slot) passes |
+| `plane_edge` | a clock track 0.2 mm inside the edge of its plane | `emc.planeedge` measures the stretch under 0.5 mm; the twin (1.85 mm) passes |
+| `layer_change` | a clock via from F.Cu to B.Cu with the nearest ground pin 20 mm away | `emc.layerchange` warns; the twin has a ground via 1.5 mm from it |
+| `stubs` | an 8 mm branch to a test point and a 6 mm dead end on a clock | `emc.stubs` reports the branch and leaves the dead end to the DRC (both without `kicad-cli`); the twin has a 2 mm branch |
+| `pairs` | one net of a pair takes a 4 mm deep detour | `emc.pairs` warns of 8 mm of length difference and 20 mm uncoupled; the twin passes |
 | `strip` | none: a 100 x 10 mm strip between full width pads, 10 A | drop rho L / (w t) I within 3 % |
 | `plane` | none: a 135 x 135 mm plane (one square) with 20 A, big enough for the conjugate gradient solver | drop rho / t I within 3 % |
 | `tree` | none: 12 V, a buck to 5 V with its inductor, a linear regulator to 3.3 V, loads on 5 V and 3.3 V | the current into each regulator and what it dissipates, from the loads up |

@@ -18,6 +18,12 @@ def differences(a, b, allowed=1e-3):
     out = []
     if a.layers != b.layers:
         return [f"layers {a.layers} / {b.layers}"]
+    if a.min_spokes != b.min_spokes:
+        out.append(f"min spokes {a.min_spokes} / {b.min_spokes}")
+    joined = lambda m: sorted((z.net, z.connect, round(z.gap, 4), round(z.spoke_width, 4), tuple(round(v, 3) for v in z.outline.bounds))
+                              for z in m.zones)
+    if joined(a) != joined(b):
+        out.append(f"zone connections {joined(a)} / {joined(b)}")
     used = lambda m: {t.net for t in (*m.tracks, *m.vias, *m.zones, *m.pads())} - {""}
     if used(a) != used(b):
         out.append(f"nets {sorted(used(a) ^ used(b))[:5]}")
@@ -53,6 +59,8 @@ def differences(a, b, allowed=1e-3):
         if len(pads[0]) != len(pads[1]):
             out.append(f"{f.ref}: {len(pads[0])} / {len(pads[1])} pads")
         for p, q in zip(*pads):
+            if (p.connect, p.gap, p.spoke_width) != (q.connect, q.gap, q.spoke_width):
+                out.append(f"pad {p.id} joins zones as {(p.connect, p.gap, p.spoke_width)} / {(q.connect, q.gap, q.spoke_width)}")
             if (p.id, p.net, p.kind, p.layers, list(p.openings)) != (q.id, q.net, q.kind, q.layers, list(q.openings)) or \
                     not _close((p.x, p.y, *p.size, *p.drill), (q.x, q.y, *q.size, *q.drill)):
                 out.append(f"pad {p.id}: {(p.net, p.kind, p.layers, list(p.openings), p.x, p.y, p.size, p.drill)} / "

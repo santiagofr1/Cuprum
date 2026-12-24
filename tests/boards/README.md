@@ -18,6 +18,7 @@ Each small board shows one defect and has a healthy twin `<name>_ok`; the number
 | `multi_unit` | the three unit symbol embedded in the schematic differs from the library | one ERC finding "reported 3 times"; the twin has none |
 | `corners` | one 90 degree corner and one acute angle | `integrity.angles` counts one of each; the twin has 45 degree bends |
 | `stackup` | no stackup block in the board file | `integrity.stackup` warns for both copper layers; the twin has a 70 um / 1.6 mm stackup |
+| `relief` | two 3 x 3 mm pads take 8 A through thermal reliefs of 4 spokes of 0.3 mm; a ground pad with the pour on one side only | `current.reliefs` fails: the spokes carry 6.6 A (IPC-2221), 1.21 x, on both pads, and warns that the ground pad has 1 spoke of 2; the twin (1 mm spokes, pour all round) passes at 0.5 x |
 | `strip` | none: a 100 x 10 mm strip between full width pads, 10 A | drop rho L / (w t) I within 3 % |
 | `plane` | none: a 135 x 135 mm plane (one square) with 20 A, big enough for the conjugate gradient solver | drop rho / t I within 3 % |
 | `tree` | none: 12 V, a buck to 5 V with its inductor, a linear regulator to 3.3 V, loads on 5 V and 3.3 V | the current into each regulator and what it dissipates, from the loads up |

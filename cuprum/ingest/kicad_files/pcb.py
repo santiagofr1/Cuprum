@@ -16,6 +16,9 @@ SIDES = {"F.Cu": ("F.Mask", "front"), "B.Cu": ("B.Mask", "back")}
 OLDEST = 20260206                       # file version of KiCad 10.0
 TOUCH = 0.005                           # courtyards may touch: KiCad takes this off before comparing them
 CHAR_WIDTH = 1.0                        # of a letter, in heights: on the wide side, see _text_box
+CONNECT = {"0": "none", "1": "thermal", "2": "solid", "3": "tht"}       # (zone_connect N) of a footprint or a pad
+ZONE_CONNECT = {"yes": "solid", "no": "none", "thru_hole_only": "tht"}  # (connect_pads X ...); without a word: thermal
+THERMAL_MM = 0.5                        # gap and spoke width of a zone that does not write them
 
 
 def _depth(std):
@@ -101,10 +104,16 @@ class _Reader:
             std = atom(f, "layer")
             if std in filled:
                 filled[std].append(polygon(points_of(f)))
-        return Zone(self.net(node), {self.names[s]: unary_union(p) for s, p in filled.items()})
+        joins = child(node, "connect_pads") or []
+        mode = next((v for v in joins[1:] if isinstance(v, str)), "")
+        fill = child(node, "fill") or []
+        drawn = [polygon(points_of(p)) for p in children(node, "polygon")]      # the first one; the others are its holes
+        outline = drawn[0].difference(unary_union(drawn[1:])) if len(drawn) > 1 else drawn[0] if drawn else Polygon()
+        return Zone(self.net(node), {self.names[s]: unary_union(p) for s, p in filled.items()}, ZONE_CONNECT.get(mode, "thermal"),
+                    number(fill, "thermal_gap", THERMAL_MM), number(fill, "thermal_bridge_width", THERMAL_MM), outline)
 
     # ---- footprints ----
-    def pad(self, ref, node, fp_at, fp_angle, fp_margin):
+    def pad(self, ref, node, fp_at, fp_angle, fp_margin, fp_connect=None):
         _, number_, kind, shape = node[:4]
         at = child(node, "at")
         angle = float(at[3]) if len(at) > 3 else 0.0
@@ -135,7 +144,9 @@ class _Reader:
                     for std, (mask, _side) in SIDES.items() if std in self.names and _on(layers, mask)}
         if not stds or kind == "np_thru_hole":
             number_ = ""                                    # KiCad keeps no number on them
-        return Pad(ref, number_, self.net(node), KINDS[kind], *pos, size, drill, {self.names[s]: settle(g) for s, g in shapes.items()}, openings)
+        own_connect = CONNECT.get(atom(node, "zone_connect", ""), fp_connect)       # the pad's own wins over the footprint's
+        return Pad(ref, number_, self.net(node), KINDS[kind], *pos, size, drill, {self.names[s]: settle(g) for s, g in shapes.items()}, openings,
+                   own_connect, number(node, "thermal_gap"), number(node, "thermal_bridge_width"))
 
     def footprint(self, node):
         at = child(node, "at")
@@ -147,10 +158,11 @@ class _Reader:
         shapes = [d for d in drawings if not d[0].startswith("fp_text")]
         on = lambda layer, items: [d for d in items if _on(_named_layers(d), layer)]
         margin = number(node, "solder_mask_margin", self.mask_margin)
+        connect = CONNECT.get(atom(node, "zone_connect", ""))
         yard = [line_of(d) for d in on(f"{side}.CrtYd", shapes)]
         area = closed_areas([l for l in yard if l]) if yard else None
         return Footprint(text("Reference"), text("Value"), node[1], side, *pos, "smd" in (child(node, "attr") or []),
-                         tuple(self.pad(text("Reference"), p, pos, angle, margin) for p in children(node, "pad")),
+                         tuple(self.pad(text("Reference"), p, pos, angle, margin, connect) for p in children(node, "pad")),
                          placed(area.buffer(-TOUCH, join_style="mitre"), pos, angle) if area else Polygon(),
                          around([b for d in on(f"{side}.Fab", shapes) if (b := drawing_bounds(d, pos, angle))]),
                          bool(on("F.SilkS", drawings) or on("B.SilkS", drawings)))
@@ -208,7 +220,7 @@ class _Reader:
         area = closed_areas(lines)
         return (box(*bounds) if area is None or area.is_empty else area), bounds
 
-    def board(self):
+    def board(self, min_spokes=2):
         outline, bounds = self.outline()
         footprints = tuple(self.footprint(f) for f in children(self.root, "footprint"))
         tracks = tuple(self.track(t) for t in self.root[1:] if type(t) is list and t[0] in ("segment", "arc"))
@@ -216,7 +228,7 @@ class _Reader:
         zones = tuple(self.zone(z) for z in children(self.root, "zone") if child(z, "keepout") is None)
         return BoardModel(layers=tuple(Layer(n, std) for std, n in self.names.items()), nets=self.nets,
                           stackup=read_stackup(child(child(self.root, "setup") or [], "stackup")), bbox=bounds, outline=outline,
-                          tracks=tracks, vias=vias, zones=zones, footprints=footprints, drawings=self.copper_drawings(),
+                          tracks=tracks, vias=vias, zones=zones, footprints=footprints, drawings=self.copper_drawings(), min_spokes=min_spokes,
                           mask_drawings={self.names[std]: self.mask_area(mask) for std, (mask, _s) in SIDES.items() if std in self.names})
 
 
@@ -237,7 +249,7 @@ def _text_box(node, turn):
     return placed(box(cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2), (float(at[1]), float(at[2])), angle + turn)
 
 
-def read_board(text):
+def read_board(text, min_spokes=2):
     """Raises RuntimeError when the text is not a board this reader knows."""
     try:
         root = parse(text)
@@ -247,4 +259,4 @@ def read_board(text):
         raise RuntimeError("not a KiCad board file")
     if int(atom(root, "version", "0")) < OLDEST:
         raise RuntimeError("the installed KiCad is older than 10, the first one Cuprum works with")
-    return _Reader(root).board()
+    return _Reader(root).board(min_spokes)

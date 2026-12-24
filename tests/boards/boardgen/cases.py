@@ -394,8 +394,51 @@ def budget_expected():
                 limit_v=d["volts"] * (1 - d["tolerance_pct"] / 100))
 
 
+# ---------------------------------------------------------------------------------------------- relief
+def relief_dims(ok=False):
+    """Two 3 x 3 mm pads take 8 A through a pour with thermal reliefs (4 spokes each); a ground pad has the pour on one side only."""
+    return dict(amps=8.0, spoke=1.0 if ok else 0.3, gap=0.5, spokes=4, pad=3.0, rise=10.0)
+
+
+def _relief(name, ok):
+    d = relief_dims(ok)
+    p = _P(name, 45, 35, toml=_toml(_case("feed", "/P", [("J1.1", d["amps"]), ("J2.1", -d["amps"])])))
+    fp = f"TestPad_Rect_{d['pad']:g}x{d['pad']:g}mm"
+    for ref, net, x, y in (("J1", "/P", 10, 10), ("J2", "/P", 30, 10), ("J3", "GND", 15, 25), ("J4", "GND", 30, 25)):
+        p.add(ref, "Conn_01x01", fp, net.strip("/"), x, y, nets={"1": net})
+    p.zone("/P", "F.Cu", _box(5, 5, 35, 15), thermal_gap=d["gap"], bridge=d["spoke"], name="P")
+    # the ground pour ends 0.1 mm past the pads on three sides of J3: only the spoke towards J4 has copper to reach
+    edge = d["pad"] / 2 + 0.1
+    ground = _box(10, 20, 35, 30) if ok else _box(15 - edge, 25 - edge, 35, 25 + edge)
+    p.zone("GND", "F.Cu", ground, thermal_gap=d["gap"], bridge=1.0, name="GND")
+    return p
+
+
+def relief():
+    return _relief("relief", False)
+
+
+def relief_ok():
+    return _relief("relief_ok", True)
+
+
+def relief_expected():
+    """IPC-2221 of one spoke (outer layer: I = 0.048 dT^0.44 A^0.725, A in mil2) times the spokes, and the resistance of the
+    spokes side by side across the gap."""
+    out = {}
+    for ok in (False, True):
+        d = relief_dims(ok)
+        mil2 = d["spoke"] / 0.0254 * CU_UM / 25.4
+        allowed = d["spokes"] * 0.048 * d["rise"] ** 0.44 * mil2 ** 0.725
+        ohms = RHO * d["gap"] * 1e-3 / (d["spokes"] * d["spoke"] * 1e-3 * CU_UM * 1e-6)
+        out["ok_" if ok else ""] = dict(allowed=allowed, ratio=d["amps"] / allowed, ohms=ohms, drop_mv=ohms * d["amps"] * 1e3)
+    return dict(**out[""], **{f"ok_{k}": v for k, v in out["ok_"].items()}, amps=relief_dims()["amps"],
+                spoke=relief_dims()["spoke"], spokes=relief_dims()["spokes"])
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
                                  flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
-                                 heat, tree, budget)}
+                                 heat, tree, budget, relief, relief_ok)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
-            "plane": plane_expected, "tree": tree_expected, "budget": budget_expected}
+            "plane": plane_expected, "tree": tree_expected, "budget": budget_expected,
+            "relief": relief_expected}

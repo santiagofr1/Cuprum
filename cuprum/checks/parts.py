@@ -193,6 +193,11 @@ def _resistor_refs(ctx):
     return [row["ref"] for name in ctx.scenarios() for row in part_rows(ctx, name)[0] if row["role"] == "resistor"]
 
 
+def _has_tantalum(ctx):
+    """Only a tantalum capacitor is judged at a temperature: without one the thermal solve is not worked out."""
+    return any(p.role == "capacitor" and cap_kind(p) == "tantalum" for p in ctx.inferred.parts.values())
+
+
 def _capacitor_refs(ctx):
     return [ref for ref, p in ctx.inferred.parts.items() if p.role == "capacitor"]
 
@@ -203,5 +208,5 @@ register(
           scope=filters.parts(_resistor_refs)),
     Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors,
           inputs=("board", "inferred", "settings.parts", "settings.nets", "settings.environment", "settings.currents", "thermal"),
-          corners=True, scope=filters.parts(_capacitor_refs)),
+          corners=True, scope=filters.parts(_capacitor_refs), uses_artifacts=_has_tantalum),
 )

@@ -229,5 +229,5 @@ register(
           scope=filters.parts(semis)),
     Check("parts.soa", "Parts", "SOA", [], _soa, inputs=("board", "inferred", "settings.nets", "settings.parts", "settings.currents",
                                                          "settings.environment", "settings.stackup", "thermal"), corners=True,
-          scope=filters.parts(_soa_parts)),
+          scope=filters.parts(_soa_parts), uses_artifacts=lambda ctx: any(d.soa for d in ctx.declared.parts.values())),
 )

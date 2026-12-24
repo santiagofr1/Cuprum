@@ -15,9 +15,9 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | 3D FEM (scikit-fem) | 6 | 0 | 0.1 K | 0.3 K |
 | Thermal | 3D FEM, small heated area | 3 | 1 | 4.7 % | 13.0 % |
 | Thermal | plate correlations | 9 | 0 | 4.2 % | 6.1 % |
-| Thermal | θJA of AN-1028 | 5 | 5 | 55.2 % | 70.2 % |
-| Thermal | θJA of LM1117 | 5 | 1 | 12.0 % | 19.0 % |
-| Thermal | θJA of AN-1026 | 5 | 5 | 56.3 % | 105.5 % |
+| Thermal | θJA of AN-1028 | 5 | 5 | 44.4 % | 56.8 % |
+| Thermal | θJA of LM1117 | 5 | 0 | 5.3 % | 6.9 % |
+| Thermal | θJA of AN-1026 | 5 | 5 | 21.4 % | 26.8 % |
 | Thermal | θJA of 64AN140E | 9 | 4 | 15.5 % | 27.2 % |
 | Clearance by voltage | KiCad 10 DRC | 7 | 0 | 0.0 pairs | 0.0 pairs |
 | Creepage | KiCad 10 DRC | 11 | 0 | 0.0 mm | 0.0 mm |
@@ -65,21 +65,21 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | convection, 150 mm square plate, face up | plate correlations | 8.24 W/m²K | 7.98 W/m²K | -3.3 % | ±10 % |
 | Thermal | convection, 150 mm square plate, face down | plate correlations | 4.12 W/m²K | 3.99 W/m²K | -3.3 % | ±10 % |
 | Thermal | convection, 150 mm square plate, vertical, mean of both faces | plate correlations | 6.37 W/m²K | 5.98 W/m²K | -6.1 % | ±10 % |
-| Thermal | SOT-223 MOSFET, 0.066 in² top | θJA of AN-1028 | 86.20 K/W | 146.69 K/W | +70.2 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 0.3 in² top | θJA of AN-1028 | 59.80 K/W | 86.63 K/W | +44.9 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 0.53 in² top | θJA of AN-1028 | 49.90 K/W | 72.90 K/W | +46.1 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 0.76 in² top | θJA of AN-1028 | 43.70 K/W | 65.89 K/W | +50.8 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 1 in² top | θJA of AN-1028 | 38.90 K/W | 63.89 K/W | +64.2 % | ±15 % (**outside**) |
-| Thermal | SOT-223 LM1117, 0.066 in² top | θJA of LM1117 | 123.00 K/W | 146.33 K/W | +19.0 % | ±15 % (**outside**) |
-| Thermal | SOT-223 LM1117, 0.3 in² top | θJA of LM1117 | 84.00 K/W | 93.15 K/W | +10.9 % | ±15 % |
-| Thermal | SOT-223 LM1117, 0.53 in² top | θJA of LM1117 | 75.00 K/W | 81.08 K/W | +8.1 % | ±15 % |
-| Thermal | SOT-223 LM1117, 0.76 in² top | θJA of LM1117 | 69.00 K/W | 75.52 K/W | +9.4 % | ±15 % |
-| Thermal | SOT-223 LM1117, 1 in² top | θJA of LM1117 | 66.00 K/W | 74.36 K/W | +12.7 % | ±15 % |
-| Thermal | SuperSOT-6, 0.01 in² top | θJA of AN-1026 | 144.20 K/W | 296.26 K/W | +105.5 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.05 in² top | θJA of AN-1026 | 117.90 K/W | 191.67 K/W | +62.6 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.1 in² top | θJA of AN-1026 | 107.00 K/W | 155.27 K/W | +45.1 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.25 in² top | θJA of AN-1026 | 92.80 K/W | 124.47 K/W | +34.1 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.4 in² top | θJA of AN-1026 | 85.40 K/W | 114.55 K/W | +34.1 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.066 in² top | θJA of AN-1028 | 86.20 K/W | 128.32 K/W | +48.9 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.3 in² top | θJA of AN-1028 | 59.80 K/W | 81.40 K/W | +36.1 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.53 in² top | θJA of AN-1028 | 49.90 K/W | 68.42 K/W | +37.1 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.76 in² top | θJA of AN-1028 | 43.70 K/W | 62.60 K/W | +43.2 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 1 in² top | θJA of AN-1028 | 38.90 K/W | 60.99 K/W | +56.8 % | ±15 % (**outside**) |
+| Thermal | SOT-223 LM1117, 0.066 in² top | θJA of LM1117 | 123.00 K/W | 131.23 K/W | +6.7 % | ±15 % |
+| Thermal | SOT-223 LM1117, 0.3 in² top | θJA of LM1117 | 84.00 K/W | 88.56 K/W | +5.4 % | ±15 % |
+| Thermal | SOT-223 LM1117, 0.53 in² top | θJA of LM1117 | 75.00 K/W | 77.05 K/W | +2.7 % | ±15 % |
+| Thermal | SOT-223 LM1117, 0.76 in² top | θJA of LM1117 | 69.00 K/W | 72.32 K/W | +4.8 % | ±15 % |
+| Thermal | SOT-223 LM1117, 1 in² top | θJA of LM1117 | 66.00 K/W | 70.58 K/W | +6.9 % | ±15 % |
+| Thermal | SuperSOT-6, 0.01 in² top | θJA of AN-1026 | 144.20 K/W | 175.75 K/W | +21.9 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.05 in² top | θJA of AN-1026 | 117.90 K/W | 149.54 K/W | +26.8 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.1 in² top | θJA of AN-1026 | 107.00 K/W | 133.22 K/W | +24.5 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.25 in² top | θJA of AN-1026 | 92.80 K/W | 108.27 K/W | +16.7 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.4 in² top | θJA of AN-1026 | 85.40 K/W | 99.91 K/W | +17.0 % | ±15 % (**outside**) |
 | Thermal | TO-252, JESD51 1 layer, 49 mm² top | θJA of 64AN140E | 132.20 K/W | 116.50 K/W | -11.9 % | ±15 % |
 | Thermal | TO-252, JESD51 1 layer, 300 mm² top | θJA of 64AN140E | 62.00 K/W | 55.30 K/W | -10.8 % | ±15 % |
 | Thermal | TO-252, JESD51 1 layer, 600 mm² top | θJA of 64AN140E | 46.70 K/W | 42.57 K/W | -8.9 % | ±15 % |
@@ -166,15 +166,17 @@ The θJA of a part is often off by more than the ±15 % allowed, which was set b
 constants were not changed to fit anything. Treat a junction temperature in still air as an estimate that can be wrong by a
 factor of 1.2 to 2 on a board like these, more for a small package on little copper.
 
-- `AN-1028`: [Fairchild/onsemi AN-1028, SOT-223 power MOSFET, fig. 3 (top copper curve), sections 3 and 5, appendix B](https://www.onsemi.com/pub/Collateral/AN-1028.pdf). Measured. Assumed here: power 1 W (not stated); the drawing says 1 oz, the text 2 oz (2 oz used); hairline tracks to the pads left out.
-- `AN-1026`: [Fairchild/onsemi AN-1026, SuperSOT-6 power MOSFET, fig. 3 (top copper, single device), sections 3 and 5, appendix B](https://www.onsemi.com/pub/Collateral/AN-1026.pdf). Measured. Assumed here: power 0.5 W (not stated); 2 oz as in the text; hairline tracks to the pads left out.
-- `LM1117`: [TI LM1117 datasheet SNOS412Q, table 9-2 (SOT-223), figures 9-15, 9-17, 9-18; thermal information](https://www.ti.com/lit/ds/symlink/lm1117.pdf). Measured. Assumed here: power 1 W (not stated); board of AN-1028, which it refers to; 1 oz as its figures say; θJB 10.4 and θJC(top) 42.5 K/W of the present part, newer than the table.
+- `AN-1028`: [Fairchild/onsemi AN-1028, SOT-223 power MOSFET, fig. 3 (top copper curve), sections 3 and 5, appendix B](https://www.onsemi.com/pub/Collateral/AN-1028.pdf). Measured. Assumed here: power 1 W (not stated); the drawing says 1 oz, the text 2 oz (2 oz used); the tracks from the pads to their holes, drawn as lines, taken 0.25 mm wide.
+- `AN-1026`: [Fairchild/onsemi AN-1026, SuperSOT-6 power MOSFET, fig. 3 (top copper, single device), sections 3 and 5, appendix B](https://www.onsemi.com/pub/Collateral/AN-1026.pdf). Measured. Assumed here: power 0.5 W (not stated); 2 oz as in the text; the tracks from the pads to their holes, drawn as lines, taken 0.25 mm wide.
+- `LM1117`: [TI LM1117 datasheet SNOS412Q, table 9-2 (SOT-223), figures 9-15, 9-17, 9-18; thermal information](https://www.ti.com/lit/ds/symlink/lm1117.pdf). Measured. Assumed here: power 1 W (not stated); board and tracks of AN-1028, which it refers to; 1 oz as its figures say; θJB 10.4 and θJC(top) 42.5 K/W of the present part, newer than the table.
 - `64AN140E`: [ROHM 64AN140E Rev.001, TO-252, JESD51 boards: tables of sections 2-2 to 2-4, figures 3-1-1-1 and 3-1-2-1](https://fscdn.rohm.com/en/products/databook/applinote/ic/power/linear_regulator/to252_thermal_resistance_information_an-e.pdf). Manufacturer's value, measured or simulated not said. Assumed here: power 1 W; θJC not given, so θJA is taken from the board under the tab; values of the curves read from their vector drawing (±1 K/W).
 
 What the numbers show, and what they do not:
 
-- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +8 % to +19 % against TI, +45 % to +70 %
-  against Fairchild's SOT-223, and +34 % to +106 % for the SuperSOT-6.
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +3 % to +7 % against TI, +36 % to +57 %
+  against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
+- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
+  +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
 - Against the JESD51 boards of ROHM it reads **low** (unsafe side): all nine cases, -1 % to -27 %. ROHM does not give θJC,
   which is left out, so part of that is the reference case and not the solver; it does not say either whether its values
   are measured.

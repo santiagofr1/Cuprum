@@ -6,7 +6,7 @@ The geometry of the Fairchild boards comes from their drawings "in actual scale"
 board; the copper areas come out within 5 % of the ones their tables declare, tests/test_validation.py checks it)."""
 from types import SimpleNamespace
 
-from shapely.geometry import box
+from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 
 from cuprum.solvers.thermal_board import run_scenario
@@ -20,17 +20,17 @@ SOURCES = {
         "title": "Fairchild/onsemi AN-1028, SOT-223 power MOSFET, fig. 3 (top copper curve), sections 3 and 5, appendix B",
         "url": "https://www.onsemi.com/pub/Collateral/AN-1028.pdf",
         "kind": "measured",
-        "assumed": "power 1 W (not stated); the drawing says 1 oz, the text 2 oz (2 oz used); hairline tracks to the pads left out"},
+        "assumed": "power 1 W (not stated); the drawing says 1 oz, the text 2 oz (2 oz used); the tracks from the pads to their holes, drawn as lines, taken 0.25 mm wide"},
     "AN-1026": {
         "title": "Fairchild/onsemi AN-1026, SuperSOT-6 power MOSFET, fig. 3 (top copper, single device), sections 3 and 5, appendix B",
         "url": "https://www.onsemi.com/pub/Collateral/AN-1026.pdf",
         "kind": "measured",
-        "assumed": "power 0.5 W (not stated); 2 oz as in the text; hairline tracks to the pads left out"},
+        "assumed": "power 0.5 W (not stated); 2 oz as in the text; the tracks from the pads to their holes, drawn as lines, taken 0.25 mm wide"},
     "LM1117": {
         "title": "TI LM1117 datasheet SNOS412Q, table 9-2 (SOT-223), figures 9-15, 9-17, 9-18; thermal information",
         "url": "https://www.ti.com/lit/ds/symlink/lm1117.pdf",
         "kind": "measured",
-        "assumed": "power 1 W (not stated); board of AN-1028, which it refers to; 1 oz as its figures say; θJB 10.4 and "
+        "assumed": "power 1 W (not stated); board and tracks of AN-1028, which it refers to; 1 oz as its figures say; θJB 10.4 and "
                    "θJC(top) 42.5 K/W of the present part, newer than the table"},
     "64AN140E": {
         "title": "ROHM 64AN140E Rev.001, TO-252, JESD51 boards: tables of sections 2-2 to 2-4, figures 3-1-1-1 and 3-1-2-1",
@@ -52,6 +52,24 @@ def _mm(rects, centre):
     x0, y0 = centre[0] - FAIRCHILD_W / 2, centre[1] - FAIRCHILD_H / 2
     k = INCH / FAIRCHILD_PX
     return [box((a - x0) * k, (b - y0) * k, (c - x0) * k, (d - y0) * k) for a, b, c, d in rects]
+
+
+# the drawings give the tracks from every pad to a plated hole as lines without a width. From 0.15 to 0.5 mm the θJA of
+# the smallest SuperSOT-6 board changes by 2 %; without them it comes out 68 % higher
+FAIRCHILD_TRACK_MM = 0.25
+FAIRCHILD_HOLE_PX = 16              # radius of the pad of those holes
+
+
+def _tracks(paths, centre):
+    """Tracks along the polylines `paths` (px), each with the pad of the hole it ends on."""
+    x0, y0 = centre[0] - FAIRCHILD_W / 2, centre[1] - FAIRCHILD_H / 2
+    k = INCH / FAIRCHILD_PX
+    out = []
+    for path in paths:
+        mm = [((x - x0) * k, (y - y0) * k) for x, y in path]
+        out.append(LineString(mm).buffer(FAIRCHILD_TRACK_MM / 2, cap_style="flat"))
+        out.append(Point(mm[-1]).buffer(FAIRCHILD_HOLE_PX * k))
+    return out
 
 
 def _i_shape(x0, x1, y0, y1, a, b):
@@ -97,6 +115,18 @@ SOT223_BOTTOM = [
     (3463, 3703, 3607, 3759), (3463, 3759, 3649, 3802), (3463, 3802, 3607, 3860)]
 SOT223_CENTRE = {1: (1402, 1213), 2: (1402, 1503), 3: (1402, 1943), 4: (1402, 2612), 5: (1402, 3340), 6: (3451, 3476)}
 SOT223_AREA_IN2 = {2: 0.066, 3: 0.3, 4: 0.53, 5: 0.76, 6: 1.0}
+# px from the centre of the part to the holes of its tracks, along x
+SOT223_REACH = {1: 182, 2: 182, 3: 182, 4: 272, 5: 272, 6: 334}
+
+
+def _sot223_tracks(n):
+    cx, cy = SOT223_CENTRE[n]
+    reach = SOT223_REACH[n]
+    pins = [[(cx - 76, cy + pad), (cx - reach + 12, cy + pad), (cx - reach, cy + hole)]
+            for pad, hole in ((-54, -61), (1, 0), (55, 60))]
+    return pins + [[(cx + 75, cy), (cx + reach, cy)]]
+
+
 # AN-1028 fig. 3, top copper curve; LM1117 table 9-2, SOT-223 column
 AN1028_THETA = {2: 86.2, 3: 59.8, 4: 49.9, 5: 43.7, 6: 38.9}
 LM1117_THETA = {2: 123.0, 3: 84.0, 4: 75.0, 5: 69.0, 6: 66.0}
@@ -109,6 +139,21 @@ def _sot223_pads(cx, cy):
 
 # AN-1026 page 7: layouts 1 to 6 of the SuperSOT-6 board. Centre of the part, pads (three above, three below)
 SOT6_CENTRE = {n: (1252, y) for n, y in ((2, 1818), (3, 2243), (4, 2667), (5, 3153), (6, 3745))}
+
+
+# px from the centre of the part to the holes of its tracks, above and below
+SOT6_REACH = {2: (153, 150), 3: (153, 150), 4: (153, 150), 5: (214, 210), 6: (274, 271)}
+
+
+def _sot6_tracks(n):
+    cx, cy = SOT6_CENTRE[n]
+    up, down = SOT6_REACH[n]
+    out = []
+    for side, reach in ((-1, up), (1, down)):
+        for pad, hole in ((-23, -61), (0, 0), (23, 60)):
+            bend = [(cx + pad, cy + side * (reach - abs(hole - pad)))] if hole != pad else []
+            out.append([(cx + pad, cy + side * 33), *bend, (cx + hole, cy + side * reach)])
+    return out
 
 
 def _sot6_h(x0, x1, y0, y1, cy):
@@ -157,10 +202,10 @@ def theta(board, copper_um, thickness_mm, watts, theta_jb=0.0, package=None, gap
 SOT223_PAGE, SOT223_BACK_PAGE, SOT6_PAGE = (2472, 2499), (2484, 2424.5), (2292, 2604)     # centre of the outline, px
 
 
-def _fairchild(layouts, at, copper_top, copper_bottom, pads, bottom_at=SOT223_BACK_PAGE):
+def _fairchild(layouts, at, copper_top, copper_bottom, pads, tracks, bottom_at=SOT223_BACK_PAGE):
     """A Fairchild board: the layouts of the top view on the page centred at `at`, more copper (px), and the pads of the part."""
     width, height = FAIRCHILD_W * INCH / FAIRCHILD_PX, FAIRCHILD_H * INCH / FAIRCHILD_PX
-    top = _mm([r for rs in layouts.values() for r in rs] + copper_top, at)
+    top = _mm([r for rs in layouts.values() for r in rs] + copper_top, at) + _tracks(tracks, at)
     bottom = [box(width - b.bounds[2], b.bounds[1], width - b.bounds[0], b.bounds[3])
               for b in _mm(copper_bottom, bottom_at)]
     outline = box(0, 0, width, height)
@@ -172,7 +217,8 @@ def sot223(layout, um, **kw):
     cx, cy = SOT223_CENTRE[layout]
     every = [r for n in SOT223_CENTRE for r in _sot223_pads(*SOT223_CENTRE[n])]
     at = SOT223_PAGE
-    board = _fairchild(SOT223_TOP, at, every, SOT223_BOTTOM, _sot223_pads(cx, cy))
+    tracks = [t for n in SOT223_CENTRE for t in _sot223_tracks(n)]
+    board = _fairchild(SOT223_TOP, at, every, SOT223_BOTTOM, _sot223_pads(cx, cy), tracks)
     # the heat goes into the drain: the tab and pin 2
     pads = _sot223_pads(cx, cy)
     part = SimpleNamespace(pads=[SimpleNamespace(shapes={"F.Cu": g}, x=g.centroid.x, y=g.centroid.y)
@@ -190,7 +236,8 @@ def sot6(layout, watts=0.5):
     cx, cy = SOT6_CENTRE[layout]
     pads = _sot6_pads(cx, cy)
     at = SOT6_PAGE
-    board = _fairchild(SOT6_TOP, at, [r for c in SOT6_CENTRE.values() for r in _sot6_pads(*c)], [], pads)
+    every = [r for c in SOT6_CENTRE.values() for r in _sot6_pads(*c)]
+    board = _fairchild(SOT6_TOP, at, every, [], pads, [t for n in SOT6_CENTRE for t in _sot6_tracks(n)])
     # drain: top middle, bottom left and middle (under the copper of the drawing)
     part = SimpleNamespace(pads=[SimpleNamespace(shapes={"F.Cu": g}, x=g.centroid.x, y=g.centroid.y)
                                  for g in _mm([pads[1], pads[3], pads[4]], at)])

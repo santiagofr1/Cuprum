@@ -244,7 +244,7 @@ def thermal_correlations(_tmp):
 # the cases of published boards that are outside MEASURED_TOL (docs/ACCURACY.md says by how much and why it is believed)
 OUTSIDE = {
     "AN-1028": ("0.066", "0.3", "0.53", "0.76", "1 in²"),
-    "LM1117": ("0.066",),
+    "LM1117": (),
     "AN-1026": ("0.01", "0.05", "0.1", "0.25", "0.4"),
     "64AN140E": ("600 mm² bottom", "1200 mm² bottom", "5505 mm² bottom", "2s2p"),
 }
@@ -341,8 +341,10 @@ factor of 1.2 to 2 on a board like these, more for a small package on little cop
 
 What the numbers show, and what they do not:
 
-- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +8 % to +19 % against TI, +45 % to +70 %
-  against Fairchild's SOT-223, and +34 % to +106 % for the SuperSOT-6.
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +3 % to +7 % against TI, +36 % to +57 %
+  against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
+- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
+  +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
 - Against the JESD51 boards of ROHM it reads **low** (unsafe side): all nine cases, -1 % to -27 %. ROHM does not give θJC,
   which is left out, so part of that is the reference case and not the solver; it does not say either whether its values
   are measured.

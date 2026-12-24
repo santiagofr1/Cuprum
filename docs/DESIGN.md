@@ -62,6 +62,8 @@ cuprum/
                           shapes.py (polygons of pads and drawings, outlines), stackup.py
   board.py                board_facts(): pads/nets/tracks summary for the inference
   solvers/mesh.py         triangles for the copper of a net; dc_mesh.py solves on them
+  iec60664.py             the tables of IEC 60664-1 with their sources, and the rules to read them
+  surface_path.py         shortest path between two sets of copper, along the board surface or through the air
   geometry.py             Grid rasterizer (cells whose centre is in the copper; parts under 1.5 cells are widened to that, so
                           tracks stay whole)
   board_json.py           geometry -> JSON for the viewer (SVG path strings, mm, y down)
@@ -990,6 +992,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Voltage | Voltage budget | per load of the power tree and scenario: the voltage between its supply and ground pads after accuracy, copper (supply and return) and series links, with remote sense (see "Voltage budget") | ≥ tolerance / v_min; warn when not evaluated, info without a limit |
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
+| Voltage | Creepage and clearance | per barrier of `[barriers]`, the paths on the outer layers against IEC 60664-1 (see "Creepage and clearance") | distance ≥ required; warn when something cannot be evaluated; info without a barrier |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) | meets table |
 | Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
 | Thermal | Junction | parts heating the board: board temperature under the part + P·θjb; without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
@@ -1031,6 +1034,43 @@ switching without any case has no pad current: one info finding per net says so 
 
 Limits: a pad joined solid on one layer and with relief on another is not compared for a current the cases give it; the copper past the
 spokes is not looked at (the current density check does that), so a spoke into a dead end still counts.
+
+## Creepage and clearance (checks/creepage.py, iec60664.py, surface_path.py)
+
+Settings: `[insulation]` (pollution degree, material group, altitude, overvoltage category and mains voltage) and one
+`[barriers.NAME]` per isolation barrier (nets `a` and `b`, functional / basic / reinforced, working voltage r.m.s. and peak,
+optionally the transient voltage). Nothing has a default but the working voltages, which come from the net voltages (taken as
+DC, said in the provenance). A distance with something missing is not evaluated, says what is missing and is a warning.
+
+**Sources of the tables.** IEC 60664-1 is paywalled. Every value was read from two public documents, which agree:
+[IS 15382 (Part 1):2003](https://law.resource.org/pub/in/bis/S05/is.15382.1.2003.pdf), the identical adoption of IEC
+60664-1:2002, and the [committee draft of edition 3](https://www.beama.org.uk/static/c1c7dfdf-7e2b-4d9d-9340e9962f25c83c/Insulation-coordination-for-equipment-within-low-voltage-supply-systems-Part-1-Principlesrequirements-and-tests-Proposed-horizontal-standard.pdf)
+(109/166/CD). The edition in force (2020) was not read. Table numbers are those of the draft, with those of 2002.
+
+| What | Table or clause | Rule |
+|---|---|---|
+| Rated impulse voltage | F.1 (1) | from the mains voltage line to neutral and the category; `transient_v` of a barrier replaces it |
+| Clearance, impulse | F.2 (2), case A | pollution degree column; linear between rows; the printed wiring relaxation of footnote 3 is not used |
+| Clearance, peak voltage | F.8a (7a), case A | linear between rows; the larger of this and the impulse one |
+| Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak: 160 % (from the draft, more than 2002 asks) |
+| Altitude | A.2 | factor on the clearance; between rows, the upper one |
+| Creepage | F.5 (4), general columns | r.m.s. voltage, pollution degree, material group; linear between rows; at least the clearance (5.3.2.5) |
+| Reinforced creepage | 5.3.5 (3.2.3) | twice basic |
+| Grooves | 6.7 (4.2) | slots narrower than 0.25 / 1.0 / 1.5 mm (pollution degree 1 / 2 / 3), or a third of a clearance under 3 mm, are bridged |
+| Material groups | 5.3.2.4 (2.7.1.3) | CTI: I ≥ 600, II ≥ 400, IIIa ≥ 175, IIIb ≥ 100 |
+
+**Paths** (`surface_path.py`). Faces are the two outer layers, their conductors the whole copper of each net. The clearance is
+the shortest way through the air, the creepage the shortest way over the surface: a shortest path over the visibility graph
+of the copper shapes and the convex corners of the air (cutouts, notches, non-plated holes). Copper of neither side of the
+barrier is a floating conductive part that adds nothing (example 11 of the measurement rules), solder masked or not; put a net
+on a side if that is not wanted. A path between faces goes over an edge of the board or the wall of a slot and adds the board
+thickness; the points where it may do so are 0.25 mm apart. Solder mask is not counted as insulation. A distance is measured up
+to twice the required one (at least 5 mm more); beyond that the finding says "more than". An error or note carries the path
+(`data.path`, straight pieces with their layer) and its middle point as position.
+
+**Not checked, and never passed as if it were:** solid insulation (copper of the two sides closer than required, seen from
+above, on different or inner layers: a warning), working voltages above 1000 V, pollution degree 4, the printed wiring
+columns, high frequencies, coatings, component bodies and packages, and IEC 62368-1.
 
 ## Solvers
 

@@ -67,6 +67,23 @@ proposed = ["power_w", "sense_ref"]
 theta_sa = 2
 proposed = ["theta_sa"]
 
+[insulation]
+pollution_degree = 2
+material_group = "IIIa"
+altitude_m = 2000
+overvoltage_category = "II"
+mains_v = 230
+proposed = ["altitude_m"]
+
+[barriers.mains]
+a = ["/A"]
+b = ["/B"]
+insulation = "reinforced"
+working_v_rms = 250
+working_v_peak = 354
+transient_v = 2500
+proposed = ["insulation"]
+
 [sources.input]
 supply = ["J1.1"]
 ground = ["J1.2"]
@@ -358,7 +375,7 @@ def test_json_schema_covers_every_key():
     for path in keys_of(tomllib.loads(EVERYTHING) | {"schema": 1}):
         if path[:2] == ("loads", "logic") and "amps" in path[2:-1]:
             continue                        # scenario names are free
-        if path[0] in ("nets", "parts", "heatsinks", *settings.TREE) and len(path) > 1:
+        if path[0] in ("nets", "parts", "heatsinks", "barriers", *settings.TREE) and len(path) > 1:
             path = (path[0], "*", *path[2:])
         if path[-1] != "*" and "copper_um" not in path[:-1]:
             used.add(path)

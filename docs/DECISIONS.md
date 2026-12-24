@@ -183,3 +183,13 @@ other tests; Vitest covers only geometry, the API client and the drawing.
 **Why.** Nothing is lost in between, running from git needs no Node, and one test runner drives the real server.
 **Outcome.** It covers it: it is served at `/`, `/new` redirects there and the old `web/*.js`, `*.css` and `index.html` are
 gone.
+
+## D23 · Creepage and clearance by IEC 60664-1 only, with the general columns (2026-12-24)
+
+**Context.** IEC 60664-1 and 62368-1 are paywalled. The 60664-1 tables can be read in two public documents (the Indian
+adoption of 2002 and a committee draft of edition 3) that agree; no source that can be cited was found for the tables of
+62368-1. A wrong value here passes a product that can hurt someone.
+**Decision.** Only IEC 60664-1, only values read in those documents, and the general creepage columns, not the smaller ones for
+printed wiring material. What is not covered is said in the result and gives no pass.
+**Why.** The printed wiring columns ask for protection against pollution that a board file cannot show; erring large costs
+board space, erring small costs safety.

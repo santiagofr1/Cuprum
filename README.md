@@ -185,7 +185,7 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
 |---|---|
 | Integrity | KiCad DRC with schematic parity, ERC, the DRC against your fab's rules (generic, JLCPCB, PCBWay), track corners at 90 degrees or less and tracks lying on each other, and a stackup that is missing or differs from the declared copper |
 | Current | current density of the real copper, vias, thermal reliefs, fusing, and the capacity of each power net |
-| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B) |
+| Voltage | DC drop, ground offset at analog parts, Kelvin sense of shunts (both sides), clearance by voltage (IPC-2221B), creepage and clearance across isolation barriers (IEC 60664-1) |
 | Thermal | temperature map of the board (copper loss, convection, radiation), junction temperature (on the board or on a heatsink), thermal vias |
 | Parts | resistor power, capacitor and semiconductor voltage, safe operating area |
 | Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |

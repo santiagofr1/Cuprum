@@ -436,9 +436,65 @@ def relief_expected():
                 spoke=relief_dims()["spoke"], spokes=relief_dims()["spokes"])
 
 
+# ---------------------------------------------------------------------------------------------- creepage
+def creepage_dims(ok=False):
+    """A mains net and a SELV net on the top face, `gap` mm of laminate between their 3 x 3 mm pads. The twin has a slot of
+    `slot_w` x 2 `slot_half` mm halfway, wider than the 1 mm that pollution degree 2 asks for."""
+    return dict(gap=4.0, pad=3.0, slot_w=1.2 if ok else 0.0, slot_half=4.0, rms=250.0, peak=354.0, mains=230.0)
+
+
+def _creepage(name, ok):
+    d = creepage_dims(ok)
+    toml = _toml(f'''
+[insulation]
+pollution_degree = 2
+material_group = "IIIa"
+altitude_m = 2000
+overvoltage_category = "II"
+mains_v = {d["mains"]:g}
+
+[barriers.mains]
+a = ["/L"]
+b = ["/SELV"]
+insulation = "reinforced"
+working_v_rms = {d["rms"]:g}
+working_v_peak = {d["peak"]:g}
+''')
+    p = _P(name, 40, 30, toml=toml)
+    fp = f"TestPad_Rect_{d['pad']:g}x{d['pad']:g}mm"
+    x_l, x_s = 14.0, 14.0 + d["pad"] + d["gap"]
+    for ref, net, x in (("J1", "/L", x_l), ("J2", "/SELV", x_s), ("J3", "/L", x_l - 8), ("J4", "/SELV", x_s + 8)):
+        p.add(ref, "Conn_01x01", fp, net.strip("/"), x, 15, nets={"1": net})
+    p.track("/L", "F.Cu", [(x_l - 8, 15), (x_l, 15)], 1.0)
+    p.track("/SELV", "F.Cu", [(x_s, 15), (x_s + 8, 15)], 1.0)
+    if ok:
+        mid, half = (x_l + x_s) / 2, d["slot_w"] / 2
+        p.cutouts.append(_box(mid - half, 15 - d["slot_half"], mid + half, 15 + d["slot_half"]))
+    return p
+
+
+def creepage():
+    return _creepage("creepage", False)
+
+
+def creepage_ok():
+    return _creepage("creepage_ok", True)
+
+
+def creepage_expected():
+    """Reinforced, 250 V r.m.s., pollution degree 2, material group IIIa: twice 2.5 mm of creepage. 230 V mains in category
+    II: 2500 V impulse, one step up 4000 V, 3 mm of clearance. With the slot the creepage goes from a corner of a pad to a
+    corner of the slot, over its end and back to the other pad; the clearance stays the gap, the air crosses the slot."""
+    d, ok = creepage_dims(), creepage_dims(True)
+    dx = (ok["gap"] - ok["slot_w"]) / 2
+    dy = ok["slot_half"] - ok["pad"] / 2
+    return dict(required_creepage_mm=2 * 2.5, required_clearance_mm=3.0, creepage_mm=d["gap"], clearance_mm=d["gap"],
+                ok_creepage_mm=2 * (dx * dx + dy * dy) ** 0.5 + ok["slot_w"], ok_clearance_mm=ok["gap"])
+
+
 CASES = {f.__name__: f for f in (clearance, clearance_ok, no_volts, no_volts_ok, hv_resistor, hv_resistor_ok, kelvin, kelvin_ok,
                                  flyback, flyback_ok, multi_unit, multi_unit_ok, corners, corners_ok, stackup, stackup_ok, strip, plane,
-                                 heat, tree, budget, relief, relief_ok)}
+                                 heat, tree, budget, relief, relief_ok, creepage, creepage_ok)}
 EXPECTED = {"clearance": clearance_expected, "kelvin": kelvin_expected, "flyback": flyback_expected, "strip": strip_expected,
             "plane": plane_expected, "tree": tree_expected, "budget": budget_expected,
-            "relief": relief_expected}
+            "relief": relief_expected, "creepage": creepage_expected}

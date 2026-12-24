@@ -74,6 +74,7 @@ def _view(declared) -> dict:
             "nets": {n: d["nets"][n] for n in sorted(d["nets"])}, "currents": d["currents"],
             "parts": {r: d["parts"][r] for r in sorted(d["parts"])},
             **{k: {n: d[k][n] for n in sorted(d.get(k, {}))} for k in ("heatsinks", *TREE)},
+            "insulation": d.get("insulation", {}), "barriers": {n: d["barriers"][n] for n in sorted(d.get("barriers", {}))},
             "accept": declared.accepted, "run": run, "what_if": d.get("what_if", {})}
 
 
@@ -349,13 +350,13 @@ def edit(text, declared) -> str:
         file.set_schema()
     elif _same(old, new):
         return text
-    for name in ("environment", "corners"):
+    for name in ("environment", "corners", "insulation"):
         file.table((name,), old[name], new[name])
     for group in ("nets",):
         for n in dict.fromkeys([*old[group], *new[group]]):
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("currents", old["currents"], new["currents"], lambda c: c.get("name"))
-    for group in ("parts", "heatsinks", *TREE):
+    for group in ("parts", "heatsinks", *TREE, "barriers"):
         for n in dict.fromkeys([*old[group], *new[group]]):
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("accept", old["accept"], new["accept"], lambda a: sorted((k, repr(v)) for k, v in a.items()))

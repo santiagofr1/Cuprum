@@ -153,6 +153,24 @@ def test_relief(tmp_path):
     assert [r["ratio"] for r in res.data["rows"]] == pytest.approx([exp["ok_ratio"]] * 2, rel=0.03)
 
 
+def test_creepage(tmp_path):
+    exp = C.creepage_expected()
+    for name, prefix, status in (("creepage", "", "fail"), ("creepage_ok", "ok_", "pass")):
+        res = run_check(env(tmp_path, name), "voltage.creepage")
+        assert res.status == status
+        row = res.data["rows"][0]
+        assert (row["required_creepage_mm"], row["required_clearance_mm"]) == \
+            pytest.approx((exp["required_creepage_mm"], exp["required_clearance_mm"]))
+        assert (row["creepage_mm"], row["clearance_mm"]) == pytest.approx((exp[prefix + "creepage_mm"], exp[prefix + "clearance_mm"]), abs=0.005)
+        found = {f.data["rule_id"]: f for f in res.findings}
+        assert found["insulation.clearance"].severity == "info"
+        creep = found["insulation.creepage"]
+        assert creep.severity == ("info" if prefix else "error") and "IEC 60664-1 Table F.5" in creep.message
+        assert any("Table F.5" in p["what"] for p in creep.provenance)
+        assert creep.where["layer"] == "F.Cu" and 15.4 < creep.where["x"] < 19.6 and creep.where["net"] == "/L"
+        assert len(creep.data["path"]) == (3 if prefix else 1)
+
+
 # ---------------------------------------------------------------------------------------------- the solver on a known shape
 def test_strip_drop(tmp_path):
     """A 100 x 10 mm strip, 10 A: the drop is rho L / (w t) I. The raster costs up to a cell of width, so 3 %."""

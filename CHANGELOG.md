@@ -4,6 +4,10 @@
 
 ### Changed
 
+- SOA: the DC line is derated for the temperature of the case, linearly to zero at the junction limit of the part (it was
+  used as drawn, for 25 °C, and could allow 2.5 times too much at 100 °C). The case temperature is that of the heatsinked
+  part, or of the board under it; when it cannot be computed only the ambient is derated for and a part inside the line is
+  a warning that says what is missing. The check now takes the thermal solve, so it is not part of the quick run.
 - Thermal map: FR4 conducts 0.8 W/mK along the board, as measured, and 0.3 through it (it was 0.3 in both). Boards come out
   cooler, by up to a third for a small part on little copper without planes and a few percent with planes.
 - Thermal map: a thick dielectric is solved in slabs of 0.5 mm. With one, a small heated area on little copper came out

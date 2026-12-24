@@ -305,10 +305,12 @@ def test_soa(tmp_path):
     res = check(ctx, "parts.soa")
     by = {f.where["refs"][0]: f for f in res.findings}
     assert by["Q1"].severity == "error" and "outside the DC SOA line" in by["Q1"].message
-    assert by["Q2"].severity == "info" and "inside the DC SOA line" in by["Q2"].message
+    assert by["Q2"].severity == "warning" and "inside the DC SOA line" in by["Q2"].message
+    assert "case temperature is unknown (missing θcs of Q2; θsa of heatsink 'Q2')" in by["Q2"].message
     row = next(r for r in res.data["rows"] if r["ref"] == "Q1")
     assert row["amps"] == pytest.approx(7.25) and row["v"] == pytest.approx(60.0)
-    assert row["allowed"] == pytest.approx(math.exp(math.log(6) + (math.log(60 / 10) / math.log(6)) * math.log(0.5 / 6)), rel=1e-6)
+    assert row["allowed_25c"] == pytest.approx(math.exp(math.log(6) + (math.log(60 / 10) / math.log(6)) * math.log(0.5 / 6)), rel=1e-6)
+    assert row["allowed"] == pytest.approx(row["allowed_25c"] * (125 - 30) / 100)      # heatsink of unknown θsa: derated for the air only
     assert res.status == "fail"
     # a MOSFET above 1 W without SOA data gets the reminder; heatsink parts stay out of the board heat
     ctx2 = make_env(tmp_path / "b", TOML5.replace("[parts.Q1]\nheatsink = true\n", "[parts.Q1]\nheatsink = true\npower_w = 12\n"))[2]

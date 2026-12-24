@@ -86,7 +86,7 @@ WHERE = {
         "sink": "Mechanical design: parts bolted to the same heatsink use the same name.",
         "t_max_c": "Datasheet, \"Absolute maximum ratings\": junction (or operating) temperature.",
         "sense_ref": "Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad.",
-        "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve.",
+        "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve at a case of 25 °C (Cuprum derates it for temperature).",
         "height_mm": "Datasheet package drawing (maximum height, leads bent as mounted) or the mechanical model. The symbol field "
                      "`Cuprum_Height` says the same; absent, the 3D model of the footprint is measured.",
         "v_rated": "Datasheet, \"Absolute maximum ratings\": V_DS, V_CEO, V_R (stand-off of a TVS) or the rated voltage. It wins "

@@ -200,6 +200,25 @@ def thermal_fem(tmp):
                       res.temp_at(*p, layer) - res.ambient, FEM_TOL_K, absolute=True)
 
 
+def thermal_hot_pad(_tmp):
+    """1 W in a small copper pad on a board with no other copper, where the heat goes through the FR4 in three dimensions,
+    against the 3D model; 0.07 mm copper on both faces of a 1.57 mm board, 10 W/m2K."""
+    import fem3d
+
+    from cuprum.solvers import thermal as th
+    t_cu, gap, step, n = 70e-6, 1.43e-3, 0.5, 120
+    at = (np.arange(n) + 0.5) * step - n * step / 2
+    for pad in (7.0, 5.0, 2.5):
+        side = np.clip(np.minimum(at + step / 2, pad / 2) - np.maximum(at - step / 2, -pad / 2), 0, None) / step
+        cover = np.outer(side, side)
+        q = cover / cover.sum()
+        sol = th.solve(th.Model(step, np.ones((n, n), bool), [t_cu] * 2, [cover, cover * 0], [gap * 1e3], 0.8e-3,
+                                [q, q * 0], 0.0), radiation=False, h_fixed=10.0)
+        yield Row("Thermal", f"{pad:g} x {pad:g} mm pad on a bare board", "3D FEM, small heated area", "K",
+                  fem3d.hot_pad(pad, th.K_CU, th.K_FR4_XY, th.K_FR4_Z, t_cu, gap, 10.0), float(sol.T[0].max()), THERMAL_TOL,
+                  known=pad == 2.5)
+
+
 def thermal_correlations(_tmp):
     """Cuprum's natural convection coefficient against the Nusselt correlations of an isothermal plate: horizontal, 0.54 Ra^1/4
     on the face up and 0.27 Ra^1/4 on the face down, L = area / perimeter; vertical (the mean of Cuprum's two faces, which knows
@@ -225,9 +244,9 @@ def thermal_correlations(_tmp):
 # the cases of published boards that are outside MEASURED_TOL (docs/ACCURACY.md says by how much and why it is believed)
 OUTSIDE = {
     "AN-1028": ("0.066", "0.3", "0.53", "0.76", "1 in²"),
-    "LM1117": (),
+    "LM1117": ("0.066",),
     "AN-1026": ("0.01", "0.05", "0.1", "0.25", "0.4"),
-    "64AN140E": ("1 layer, 49 mm²", "600 mm² bottom", "1200 mm² bottom", "5505 mm² bottom", "2s2p"),
+    "64AN140E": ("600 mm² bottom", "1200 mm² bottom", "5505 mm² bottom", "2s2p"),
 }
 
 
@@ -255,7 +274,7 @@ def thermal_rohm(_tmp):
 
 
 GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_balance, thermal_fem,
-                                  thermal_correlations, thermal_an1028, thermal_lm1117, thermal_an1026, thermal_rohm)}
+                                  thermal_hot_pad, thermal_correlations, thermal_an1028, thermal_lm1117, thermal_an1026, thermal_rohm)}
 import geometry  # noqa: E402  (the comparisons with KiCad's DRC)
 import spice  # noqa: E402
 
@@ -305,7 +324,8 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
   against padne, a finite element one. Both run here with the same resistivity and plating.
 - kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
   board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
-- The 3D model has the same materials and a fixed 10 W/m²K on both faces: it checks conduction and spreading. The plate
+- The 3D model has the same materials and a fixed 10 W/m²K on both faces: it checks conduction and spreading. Under a
+  heated area not much wider than the board is thick, Cuprum still reads low: 13 % for a 2.5 mm pad on bare 1.6 mm FR4. The plate
   correlations check the convection coefficient of an evenly heated plate, not of a hot spot on a board. Radiation is the exact
   formula with the emissivity of the settings.
 - `[[measurements]]` and `cuprum calibrate` compare and fit the coefficients against a board. The fit is tested against made-up
@@ -321,18 +341,18 @@ factor of 1.2 to 2 on a board like these, more for a small package on little cop
 
 What the numbers show, and what they do not:
 
-- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +4 % to +9 % against TI, +38 % to +61 %
-  against Fairchild's SOT-223, and +30 % to +81 % for the SuperSOT-6.
-- Against the JESD51 boards of ROHM it reads **low** (unsafe side): all nine cases, -3 % to -27 %. ROHM does not give θJC,
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +8 % to +19 % against TI, +45 % to +70 %
+  against Fairchild's SOT-223, and +34 % to +106 % for the SuperSOT-6.
+- Against the JESD51 boards of ROHM it reads **low** (unsafe side): all nine cases, -1 % to -27 %. ROHM does not give θJC,
   which is left out, so part of that is the reference case and not the solver; it does not say either whether its values
   are measured.
 - The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
   86 K/W for a SOT-223. No single correction fits both.
 - The copper of the TI board is one of the unknowns that matter: its figures say 1 oz, the board it refers to has 2 oz. With
-  2 oz the three largest LM1117 cases would be within 4 %. The value was chosen before the first run and is kept.
+  2 oz every LM1117 case would come out lower. The value was chosen before the first run and is kept.
 - The documents do not state the power. From 0.5 to 2 W, θJA of Cuprum changes by about ±5 %.
 - The in-plane conductivity of FR4 (0.8 W/mK, against 0.3 through the board) moves θJA of the cases with copper on one
-  face by up to 36 %. The cases of ROHM came out nearer with 0.3 in both directions, which is not what a laminate
+  face by up to a third. The cases of ROHM came out nearer with 0.3 in both directions, which is not what a laminate
   measures: see the low readings above.
 - Not judged, because the documents do not fix them: layout 1 of the Fairchild boards (only pads and tracks of unstated width),
   layouts with copper on the back (number of vias not stated), the TO-252 column of LM1117 (drawing of another footprint), and

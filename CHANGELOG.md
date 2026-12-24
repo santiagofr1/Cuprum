@@ -6,6 +6,9 @@
 
 - Thermal map: FR4 conducts 0.8 W/mK along the board, as measured, and 0.3 through it (it was 0.3 in both). Boards come out
   cooler, by up to a third for a small part on little copper without planes and a few percent with planes.
+- Thermal map: a thick dielectric is solved in slabs of 0.5 mm. With one, a small heated area on little copper came out
+  up to 27 % too cool against a 3D model; small parts on boards without planes now come out hotter. A large board takes
+  more time and memory in the thermal solve (up to three times as much memory on a two layer board).
 - Thermal map: every cell of the outer faces loses heat at its own temperature, not with one coefficient per face from the
   face's mean rise. Hot spots come out cooler than before (a few degrees on hot boards), and the report says what is
   assumed.

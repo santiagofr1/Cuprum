@@ -60,3 +60,32 @@ def rises(dims, points, k_cu, k_fr4_xy, k_fr4_z, t_cu_m, gap_m, h, step_mm=1.0, 
         raise RuntimeError("the 3D model did not converge")
     at = lambda x, y, zz: float(T[np.argmin(abs(mesh.p[0] - x * mm) + abs(mesh.p[1] - y * mm) + abs(mesh.p[2] - zz))])
     return {(x, y): (at(x, y, 0.0), at(x, y, z[-1])) for x, y in points}
+
+
+def hot_pad(pad_mm, k_cu, k_fr4_xy, k_fr4_z, t_cu_m, gap_m, h, watts=1.0, board_mm=60.0):
+    """Rise in K at the centre of a square copper pad of side `pad_mm`, heated all over, in the middle of a board with no
+    other copper. The mesh is 0.25 mm around the pad and grows towards the edges; `h` is the coefficient of both faces."""
+    mm = 1e-3
+    half = board_mm / 2
+    near = np.arange(-4.0, 4.01, 0.25)
+    far = np.array([5.0, 6.0, 8.0, 10.0, 12.5, 15.0, 18.0, 21.0, 25.0, half])
+    xy = np.unique(np.round(np.r_[-far, near, far, -pad_mm / 2, pad_mm / 2] + half, 4)) * mm
+    z = np.r_[0, np.linspace(t_cu_m, t_cu_m + gap_m, 7), 2 * t_cu_m + gap_m]
+    mesh, brick = fem.MeshHex.init_tensor(xy, xy, z), fem.ElementHex1()
+    cx, cy, cz = mesh.p[:, mesh.t].mean(axis=1)
+    inside = lambda x, y: (abs(x - half * mm) < pad_mm / 2 * mm) & (abs(y - half * mm) < pad_mm / 2 * mm)
+    copper = (cz < t_cu_m) & inside(cx, cy)
+
+    def conduction(kxy, kz):
+        return fem.BilinearForm(lambda u, v, w: kxy * (u.grad[0] * v.grad[0] + u.grad[1] * v.grad[1]) + kz * u.grad[2] * v.grad[2])
+    A = sum(conduction(*k).assemble(fem.Basis(mesh, brick, elements=np.nonzero(sel)[0]))
+            for k, sel in (((k_cu, k_cu), copper), ((k_fr4_xy, k_fr4_z), ~copper)))
+    for f in (0.0, z[-1]):
+        face = fem.FacetBasis(mesh, brick, facets=mesh.facets_satisfying(lambda x: abs(x[2] - f) < 1e-9))
+        A = A + h * fem.BilinearForm(lambda u, v, w: u * v).assemble(face)
+    heated = mesh.facets_satisfying(lambda x: (abs(x[2]) < 1e-9) & inside(x[0], x[1]))
+    b = watts / (pad_mm * mm) ** 2 * fem.LinearForm(lambda v, w: 1.0 * v).assemble(fem.FacetBasis(mesh, brick, facets=heated))
+    T, info = spl.cg(A, b, M=sp.diags(1 / A.diagonal()), maxiter=40000, atol=1e-9 * np.linalg.norm(b))
+    if info:
+        raise RuntimeError("the 3D model did not converge")
+    return float(T[np.argmin(abs(mesh.p[0] - half * mm) + abs(mesh.p[1] - half * mm) + abs(mesh.p[2]))])

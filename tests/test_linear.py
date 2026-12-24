@@ -59,7 +59,8 @@ def test_iterations_do_not_grow_with_the_board(monkeypatch):
     counts = []
     for n in (60, 240):                                       # 14 400 and 230 400 unknowns
         calls = []
-        sol = thermal.solve(patchy_board(n), iterations=1, stop=lambda: calls.append(1))
+        # no radiation and a fixed h: a linear system, solved once, so the calls are the iterations of the linear solver
+        sol = thermal.solve(patchy_board(n), radiation=False, h_fixed=10.0, stop=lambda: calls.append(1))
         assert sol.balance_err < 1e-6
         counts.append(len(calls))
     assert counts[1] < 60 and counts[1] < 2 * counts[0]

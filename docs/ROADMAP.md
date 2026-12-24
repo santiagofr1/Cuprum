@@ -138,6 +138,8 @@ is built from its components.
 
 ## F6 · New checks
 
+Done, except the IEC 62368-1 part of #49: creepage and clearance are judged by IEC 60664-1 only.
+
 | Issue | Note |
 |---|---|
 | #50 Thermal reliefs on power nets | Highest value for power boards |

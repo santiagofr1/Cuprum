@@ -88,6 +88,7 @@ cuprum/
                           thermal_data.py (part powers, the cached per-scenario solve, heatsink temperatures), parts.py (resistors,
                           capacitors), parts_semi.py (semiconductors, SOA), switching.py, emc.py (decoupling, and the
                           checks of signals.py, refplane.py and routing.py, see "Routing of fast nets") with kicad_happy.py, assembly.py, circuit.py (SPICE, user simulations),
+                          mechanics.py (heights, heatsink area, screws, see "Mechanics"),
                           history.py (runs last); netpath.py is the shortest-path-along-copper helper
                           (raster graph of one net, all layers, vias as edges) used by the hot loop and decoupling
   solvers/                dc.py (current/voltage FEM on the grid), sections.py (cross sections of the copper and

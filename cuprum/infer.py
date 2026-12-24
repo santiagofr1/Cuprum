@@ -202,6 +202,9 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         "stub_mm": Value(3, "default", "Cuprum's own choice, from no standard"),
         "pair_mismatch_mm": Value(1, "default", "Cuprum's own choice: fast interfaces ask for less, see their datasheets"),
         "pair_uncoupled_mm": Value(5, "default", "Cuprum's own choice, to allow the fan out at both ends"),
+        "sense_area_mm": Value(2, "default", "Cuprum's own choice, from no standard"),
+        "return_offset_mv": Value(10, "default", "Cuprum's own choice, the limit of Ground offset"),
+        "return_offset_pct": Value(1, "default", "Cuprum's own choice, the error at which Kelvin sense fails"),
     }
     st = board["stackup"]
     for lname in board["layers"]:

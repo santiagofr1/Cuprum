@@ -17,6 +17,10 @@
 
 ### Added
 
+- Return under sensing check (Current group): the current of the power returning on each ground net, from the power tree and
+  the current cases, under the analog nets and their parts: how much of which load's current passes there and the mV it
+  puts between their grounds, with a map. DC only. New keys of `[environment]` (Setup): `sense_area_mm`,
+  `return_offset_mv` and `return_offset_pct`.
 - Routing checks of fast nets (EMC group): tracks crossing a gap of their reference plane (the Return path check, now against
   the nearest layer with a poured plane and on the exact geometry), tracks close to the edge of the plane, layer changes with
   no stitching via or capacitor nearby, stubs to test points and dead ends the DRC did not report, and length and spacing of

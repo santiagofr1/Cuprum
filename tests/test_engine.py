@@ -150,7 +150,8 @@ def counted(load, tmp_path, monkeypatch):
 def test_only_what_changed_runs_again(counted):
     run, folder = counted
     first, solved = run()
-    assert sorted(solved) == ["/SP1", "/SP2", "/V_Load", "GND", "thermal"] and not any(r["kept"] for r in first.values())
+    # GND twice: the case on the mesh, and on the grid for the current that passes under the sensing area (current.return)
+    assert sorted(solved) == ["/SP1", "/SP2", "/V_Load", "GND", "GND", "thermal"] and not any(r["kept"] for r in first.values())
     second, solved = run()
     assert not solved and all(r["kept"] for i, r in second.items() if i != "history.changes")
     for i, r in first.items():

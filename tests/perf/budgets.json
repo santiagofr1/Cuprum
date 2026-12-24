@@ -12,6 +12,7 @@
     "memory_mb": 818,
     "checks": {
      "current.density": 7.22,
+     "current.return": 0.99,
      "integrity.drc": 2.1,
      "integrity.fab": 2.44,
      "thermal.map": 9.12

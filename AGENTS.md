@@ -105,6 +105,9 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `stub_mm` | number ≥ 0 | Longest stub tolerated on a fast net, mm. | Rise time of the signals or a design rule of the user; 3 when nobody says (Cuprum's own choice). |
 | `pair_mismatch_mm` | number ≥ 0 | Largest length difference between the two nets of a differential pair, mm. | Layout guide of the interface or the datasheet of the transceiver; 1 when nobody says (Cuprum's own choice). |
 | `pair_uncoupled_mm` | number ≥ 0 | Longest length of a differential pair that may run uncoupled, mm. | Layout guide of the interface; 5 when nobody says (Cuprum's own choice). |
+| `sense_area_mm` | number ≥ 0 | Margin around the analog nets and their parts that makes the sensing area, mm. | Design rule of the user; 2 when nobody says (Cuprum's own choice). |
+| `return_offset_mv` | number ≥ 0 | Largest voltage the power return may put between the grounds of two sensing parts, mV. | Error budget of the measurement (resolution of the ADC, offset of the amplifier); 10 when nobody says (Cuprum's own choice). |
+| `return_offset_pct` | number ≥ 0 | The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies. | Accuracy wanted of the current measurement; 1 when nobody says (Cuprum's own choice). |
 
 ### [corners]
 

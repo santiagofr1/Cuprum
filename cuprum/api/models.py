@@ -188,6 +188,9 @@ class Environment(Model):
     stub_mm: NumberValue
     pair_mismatch_mm: NumberValue
     pair_uncoupled_mm: NumberValue
+    sense_area_mm: NumberValue
+    return_offset_mv: NumberValue
+    return_offset_pct: NumberValue
 
 
 class Corners(Model):

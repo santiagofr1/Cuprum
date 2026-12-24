@@ -25,6 +25,7 @@ Each small board shows one defect and has a healthy twin `<name>_ok`; the number
 | `layer_change` | a clock via from F.Cu to B.Cu with the nearest ground pin 20 mm away | `emc.layerchange` warns; the twin has a ground via 1.5 mm from it |
 | `stubs` | an 8 mm branch to a test point and a 6 mm dead end on a clock | `emc.stubs` reports the branch and leaves the dead end to the DRC (both without `kicad-cli`); the twin has a 2 mm branch |
 | `pairs` | one net of a pair takes a 4 mm deep detour | `emc.pairs` warns of 8 mm of length difference and 20 mm uncoupled; the twin passes |
+| `ground_return` | the grounds of two sensing parts 30 mm apart on the strip that 8 A and 2 A loads return through, their tracks crossing under it | `current.return` warns: rho L / (w t) I, 13.3 mV (11.8 of the motor, 1.5 of the fan), and all 10 A under the sensing area; the twin grounds them on a spur from one point |
 | `strip` | none: a 100 x 10 mm strip between full width pads, 10 A | drop rho L / (w t) I within 3 % |
 | `plane` | none: a 135 x 135 mm plane (one square) with 20 A, big enough for the conjugate gradient solver | drop rho / t I within 3 % |
 | `tree` | none: 12 V, a buck to 5 V with its inductor, a linear regulator to 3.3 V, loads on 5 V and 3.3 V | the current into each regulator and what it dissipates, from the loads up |

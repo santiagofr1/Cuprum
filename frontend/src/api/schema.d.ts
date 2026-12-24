@@ -1046,6 +1046,9 @@ export interface components {
             pair_mismatch_mm: components["schemas"]["NumberValue"];
             pair_uncoupled_mm: components["schemas"]["NumberValue"];
             plane_edge_mm: components["schemas"]["NumberValue"];
+            return_offset_mv: components["schemas"]["NumberValue"];
+            return_offset_pct: components["schemas"]["NumberValue"];
+            sense_area_mm: components["schemas"]["NumberValue"];
             stitch_mm: components["schemas"]["NumberValue"];
             stub_mm: components["schemas"]["NumberValue"];
         };
@@ -2066,6 +2069,21 @@ export interface components {
              * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
              */
             proposed?: string[];
+            /**
+             * Return Offset Mv
+             * @description Largest voltage the power return may put between the grounds of two sensing parts, mV.
+             */
+            return_offset_mv?: number;
+            /**
+             * Return Offset Pct
+             * @description The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies.
+             */
+            return_offset_pct?: number;
+            /**
+             * Sense Area Mm
+             * @description Margin around the analog nets and their parts that makes the sensing area, mm.
+             */
+            sense_area_mm?: number;
             /**
              * Stitch Mm
              * @description Farthest a stitching via or capacitor may be from a via that changes the reference plane, mm.

@@ -32,6 +32,9 @@ stitch_mm = 2
 stub_mm = 1
 pair_mismatch_mm = 0.15
 pair_uncoupled_mm = 3
+sense_area_mm = 1.5
+return_offset_mv = 5
+return_offset_pct = 0.5
 proposed = ["ambient_c", "copper_um", "stitch_mm"]
 
 [corners]

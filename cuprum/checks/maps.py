@@ -85,10 +85,12 @@ def arrows(jx, jy, valid, x0, y0, step, limit=ARROWS):
         return None
     k = max(1, math.ceil(ARROW_STEP_MM / step))
     while True:
-        blocks, of = np.unique((ii // k) * (valid.shape[1] // k + 1) + jj // k, return_inverse=True)
-        if len(blocks) <= limit:
+        key = (ii // k) * (valid.shape[1] // k + 1) + jj // k
+        used = np.bincount(key) > 0                     # the blocks with cells: much quicker than sorting them out
+        if used.sum() <= limit:
             break
         k = max(k + 1, int(k * 1.2))
+    of = (np.cumsum(used) - 1)[key]
     n = np.bincount(of)
     mean = lambda a: np.bincount(of, a) / n
     ax, ay, ci, cj = mean(jx[ii, jj]), mean(jy[ii, jj]), mean(ii), mean(jj)
@@ -101,10 +103,10 @@ def arrows(jx, jy, valid, x0, y0, step, limit=ARROWS):
     return {"step": round(k * step, 4), "points": points} if points else None
 
 
-def overlay(oid, title, layer, case, values, valid, bbox, vmin, vmax, unit, label, stops):
-    """A map of `values` where `valid`, coloured by `stops` between vmin and vmax."""
+def overlay(oid, title, layer, case, values, valid, bbox, vmin, vmax, unit, label, stops, alpha=215):
+    """A map of `values` where `valid`, coloured by `stops` between vmin and vmax; `alpha` of the picture, one number or one per cell."""
     bbox = [round(float(b), 4) for b in bbox]
     return {"id": oid, "title": title, "kind": "image", "layer": layer, "case": case,
-            "png_base64": png_base64(colorize(values, valid, vmin, vmax, stops)), "npz": npz(values, valid, bbox), "bbox": bbox,
+            "png_base64": png_base64(colorize(values, valid, vmin, vmax, stops, alpha)), "npz": npz(values, valid, bbox), "bbox": bbox,
             "colorbar": {"min": float(vmin), "max": float(vmax), "unit": unit, "label": label,
                          "stops": [[p, c] for p, c in stops]}}

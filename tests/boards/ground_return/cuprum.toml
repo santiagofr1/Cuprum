@@ -1,0 +1,19 @@
+schema = 1
+
+[environment]
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }
+
+[sources.input]
+supply = ["J1.1"]
+ground = ["J2.1"]
+volts = 12
+
+[loads.motor]
+supply = ["J3.1"]
+ground = ["J4.1"]
+amps = 8
+
+[loads.fan]
+supply = ["J5.1"]
+ground = ["J6.1"]
+amps = 2

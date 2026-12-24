@@ -987,6 +987,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Integrity | Acid traps | sharp wedges of bare board where a track meets a pad, a via or a track (see "Manufacturing checks") | none (warn) |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding), then the cross section through every live cell (`solvers/sections.py`): the signed current that crosses it vs the IPC-2221 current (k 0.048 outer, 0.024 inner) of its width for `copper_rise_c`; cells within 1 mm of an injection pad get no verdict (sections of other cells may cross those zones); a finding gives the width, the current, x, y and the nearest pad of the case net ("near J1.2 at (x, y)"), one per hot region and per section. Concentration peaks apart, as info (at most 10): a cell at least 2.5 times denser than the average of its own section and denser than IPC allows per mm of that section | max section ratio ≤ 1 (warn > 0.8); peaks never change it |
 | Current | Power tree | what `power_tree.build` could and could not compute (see "Power tree") | fail on errors, warn on anything not computed |
+| Current | Return under sensing | the DC currents known on each ground net, superposed per scenario: the voltage between the ground pads of the parts that read analog nets, and the current that passes under them (see "Return current under sensing") | offset ≤ the stricter of `return_offset_mv` and `return_offset_pct` of the smallest shunt signal (warn) |
 | Current | Capacity without data | per power net, narrowest neck by erosion between its pads → amps it carries | info |
 | Current | Vias | current through each via from the solver vs IPC via capacity (barrel 25 µm) | ≤ 1 |
 | Current | Thermal reliefs | the spokes filled around every pad joined with thermal relief, any net, and the current of the pad against what they carry (see "Thermal reliefs") | at least the project's minimum of spokes (warn; fail with no spoke, track or via); current / IPC-2221 capacity ≤ 1 (warn > 0.8) |
@@ -1020,6 +1021,31 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Circuit | SPICE operating point | needs the schematic, `kicad-cli` and `ngspice`. `kicad-cli sch export netlist --format spice`; runs only when ≥ 90 % of the parts that are not connectors/mechanical have `Sim.*` fields or are R/C/L/V/I primitives (otherwise skipped with "N parts have no SPICE model (first 10)"); the lines of the parts without a model are commented out, `.op` is appended, ngspice 60 s. Reports node voltages, source currents and the power V²/R of each resistor; warns when a resistor exceeds its derated rating (the `parts` ratings) or a power net's voltage exceeds its v_max | warn |
 | Circuit | User simulations | every `*.py` (Cuprum's python) and `*.cir` (`ngspice -b`) in `<project>/cuprum/sims/`, cwd = that folder, 300 s each; skipped when the folder is absent | exit code 0 and no line starting `FAIL`/`FALLA`/`ERROR` (or `Error:`); last 40 lines kept in `data.sims`, shown in a collapsible block |
 | History | Changes | compares each check that ran with the newest earlier run in which that same check ran (status not `notrun`), walking back over them; checks not run now, and checks that never ran before, count as neither new, unchanged nor fixed; the summary adds "N checks not run", and says "since each check last ran" when the baselines come from different runs. Per check the status change (better / worse / same) and the error and warning findings new, unchanged and fixed (by their id, see "Results"; one accepted since then counts as none of them). Summary "3 new problems, 2 fixed, 5 unchanged since <timestamp>". New findings carry `new: true` (a "new" tag in the UI); fixed ones are in `data.fixed` ("Fixed since last run" collapsible) | info |
+
+## Return current under sensing (checks/returncurrent.py)
+
+The currents are those of every DC case on a ground net: the ones of the power tree, which know from where to where each
+load returns, and the ones written by hand, which add to them as everywhere. So the result does not depend on the pads a
+hand written ground case picked for the sensing parts. Per ground net and scenario:
+
+- **Sensing parts**: those with a pad on a net of kind `analog` (inferred by name, such as ADC, REF or SENSE, or by being an
+  input of an analog part; or set in `[nets]`, which is also how one is taken out). Connectors, transistors, inductors and
+  shunts (R ≤ 0.1 Ω) are not. The first finding lists nets, why each one is analog, and parts.
+- **Sensing area**: the copper of those nets and the pads of those parts, on every layer, seen from above, with
+  `sense_area_mm` around.
+- **Offset**: the voltage between the two ground pads of sensing parts farthest apart, from the DC solutions of the cases.
+  What each load of the tree of 0.1 A or more returns is the tree with that load alone, less the tree without loads; each
+  of them and each hand case is said to put so many mV between those same two pads, all from one solution with 1 A from one
+  pad to the other (reciprocity); smaller loads and the quiescent currents of the regulators are "the rest".
+- **Current under the area**: the largest net current that crosses, inside the area, one equipotential. It never exceeds the
+  current there is and an area with all the copper gets all of it (tested). Measured on a grid solution, whose network
+  conserves current exactly (a mesh does not from cell to cell), of 0.4 mm: the figure is good to some 10 %.
+- **Limit**: `return_offset_mv` (10 mV, as Ground offset) or `return_offset_pct` (1 %, where Kelvin sense fails) of the
+  smallest signal I·R on a shunt with 0.1 A or more, whichever is less. Both defaults and the 2 mm margin are Cuprum's own.
+- **Map**: the return current density of the ground copper, faded outside the sensing area.
+
+DC only: above some kHz the return current follows its trace, and the check says nothing about it. The offset is taken
+between any two sensing parts of a ground net, whether or not one reads a signal of the other.
 
 ## Routing of fast nets (checks/signals.py, refplane.py, routing.py)
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ambient temperature, airflow, copper rise, fab, the routing limits, the worst case and the copper of each layer.
+  // Ambient temperature, airflow, copper rise, fab, the routing and return current limits, the worst case and the copper of each layer.
   import { onMount } from "svelte";
   import { getPath, P } from "../../settings/draft";
   import { settings } from "../../settings/store.svelte";
@@ -22,6 +22,11 @@
     stub: "Longest stub (mm)",
     mismatch: "Pair length difference (mm)",
     uncoupled: "Pair uncoupled length (mm)",
+    returns: "Return current under sensing",
+    returnsNote: "Where the power returns against the analog nets and their parts. DC only. The defaults are Cuprum's own choice.",
+    senseArea: "Sensing area margin (mm)",
+    returnMv: "Largest offset between sensing grounds (mV)",
+    returnPct: "Largest offset, of the smallest shunt signal (%)",
     corners: "Worst case",
     cornersNote: "The checks that depend on these values run twice, with the normal values and with these. The result is the worse one.",
     thinner: "Copper thinner by (%)",
@@ -52,6 +57,9 @@
     ["plane_edge_mm", STRINGS.planeEdge], ["stitch_mm", STRINGS.stitch], ["stub_mm", STRINGS.stub],
     ["pair_mismatch_mm", STRINGS.mismatch], ["pair_uncoupled_mm", STRINGS.uncoupled],
   ] as const;
+  const RETURN = [
+    ["sense_area_mm", STRINGS.senseArea], ["return_offset_mv", STRINGS.returnMv], ["return_offset_pct", STRINGS.returnPct],
+  ] as const;
   const CORNERS = [
     ["copper_tolerance_pct", STRINGS.thinner], ["ambient_max_c", STRINGS.hottest],
     ["current_factor", STRINGS.factor], ["resistivity_factor", STRINGS.rho],
@@ -77,6 +85,14 @@
 <h3>{STRINGS.routing}</h3>
 <p class="muted small">{STRINGS.routingNote}</p>
 {#each ROUTING as [key, label] (key)}
+  <div class="row">
+    <span class="lbl">{label}</span>
+    <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)} />
+  </div>
+{/each}
+<h3>{STRINGS.returns}</h3>
+<p class="muted small">{STRINGS.returnsNote}</p>
+{#each RETURN as [key, label] (key)}
   <div class="row">
     <span class="lbl">{label}</span>
     <Field table="TomlEnvironment" {key} {label} path={["environment", key]} state={env[key]} errorPath={P.env(key)} />

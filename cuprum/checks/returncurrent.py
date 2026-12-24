@@ -12,7 +12,12 @@ solution. Every path from where current enters to where it leaves crosses each e
 exceeds the current there is, nothing is counted twice, and an area that spans all the copper gets all of it.
 
 The voltages are those of the DC solutions of the checks, superposed; the current through the area is measured on a solution
-on the grid ([run] mesh or not), because only there the current from cell to cell adds up exactly.
+on the grid ([run] mesh or not), because only there the current from cell to cell adds up exactly. That grid is UNDER_STEP,
+coarser than that of the maps: the share of the current in an area changes less between 0.2 and 0.4 mm than it does between any
+two steps (some 10 %), and it is solved four times faster.
+
+What each load puts between the two pads needs one solution for all of them, not one each (reciprocity): with 1 A fed from one
+pad to the other, the potential at a pad is the voltage that 1 A entering there puts between the two.
 
 DC only: above some kHz the return current follows its own trace, and this says nothing about it."""
 import copy
@@ -28,7 +33,8 @@ from ..solvers import dc
 from . import Check, Finding, Result, fmt, register
 from .maps import arrows, overlay
 
-MIN_AMPS = 0.1          # a load that returns less is not solved apart: it is part of "the rest"
+MIN_AMPS = 0.1          # a load that returns less is not told apart: it is part of "the rest"
+UNDER_STEP = 0.4        # mm, of the grid the current under the area is measured on
 SHUNT_MAX_OHM = 0.1
 NOT_SENSING = {"connector", "transistor", "inductor"}      # parts that carry or pass on the signal, not read it
 DENSITY_STOPS = [(0.0, "#2b3a8f"), (0.5, "#1f9ab0"), (1.0, "#f4e04d")]
@@ -129,42 +135,52 @@ class _Loads:
         return {p: a for p, a in sorted(pads.items()) if abs(a) > 1e-9}
 
 
-def _solve(ctx, net, injections, triangles):
+def _solve(ctx, net, injections, triangles=False, step=UNDER_STEP, reference=None):
     """DC solution of the injections together; the one the most current leaves through is the reference."""
     at = {}
     for i in injections:
         at[i.label] = replace(i, amps=at[i.label].amps + i.amps) if i.label in at else i
-    order = sorted(at.values(), key=lambda i: (i.amps, i.label))
+    order = list(at.values())
+    if reference:
+        order.sort(key=lambda i: i.label != reference)
+    else:
+        order.sort(key=lambda i: (i.amps, i.label))
     # kept like the solutions of the cases: it is worked out again only when the copper or the currents change
-    key = keys.fingerprint("return", keys.code_version(), ctx.raw.board.net_hash(net), net, ctx.stack, triangles,
+    key = keys.fingerprint("return", keys.code_version(), ctx.raw.board.net_hash(net), net, ctx.stack, triangles, step,
                            [[i.label, i.amps, i.point, [p.shapes for p in i.pads]] for i in order])
     res = ctx.store.get(key)
     if res is MISS:
-        res = dc.solve(ctx.board, net, order, ctx.stack, progress=ctx.progress, stop=ctx.stop, triangles=triangles)
+        res = dc.solve(ctx.board, net, order, ctx.stack, step=step, progress=ctx.progress, stop=ctx.stop, triangles=triangles)
         ctx.store.put(key, res)
     return res
 
 
-def _contributors(ctx, loads, net, scenario, cases):
-    """[(what, A, [injections], [DCResult])] of who puts current on the net; loads below MIN_AMPS are left to the rest."""
+def _contributors(ctx, loads, scenario, net, cases):
+    """[(what, A, [injections])] of who puts current on the net; loads below MIN_AMPS are left to the rest."""
     hand = [c for c in cases if not c.why]           # only the power tree says why
-    tree = [c for c in cases if c not in hand]
-    out = [(f"case '{c.name}'", _entering(c.injections), c.injections, [ctx.dc(c)]) for c in hand]
-    if tree and loads.tables:
-        found = [(n, loads.of(n, net, scenario)) for n in loads.tables]
-        found = [(n, pads) for n, pads in found if sum(a for a in pads.values() if a > 0) >= MIN_AMPS]
-        for name, pads in found:
+    out = [(f"case '{c.name}'", _entering(c.injections), c.injections) for c in hand]
+    if len(hand) < len(cases) and loads.tables:
+        for name in loads.tables:
+            pads = loads.of(name, net, scenario)
             amps = sum(a for a in pads.values() if a > 0)
-            alone = len(found) == 1 and abs(amps - _entering(tree[0].injections)) < 1e-9
-            if alone:                   # the only one: the case of the tree is its solution
-                out.append((f"load {name}", amps, [i for c in tree for i in c.injections], [ctx.dc(c) for c in tree]))
-                continue
-            injections = [dc.Injection(p, a, ctx.pads(p)) for p, a in pads.items()]
-            try:
-                out.append((f"load {name}", amps, injections, [_solve(ctx, net, injections, ctx.triangles)]))
-            except ValueError:
-                continue
+            if amps >= MIN_AMPS:
+                out.append((f"load {name}", amps, [dc.Injection(p, a, ctx.pads(p)) for p, a in pads.items()]))
     return out
+
+
+def _per_amp(ctx, net, hi, lo, parts):
+    """{injection label: mV that 1 A entering there puts from pad `hi` to pad `lo`}, solved once (reciprocity). The reference
+    is a pad where the return leaves, not one of the two: the solver holds it at one voltage all over, which a pad in the
+    middle of the flow would short."""
+    ends = [i for _what, _amps, injections in parts for i in sorted(injections, key=lambda i: i.amps)]
+    reference = next((i.label for i in ends if i.amps < 0 and i.label not in (hi, lo)), None)
+    probe = [dc.Injection(hi, 1.0, ctx.pads(hi)), dc.Injection(lo, -1.0, ctx.pads(lo))]
+    probe += [replace(i, amps=0.0) for i in ends if i.label not in (hi, lo)]
+    try:
+        solved = _solve(ctx, net, probe, ctx.triangles, step=0.2, reference=reference)
+        return {d["label"]: d["mv"] for d in solved.drops}
+    except ValueError:
+        return {}
 
 
 def _potential(results, pads):
@@ -280,24 +296,28 @@ def _return(ctx):
         if not results:
             continue
         ctx.progress(f"Return current of {net}")
-        inside = results[0].grid.raster(shape)        # the grid of the mesh and of the grid solution of a net is the same
         together = [i for c in used for i in c.injections]
         total = _entering(together)
-        under = current_through(_solve(ctx, net, together, False), inside)
-        parts = _contributors(ctx, loads, net, scenario, used)
+        coarse = _solve(ctx, net, together)
+        coarse_inside = coarse.grid.raster(shape)
+        under = current_through(coarse, coarse_inside)
+        parts = _contributors(ctx, loads, scenario, net, used)
         spread = _spread(ctx, results, net, refs)
         limit, of_what, limit_prov = _limit(ctx, scenario)
-        overlays += _map(ctx, results, inside, net, scenario, label)
+        overlays += _map(ctx, results, results[0].grid.raster(shape), net, scenario, label)
         prov = [p for c in used for p in ctx.case_prov(c)[:1]] + [ctx.copper_prov(n) for n in ctx.stack.names] \
             + [ctx.prov(f"analog nets {', '.join(sorted(nets))}", "inferred")]
 
         by = []
-        for what, amps, injections, own in parts:
-            through = under if len(parts) == 1 and abs(amps - total) < 1e-9 else current_through(_solve(ctx, net, injections, False), inside)
+        alone = len(parts) == 1 and abs(parts[0][1] - total) < 1e-9          # the only one: what there is, is its own
+        per_amp = _per_amp(ctx, net, *spread[1:], parts) if spread and parts and not alone else {}
+        for what, amps, injections in parts:
+            through = under if alone else current_through(_solve(ctx, net, injections), coarse_inside)
             mv = None
-            if spread:
-                a, b = (_potential(own, ctx.pads(p))[0] for p in spread[1:])
-                mv = None if a is None or b is None else _zero((a - b) * 1000)
+            if alone and spread:
+                mv = spread[0]
+            elif per_amp:                       # an injection the probe did not reach is on other copper: nothing
+                mv = _zero(sum(i.amps * per_amp.get(i.label, 0.0) for i in injections))
             by.append({"what": what, "amps": amps, "under_amps": through, "mv": mv})
         by.sort(key=lambda r: (-r["under_amps"], -r["amps"], r["what"]))
         row = {"net": net, "scenario": scenario, "amps": total, "under_amps": under, "limit_mv": limit,

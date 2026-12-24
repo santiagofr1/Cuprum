@@ -1034,12 +1034,12 @@ hand written ground case picked for the sensing parts. Per ground net and scenar
 - **Sensing area**: the copper of those nets and the pads of those parts, on every layer, seen from above, with
   `sense_area_mm` around.
 - **Offset**: the voltage between the two ground pads of sensing parts farthest apart, from the DC solutions of the cases.
-  Each load of the tree of 0.1 A or more is also solved apart (the tree with that load alone, less the tree without loads),
-  and so each load and hand case is said to put so many mV between those same two pads; smaller loads and the quiescent
-  currents of the regulators are "the rest".
+  What each load of the tree of 0.1 A or more returns is the tree with that load alone, less the tree without loads; each
+  of them and each hand case is said to put so many mV between those same two pads, all from one solution with 1 A from one
+  pad to the other (reciprocity); smaller loads and the quiescent currents of the regulators are "the rest".
 - **Current under the area**: the largest net current that crosses, inside the area, one equipotential. It never exceeds the
   current there is and an area with all the copper gets all of it (tested). Measured on a grid solution, whose network
-  conserves current exactly; a mesh does not from cell to cell.
+  conserves current exactly (a mesh does not from cell to cell), of 0.4 mm: the figure is good to some 10 %.
 - **Limit**: `return_offset_mv` (10 mV, as Ground offset) or `return_offset_pct` (1 %, where Kelvin sense fails) of the
   smallest signal I·R on a shunt with 0.1 A or more, whichever is less. Both defaults and the 2 mm margin are Cuprum's own.
 - **Map**: the return current density of the ground copper, faded outside the sensing area.

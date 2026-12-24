@@ -85,10 +85,12 @@ def arrows(jx, jy, valid, x0, y0, step, limit=ARROWS):
         return None
     k = max(1, math.ceil(ARROW_STEP_MM / step))
     while True:
-        blocks, of = np.unique((ii // k) * (valid.shape[1] // k + 1) + jj // k, return_inverse=True)
-        if len(blocks) <= limit:
+        key = (ii // k) * (valid.shape[1] // k + 1) + jj // k
+        used = np.bincount(key) > 0                     # the blocks with cells: much quicker than sorting them out
+        if used.sum() <= limit:
             break
         k = max(k + 1, int(k * 1.2))
+    of = (np.cumsum(used) - 1)[key]
     n = np.bincount(of)
     mean = lambda a: np.bincount(of, a) / n
     ax, ay, ci, cj = mean(jx[ii, jj]), mean(jy[ii, jj]), mean(ii), mean(jj)

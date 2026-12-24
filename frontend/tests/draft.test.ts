@@ -11,7 +11,7 @@ describe("normalize", () => {
   it("gives every table of an empty draft", () => {
     expect(normalize({})).toEqual({
       environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
-      sources: {}, regulators: {}, loads: {}, links: {},
+      sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {},
     });
   });
 
@@ -152,5 +152,27 @@ describe("the what-if stackup", () => {
     expect(saveBody(normalize({}), declared).what_if).toEqual({});
     expect(saveBody(normalize(declared), {}).what_if).toEqual(declared.what_if);
     expect("what_if" in normalize({ what_if: { copper_um: {} } })).toBe(false);
+  });
+});
+
+describe("isolation", () => {
+  const loaded = {
+    insulation: { pollution_degree: 2, proposed: ["pollution_degree"] },
+    barriers: { mains: { a: ["/L"], b: ["/OUT"], insulation: "basic" } },
+  };
+
+  it("keeps the values, the marks and a barrier that has none yet", () => {
+    const out = draft({ ...loaded, barriers: { ...loaded.barriers, added: {} } });
+    expect(out.insulation).toEqual(loaded.insulation);
+    expect(out.barriers).toEqual({ ...loaded.barriers, added: {} });
+  });
+
+  it("is saved only when it changed, and empty when the last barrier was removed", () => {
+    const same = draft(loaded as Partial<Draft>);
+    expect(saveBody(same, loaded)).not.toHaveProperty("insulation");
+    expect(saveBody(same, loaded)).not.toHaveProperty("barriers");
+    const out = saveBody(draft({ ...(loaded as Partial<Draft>), barriers: {} }), loaded);
+    expect(out.barriers).toEqual({});
+    expect(out).not.toHaveProperty("insulation");
   });
 });

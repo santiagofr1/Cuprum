@@ -899,6 +899,13 @@ export interface components {
              * @description Accepted findings.
              */
             accept?: components["schemas"]["TomlAccept"][];
+            /**
+             * Barriers
+             * @description Isolation barriers, by name.
+             */
+            barriers?: {
+                [key: string]: components["schemas"]["TomlBarrierSettings"];
+            };
             /** @description toml_revision it was read at */
             base_revision?: string;
             corners?: components["schemas"]["TomlCorners"];
@@ -915,6 +922,7 @@ export interface components {
             heatsinks?: {
                 [key: string]: components["schemas"]["TomlHeatsinkSettings"];
             };
+            insulation?: components["schemas"]["TomlInsulationSettings"];
             /**
              * Links
              * @description Power tree: parts that join two nets, by reference.
@@ -1880,6 +1888,48 @@ export interface components {
             rule?: string;
         };
         /**
+         * BarrierSettings
+         * @description [barriers.name]: one isolation barrier between two groups of nets.
+         */
+        TomlBarrierSettings: {
+            /**
+             * A
+             * @description Nets on one side.
+             */
+            a?: string[];
+            /**
+             * B
+             * @description Nets on the other side.
+             */
+            b?: string[];
+            /**
+             * Insulation
+             * @description Kind of insulation the barrier gives.
+             * @enum {string}
+             */
+            insulation?: "functional" | "basic" | "reinforced";
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
+            /**
+             * Transient V
+             * @description Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains.
+             */
+            transient_v?: number;
+            /**
+             * Working V Peak
+             * @description Peak working voltage across the barrier, V; absent: from the net voltages.
+             */
+            working_v_peak?: number;
+            /**
+             * Working V Rms
+             * @description Working voltage across the barrier, V r.m.s.; absent: from the net voltages.
+             */
+            working_v_rms?: number;
+        };
+        /**
          * Corners
          * @description [corners]: the worst case the checks also run with.
          */
@@ -2041,6 +2091,45 @@ export interface components {
              * @description Board coordinate, mm.
              */
             y?: number;
+        };
+        /**
+         * InsulationSettings
+         * @description [insulation]: what the isolation barriers share, for IEC 60664-1.
+         */
+        TomlInsulationSettings: {
+            /**
+             * Altitude M
+             * @description Highest altitude the product is used at, m above sea level.
+             */
+            altitude_m?: number;
+            /**
+             * Mains V
+             * @description Nominal voltage line to neutral of the mains that feeds the equipment, V r.m.s.
+             */
+            mains_v?: number;
+            /**
+             * Material Group
+             * @description Material group of the board, by its CTI.
+             * @enum {string}
+             */
+            material_group?: "I" | "II" | "IIIa" | "IIIb";
+            /**
+             * Overvoltage Category
+             * @description Overvoltage category of the equipment.
+             * @enum {string}
+             */
+            overvoltage_category?: "I" | "II" | "III" | "IV";
+            /**
+             * Pollution Degree
+             * @description Pollution degree around the board.
+             * @enum {integer}
+             */
+            pollution_degree?: 1 | 2 | 3;
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
         };
         /**
          * LinkSettings

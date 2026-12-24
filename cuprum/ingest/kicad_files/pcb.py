@@ -208,27 +208,28 @@ class _Reader:
         return [e for e in found if line_of(e[0])]
 
     def outline(self):
-        """(polygon, bounds). An outline that does not close gives the rectangle around it."""
+        """(polygon, bounds, closed). An outline that does not close gives the rectangle around it."""
         lines, boxes = [], []
         for d, at, angle in self.edges():
             pts, closed = line_of(d)
             lines.append(([(x + at[0], y + at[1]) for x, y in (turned(p, angle) for p in pts)], closed))
             boxes.append(drawing_bounds(d, at, angle))
         if not boxes:
-            return Polygon(), (0.0, 0.0, 0.0, 0.0)
+            return Polygon(), (0.0, 0.0, 0.0, 0.0), False
         bounds = around(boxes)
         area = closed_areas(lines)
-        return (box(*bounds) if area is None or area.is_empty else area), bounds
+        closed = area is not None and not area.is_empty
+        return (area if closed else box(*bounds)), bounds, closed
 
     def board(self, min_spokes=2):
-        outline, bounds = self.outline()
+        outline, bounds, closed = self.outline()
         footprints = tuple(self.footprint(f) for f in children(self.root, "footprint"))
         tracks = tuple(self.track(t) for t in self.root[1:] if type(t) is list and t[0] in ("segment", "arc"))
         vias = tuple(self.via(v) for v in children(self.root, "via"))
         zones = tuple(self.zone(z) for z in children(self.root, "zone") if child(z, "keepout") is None)
         return BoardModel(layers=tuple(Layer(n, std) for std, n in self.names.items()), nets=self.nets,
                           stackup=read_stackup(child(child(self.root, "setup") or [], "stackup")), bbox=bounds, outline=outline,
-                          tracks=tracks, vias=vias, zones=zones, footprints=footprints, drawings=self.copper_drawings(), min_spokes=min_spokes,
+                          tracks=tracks, vias=vias, zones=zones, footprints=footprints, drawings=self.copper_drawings(), min_spokes=min_spokes, outline_closed=closed,
                           mask_drawings={self.names[std]: self.mask_area(mask) for std, (mask, _s) in SIDES.items() if std in self.names})
 
 

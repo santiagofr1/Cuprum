@@ -17,6 +17,9 @@ Airflow = Literal["natural", "forced"]
 Fab = Literal["generic", "jlcpcb", "pcbway"]
 Mesh = Literal["triangles", "grid"]
 RegulatorType = Literal["linear", "switching", "isolated"]
+MaterialGroup = Literal["I", "II", "IIIa", "IIIb"]
+Category = Literal["I", "II", "III", "IV"]
+Insulation = Literal["functional", "basic", "reinforced"]
 
 _NOTE = "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet."
 
@@ -236,6 +239,41 @@ class LinkSettings:
     proposed: Proposed = _proposed()
 
 
+def _net_list(description):
+    return Annotated[List[PadName], Field(min_length=1, description=description), Msg("Must be a list of nets of the board")]
+
+
+@dataclass
+class InsulationSettings:
+    """[insulation]: what the isolation barriers share, for IEC 60664-1."""
+    __pydantic_config__ = _table
+    pollution_degree: Annotated[Literal[1, 2, 3], Field(description="Pollution degree around the board."),
+                                Msg("Must be {choices}")] = None
+    material_group: Annotated[MaterialGroup, Field(description="Material group of the board, by its CTI."),
+                              Msg("Must be {choices}")] = None
+    altitude_m: _num("Highest altitude the product is used at, m above sea level.", "Must be between {ge} and {le}",
+                     "Must be between {ge} and {le}", ge=0, le=20000) = None
+    overvoltage_category: Annotated[Category, Field(description="Overvoltage category of the equipment."),
+                                    Msg("Must be {choices}")] = None
+    mains_v: _num("Nominal voltage line to neutral of the mains that feeds the equipment, V r.m.s.",
+                  "Must be above {gt} and at most {le}", "Must be above {gt} and at most {le}", gt=0, le=1000) = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class BarrierSettings:
+    """[barriers.name]: one isolation barrier between two groups of nets."""
+    __pydantic_config__ = _table
+    a: _net_list("Nets on one side.") = None
+    b: _net_list("Nets on the other side.") = None
+    insulation: Annotated[Insulation, Field(description="Kind of insulation the barrier gives."), Msg("Must be {choices}")] = None
+    working_v_rms: _num("Working voltage across the barrier, V r.m.s.; absent: from the net voltages.", _FINITE_MIN, ge=0) = None
+    working_v_peak: _num("Peak working voltage across the barrier, V; absent: from the net voltages.", _FINITE_MIN, ge=0) = None
+    transient_v: _num("Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains.",
+                      _FINITE_MIN, ge=0) = None
+    proposed: Proposed = _proposed()
+
+
 @dataclass
 class RunSettings:
     """[run]: how to run the checks."""
@@ -272,6 +310,8 @@ class Settings:
     regulators: Annotated[Dict[str, RegulatorSettings], Field(description="Power tree: the regulators, by reference.")] = None
     loads: Annotated[Dict[str, LoadSettings], Field(description="Power tree: the loads, by name.")] = None
     links: Annotated[Dict[str, LinkSettings], Field(description="Power tree: parts that join two nets, by reference.")] = None
+    insulation: InsulationSettings = None
+    barriers: Annotated[Dict[str, BarrierSettings], Field(description="Isolation barriers, by name.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
     what_if: WhatIf = None
@@ -362,6 +402,8 @@ class Declared:
     links: Dict[str, LinkSettings] = field(default_factory=dict)
     what_if: dict = field(default_factory=dict)   # [what_if]: {copper_um: {layer: um}, dielectric_mm: {name: mm}}
     what_if_run: bool = False                     # never written: this is the copy of a run with the what-if
+    insulation: InsulationSettings = field(default_factory=InsulationSettings)
+    barriers: Dict[str, BarrierSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -377,6 +419,10 @@ class Declared:
         def tables(group):
             return {n: clean(s) for n, s in group.items() if clean(s)}
         optional = {k: tables(getattr(self, k)) for k in ("heatsinks", *TREE)}
+        if tables(self.barriers):
+            optional["barriers"] = tables(self.barriers)
+        if clean(self.insulation):
+            optional["insulation"] = clean(self.insulation)
         return {**{k: v for k, v in optional.items() if v},
                 **({"what_if": {k: dict(v) for k, v in self.what_if.items()}} if self.what_if else {}),
                 **({"corners": marked(dict(self.corners), self.corners_proposed)} if self.corners else {}),
@@ -447,4 +493,6 @@ def declared_from_dict(d: dict) -> Declared:
                     _run_values(run) if isinstance(run, dict) else {},
                     [k for k in _marks(Corners, corners) if k in valid],
                     **{k: {n: _make(cls, s) for n, s in d.get(k, {}).items()} for k, cls in TREE_TABLES.items()},
-                    what_if=_valid_what_if(d.get("what_if")))
+                    what_if=_valid_what_if(d.get("what_if")),
+                    insulation=_make(InsulationSettings, d.get("insulation", {})),
+                    barriers={n: _make(BarrierSettings, s) for n, s in d.get("barriers", {}).items()})

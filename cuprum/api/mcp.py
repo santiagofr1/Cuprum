@@ -141,6 +141,11 @@ def _rows(values, section):
                 for p in values["parts"]]
     if section == "heatsinks":
         return values["heatsinks"]
+    if section == "insulation":
+        declared = values["declared"]
+        shared = declared.get("insulation")
+        return ([{"name": "insulation", **shared}] if shared else []) + [
+            {"name": name, **barrier} for name, barrier in declared.get("barriers", {}).items()]
     if section == "power_tree":
         declared, tree = values["declared"], values["tree"]
         rows = [{"name": name, "table": table, **entry} for table in ("sources", "regulators", "loads", "links")
@@ -185,7 +190,7 @@ def build(session: Session) -> MCPServer:
         return out
 
     @tool
-    def get_settings(section: Literal["overview", "environment", "nets", "currents", "parts", "heatsinks", "power_tree"] = "overview",
+    def get_settings(section: Literal["overview", "environment", "nets", "currents", "parts", "heatsinks", "power_tree", "insulation"] = "overview",
                      name: Optional[str] = None, source: Optional[Literal["declared", "field", "proposed", "inferred",
                                                                           "default", "missing"]] = None,
                      offset: int = 0, limit: int = 30):
@@ -228,7 +233,7 @@ def build(session: Session) -> MCPServer:
         the tables of cuprum.toml:
         {"environment": {"ambient_c": 40}, "nets": {"+12V": {"v_max": 12}}, "parts": {"U1": {"power_w": 1.5}},
          "currents": [{"name": "motor", "net": "+12V", "injections": [{"pad": "J1.1", "amps": 2}, {"pad": "Q1.2", "amps": -2}]}]}
-        also heatsinks, corners, sources, regulators, loads, links. Amps in a case add up to 0; a case is removed with
+        also heatsinks, corners, sources, regulators, loads, links, insulation, barriers. Amps in a case add up to 0; a case is removed with
         {"name": ..., "remove": true}. base_revision (from get_settings): refuse if the file changed since."""
         view = session.patch_settings(patch, base_revision, proposed=True)
         tree = view.values["tree"]

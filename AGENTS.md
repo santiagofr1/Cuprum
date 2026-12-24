@@ -82,6 +82,8 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `regulators` | table of table | Power tree: the regulators, by reference. | Table below. |
 | `loads` | table of table | Power tree: the loads, by name. | Table below. |
 | `links` | table of table | Power tree: parts that join two nets, by reference. | Table below. |
+| `insulation` | table | what the isolation barriers share, for IEC 60664-1. | Table below. |
+| `barriers` | table of table | Isolation barriers, by name. | Table below. |
 | `accept` | list of table | Accepted findings. | Table below. |
 | `run` | table | how to run the checks. | Table below. |
 | `what_if` | table | thicknesses to try in a separate run; the runs of the real board never use them. | Table below. |
@@ -219,6 +221,31 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `ohms` | number ≥ 0 | DC resistance, Ω; absent: the Cuprum_R field, or the value of a resistor. | Datasheet: DC resistance (DCR) of a ferrite or inductor, cold resistance of a fuse, R_DS(on) of a switch. The same value can go in the symbol field `Cuprum_R`. |
 | `enabled` | true \| false | false removes a link found in the schematic. | Only to remove a link Cuprum found. |
 
+### [insulation]
+
+`proposed` may name any of these keys.
+
+| Key | Value | Meaning and unit | Where to find it |
+| --- | --- | --- | --- |
+| `pollution_degree` | `1` \| `2` \| `3` | Pollution degree around the board. | Ask the user: 1 sealed or dust free, 2 normal indoor, 3 conductive pollution or condensation. |
+| `material_group` | `I` \| `II` \| `IIIa` \| `IIIb` | Material group of the board, by its CTI. | CTI of the laminate (datasheet or fab): I from 600, II from 400, IIIa from 175, IIIb from 100. Never assume it from "FR4". |
+| `altitude_m` | number ≥ 0 and ≤ 20000 | Highest altitude the product is used at, m above sea level. | Product requirement of the user. |
+| `overvoltage_category` | `I` \| `II` \| `III` \| `IV` | Overvoltage category of the equipment. | Ask the user or the product standard: how the equipment is connected to the mains. |
+| `mains_v` | number > 0 and ≤ 1000 | Nominal voltage line to neutral of the mains that feeds the equipment, V r.m.s. | The mains the product is sold for (line to neutral): ask the user. |
+
+### [barriers.NAME]
+
+`proposed` may name any of these keys.
+
+| Key | Value | Meaning and unit | Where to find it |
+| --- | --- | --- | --- |
+| `a` (required) | list of text | Nets on one side. | `list`: nets of one side (the circuit: what the isolating parts separate). |
+| `b` (required) | list of text | Nets on the other side. | `list`: nets of the other side. |
+| `insulation` (required) | `functional` \| `basic` \| `reinforced` | Kind of insulation the barrier gives. | The user or the product standard: what protects what (`reinforced` towards what people touch). |
+| `working_v_rms` | number ≥ 0 | Working voltage across the barrier, V r.m.s.; absent: from the net voltages. | The circuit: r.m.s. voltage across the barrier in normal use. |
+| `working_v_peak` | number ≥ 0 | Peak working voltage across the barrier, V; absent: from the net voltages. | The circuit: highest repeated peak across the barrier. |
+| `transient_v` | number ≥ 0 | Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains. | Only where the circuit sets the transient (surge protection, internal source), not the mains. |
+
 ### [[accept]]
 
 | Key | Value | Meaning and unit | Where to find it |
@@ -349,6 +376,23 @@ proposed = ["theta_sa"]
 [links.FB1]
 ohms = 0.05
 proposed = ["ohms"]
+
+# isolation between the mains side and what people touch (IEC 60664-1)
+[insulation]
+pollution_degree = 2
+material_group = "IIIa"
+altitude_m = 2000
+overvoltage_category = "II"
+mains_v = 230
+proposed = ["pollution_degree", "material_group", "altitude_m", "overvoltage_category", "mains_v"]
+
+[barriers.mains]
+a = ["/L", "/N"]
+b = ["+5V", "GND"]
+insulation = "reinforced"
+working_v_rms = 250
+working_v_peak = 354
+proposed = ["a", "b", "insulation", "working_v_rms", "working_v_peak"]
 ```
 
 ## Reading the results

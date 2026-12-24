@@ -834,6 +834,14 @@
             "title": "Accept",
             "type": "array"
           },
+          "barriers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlBarrierSettings"
+            },
+            "description": "Isolation barriers, by name.",
+            "title": "Barriers",
+            "type": "object"
+          },
           "base_revision": {
             "description": "toml_revision it was read at",
             "type": "string"
@@ -859,6 +867,9 @@
             "description": "By name.",
             "title": "Heatsinks",
             "type": "object"
+          },
+          "insulation": {
+            "$ref": "#/components/schemas/TomlInsulationSettings"
           },
           "links": {
             "additionalProperties": {
@@ -3610,6 +3621,70 @@
         "title": "Accept",
         "type": "object"
       },
+      "TomlBarrierSettings": {
+        "additionalProperties": false,
+        "description": "[barriers.name]: one isolation barrier between two groups of nets.",
+        "properties": {
+          "a": {
+            "description": "Nets on one side.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "A",
+            "type": "array"
+          },
+          "b": {
+            "description": "Nets on the other side.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "B",
+            "type": "array"
+          },
+          "insulation": {
+            "description": "Kind of insulation the barrier gives.",
+            "enum": [
+              "functional",
+              "basic",
+              "reinforced"
+            ],
+            "title": "Insulation",
+            "type": "string"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "transient_v": {
+            "description": "Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains.",
+            "minimum": 0,
+            "title": "Transient V",
+            "type": "number"
+          },
+          "working_v_peak": {
+            "description": "Peak working voltage across the barrier, V; absent: from the net voltages.",
+            "minimum": 0,
+            "title": "Working V Peak",
+            "type": "number"
+          },
+          "working_v_rms": {
+            "description": "Working voltage across the barrier, V r.m.s.; absent: from the net voltages.",
+            "minimum": 0,
+            "title": "Working V Rms",
+            "type": "number"
+          }
+        },
+        "title": "BarrierSettings",
+        "type": "object"
+      },
       "TomlCorners": {
         "additionalProperties": false,
         "description": "[corners]: the worst case the checks also run with.",
@@ -3824,6 +3899,68 @@
           "amps"
         ],
         "title": "Injection",
+        "type": "object"
+      },
+      "TomlInsulationSettings": {
+        "additionalProperties": false,
+        "description": "[insulation]: what the isolation barriers share, for IEC 60664-1.",
+        "properties": {
+          "altitude_m": {
+            "description": "Highest altitude the product is used at, m above sea level.",
+            "maximum": 20000,
+            "minimum": 0,
+            "title": "Altitude M",
+            "type": "number"
+          },
+          "mains_v": {
+            "description": "Nominal voltage line to neutral of the mains that feeds the equipment, V r.m.s.",
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "title": "Mains V",
+            "type": "number"
+          },
+          "material_group": {
+            "description": "Material group of the board, by its CTI.",
+            "enum": [
+              "I",
+              "II",
+              "IIIa",
+              "IIIb"
+            ],
+            "title": "Material Group",
+            "type": "string"
+          },
+          "overvoltage_category": {
+            "description": "Overvoltage category of the equipment.",
+            "enum": [
+              "I",
+              "II",
+              "III",
+              "IV"
+            ],
+            "title": "Overvoltage Category",
+            "type": "string"
+          },
+          "pollution_degree": {
+            "description": "Pollution degree around the board.",
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Pollution Degree",
+            "type": "integer"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "InsulationSettings",
         "type": "object"
       },
       "TomlLinkSettings": {

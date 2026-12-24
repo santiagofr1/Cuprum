@@ -1,7 +1,7 @@
 """Validation of declared values before saving (messages in English, with the field path). What a value may be comes
 from the schema (model/settings.py); here is only what depends on the board or on several values."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
-                             TREE_TABLES, CopperUm, WhatIf, WhatIfCopper,
+                             TREE_TABLES, BarrierSettings, CopperUm, InsulationSettings, WhatIf, WhatIfCopper,
                              WhatIfDielectric, declared_from_dict, message, names, problem, proposable)
 
 TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
@@ -85,6 +85,9 @@ def validate(raw, ctx: Ctx):
             _fields("environment", Environment, {k: v}, err)
     _fields("corners", Corners, dict_of("corners"), err)
     _what_if(dict_of("what_if"), ctx, err)
+    _fields("insulation", InsulationSettings, dict_of("insulation"), err)
+    for name, s in dict_of("barriers").items():
+        _barrier(f"barriers.{name}", name, s, ctx, err)
     for name, s in dict_of("nets").items():
         def v_min(path, v, top=s):
             if problem(NetSettings, "v_max", top.get("v_max")) is None and v > top["v_max"]:
@@ -119,7 +122,31 @@ def validate(raw, ctx: Ctx):
     return declared_from_dict(raw), []
 
 
-REQUIRED = {"SourceSettings": ("supply", "ground", "volts"), "LoadSettings": ("supply", "ground", "amps"), "RegulatorSettings": (),
+def _barrier(p, name, s, ctx, err):
+    """One isolation barrier: its two sides are nets of the board, and no net is on both."""
+    def nets(path, v):
+        missing = [n for n in v if n not in ctx.net_names]
+        if missing:
+            err(path, f"Net '{missing[0]}' does not exist on the board")
+    if not name.strip():
+        err(p, "It needs a name")
+    _fields(p, BarrierSettings, s, err, {"a": nets, "b": nets})
+    if not isinstance(s, dict):
+        return
+    for k in REQUIRED["BarrierSettings"]:
+        if k not in s:
+            err(f"{p}.{k}", "Required")
+    rms, peak = s.get("working_v_rms"), s.get("working_v_peak")
+    if all(type(v) in (int, float) for v in (rms, peak)) and peak < rms:
+        err(f"{p}.working_v_peak", "The peak cannot be below the r.m.s. voltage")
+    sides = [s.get(k) for k in ("a", "b")]
+    if all(isinstance(x, list) and all(isinstance(n, str) for n in x) for x in sides):
+        both = sorted(set(sides[0]) & set(sides[1]))
+        if both:
+            err(f"{p}.b", f"Net '{both[0]}' is on both sides")
+
+
+REQUIRED = {"BarrierSettings": ("a", "b", "insulation"), "SourceSettings": ("supply", "ground", "volts"), "LoadSettings": ("supply", "ground", "amps"), "RegulatorSettings": (),
             "LinkSettings": ()}
 
 

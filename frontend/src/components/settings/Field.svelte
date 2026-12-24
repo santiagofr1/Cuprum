@@ -8,7 +8,7 @@
   import ProvenanceChip from "../ProvenanceChip.svelte";
   import Errors from "./Errors.svelte";
 
-  let { table, key, path, state, errorPath = "", label, disabled = false, choices = {}, placeholder = "—", oninput }: {
+  let { table, key, path, state, errorPath = "", label, disabled = false, choices = {}, placeholder = "—", optional = false, oninput }: {
     table: TableName;
     key: string;
     path: Path;
@@ -19,6 +19,8 @@
     choices?: Record<string, string>;
     placeholder?: string;
     oninput?: () => void;
+    /** A list of choices that can also say nothing. */
+    optional?: boolean;
   } = $props();
 
   // a table of values (copper_um) has its limits on each of them
@@ -51,7 +53,11 @@
 <div class={["field", { "has-err": errorPath && settings.errorsAt(errorPath).length }]} data-path={errorPath || null}
   onclick={(e) => e.stopPropagation()}>
   {#if info.enum}
-    <select aria-label={label} title={help} {disabled} {@attach pick(text)} onchange={(e) => commit(e.currentTarget.value)}>
+    <select aria-label={label} title={help} {disabled} {@attach pick(text)} onchange={(e) => {
+      const chosen = e.currentTarget.value;
+      commit(chosen === "" ? undefined : info.type === "integer" ? Number(chosen) : chosen);
+    }}>
+      {#if optional}<option value="">{placeholder}</option>{/if}
       {#each info.enum as option (option)}<option value={option}>{choices[option] ?? option}</option>{/each}
     </select>
   {:else if info.type === "boolean"}

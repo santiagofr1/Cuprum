@@ -38,7 +38,7 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
 
 ### 1 · Setup
 
-- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**.
+- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**, **Isolation**.
 - **Power tree**: four columns, Sources → Regulators → Series links → Loads. A block shows its name,
   one line of values and its provenance chip. Clicking it rings its pins on the board and fills the
   inspector with every field (value, chip, why) and the actions **Confirm values** and
@@ -49,6 +49,8 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
   pasting a range from a spreadsheet fills cells.
 - **Stackup**: cross-section to scale, copper exaggerated, every layer with thickness, material, εr,
   conductivity and provenance; "Use the board's stackup" unticked turns it into a what-if (#44, #94).
+- **Isolation**: the board and equipment values of `[insulation]`, and one box per barrier of
+  `[barriers]` (the nets of each side, kind of insulation, voltages), added and removed there (#49).
 
 ### Run (top bar)
 

@@ -54,6 +54,7 @@ class Project:
                          "lib_footprint_mismatch", "lib_footprint_issues", "starved_thermal"), toml=None):
         self.name = name
         self.outline = [tuple(p) for p in outline]       # polygon of the board edge (mm)
+        self.cutouts = []                                # polygons milled out of the board (mm)
         self.stackup = stackup                             # None: no stackup block; else {'copper_um': 70, 'board_mm': 1.6}
         self.clearance, self.via_size, self.via_drill, self.width = clearance, via[0], via[1], width
         self.edge_clearance = edge_clearance
@@ -275,6 +276,10 @@ class Project:
         for i, (a, b) in enumerate(zip(self.outline, self.outline[1:] + self.outline[:1])):
             node.append(["gr_line", ["start", *a], ["end", *b], ["stroke", ["width", 0.1], ["type", Sym("default")]],
                          ["layer", "Edge.Cuts"], ["uuid", uid(self.name, "edge", i)]])
+        for n, cut in enumerate(self.cutouts):
+            for i, (a, b) in enumerate(zip(cut, cut[1:] + cut[:1])):
+                node.append(["gr_line", ["start", *a], ["end", *b], ["stroke", ["width", 0.1], ["type", Sym("default")]],
+                             ["layer", "Edge.Cuts"], ["uuid", uid(self.name, f"cutout{n}", i)]])
         node.append(["embedded_fonts", False])
         return node
 

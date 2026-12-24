@@ -21,6 +21,40 @@
       "type": "string"
     }
   },
+  "TomlBarrierSettings": {
+    "a": {
+      "description": "Nets on one side.",
+      "type": "array"
+    },
+    "b": {
+      "description": "Nets on the other side.",
+      "type": "array"
+    },
+    "insulation": {
+      "description": "Kind of insulation the barrier gives.",
+      "enum": [
+        "functional",
+        "basic",
+        "reinforced"
+      ],
+      "type": "string"
+    },
+    "transient_v": {
+      "description": "Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "working_v_peak": {
+      "description": "Peak working voltage across the barrier, V; absent: from the net voltages.",
+      "minimum": 0,
+      "type": "number"
+    },
+    "working_v_rms": {
+      "description": "Working voltage across the barrier, V r.m.s.; absent: from the net voltages.",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
   "TomlCorners": {
     "ambient_max_c": {
       "description": "Highest ambient temperature, °C.",
@@ -140,6 +174,49 @@
     "y": {
       "description": "Board coordinate, mm.",
       "type": "number"
+    }
+  },
+  "TomlInsulationSettings": {
+    "altitude_m": {
+      "description": "Highest altitude the product is used at, m above sea level.",
+      "minimum": 0,
+      "maximum": 20000,
+      "type": "number"
+    },
+    "mains_v": {
+      "description": "Nominal voltage line to neutral of the mains that feeds the equipment, V r.m.s.",
+      "maximum": 1000,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "material_group": {
+      "description": "Material group of the board, by its CTI.",
+      "enum": [
+        "I",
+        "II",
+        "IIIa",
+        "IIIb"
+      ],
+      "type": "string"
+    },
+    "overvoltage_category": {
+      "description": "Overvoltage category of the equipment.",
+      "enum": [
+        "I",
+        "II",
+        "III",
+        "IV"
+      ],
+      "type": "string"
+    },
+    "pollution_degree": {
+      "description": "Pollution degree around the board.",
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "type": "integer"
     }
   },
   "TomlLinkSettings": {

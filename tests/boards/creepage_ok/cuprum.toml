@@ -1,0 +1,18 @@
+schema = 1
+
+[environment]
+copper_um = { "F.Cu" = 70, "B.Cu" = 70 }
+
+[insulation]
+pollution_degree = 2
+material_group = "IIIa"
+altitude_m = 2000
+overvoltage_category = "II"
+mains_v = 230
+
+[barriers.mains]
+a = ["/L"]
+b = ["/SELV"]
+insulation = "reinforced"
+working_v_rms = 250
+working_v_peak = 354

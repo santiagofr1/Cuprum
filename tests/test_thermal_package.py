@@ -3,8 +3,10 @@ import numpy as np
 import pytest
 
 from boards_common import BOARDS, copy_board, load_env, run_check
+from cuprum import calibrate
 from cuprum.checks import thermal_data as td
 from cuprum.geometry import Grid
+from cuprum.model.settings import MeasurementSettings
 from cuprum.solvers import thermal as th
 from cuprum.solvers.thermal_board import covered_by
 
@@ -80,6 +82,7 @@ def test_a_part_with_both_resistances_on_a_board(tmp_path):
     assert u1["t_junction"] > u1["t_case"] > res.ambient and "t_junction" not in u2
     b = res.balance()
     assert b["out"]["part_cases"] == pytest.approx(u1["to_air_w"]) and b["error"] < 1e-3 and abs(b["unplaced"]) < 1e-9
+    assert calibrate.predict(res, ctx.board, MeasurementSettings(temp_c=50, ref="U1"))[0] == u1["t_case"]
     found = run_check(ctx, "thermal.junction")
     row = next(r for r in found.data["rows"] if r["ref"] == "U1")
     assert row["t_junction"] == pytest.approx(u1["t_junction"]) and row["to_air_w"] == pytest.approx(u1["to_air_w"])

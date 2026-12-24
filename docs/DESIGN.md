@@ -418,7 +418,7 @@ port).
 ## Command line (cli.py, legacy.py)
 
 `cli.py` is a Typer application with one subcommand per action: `open`, `run`, `snapshot`, `report`, `resistance`, `list`,
-`validate`, `import-kipi`, `export`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
+`validate`, `import-kipi`, `export`, `calibrate`, `mcp`. Each calls `Session` and turns the answer into text; a new one is a function with
 `@app.command` (`plugin` will be a sub-application). `cli.main(argv)` returns the exit code. When the first word is not
 a command or `--help`, the arguments go to `legacy.py`, the argparse parser of the single-command forms (`cuprum [PROJECT]
 [--run|--snapshot FILE|--list|...]`), which calls the same actions. So a folder called like a command must be given as `./run` or
@@ -1000,7 +1000,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
 | Voltage | Creepage and clearance | per barrier of `[barriers]`, the paths on the outer layers against IEC 60664-1 (see "Creepage and clearance") | distance ≥ required; warn when something cannot be evaluated; info without a barrier |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers of a bare board B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) ; an assembled board (`[environment] assembly`) has its own columns, see "Assembled board" | meets table |
-| Thermal | Coupled heat map | per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and per-cell h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
+| Thermal | Coupled heat map | compares `[measurements]` (see "Calibration"). Per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and per-cell h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
 | Thermal | Junction | parts heating the board: board temperature under the part + P·θjb, or the junction of the two-resistor model when θjc is given too (see thermal.py); without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
 | Parts | Resistor power | P (declared or I²R of the scenario) vs rating (field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
@@ -1338,6 +1338,25 @@ columns, high frequencies, coatings, component bodies and packages, and IEC 6236
   The temperature map overlay is shared by all layers of a scenario (ambient to hottest point, dark blue → red →
   yellow, in °C); the check result data holds `scenarios: {name: {parts, h, balance_error, loss_pass1_w, …}}`, which
   the form reads back.
+
+## Calibration with measured temperatures (calibrate.py)
+
+`[measurements.NAME]` (Setup, tab Environment) is one temperature read on the real board in steady state: `temp_c` at `x`, `y` on an
+outer `layer`, or with `ref` on top of a part that is solved as two resistors (compared with its case temperature), with optionally
+the `ambient_c` of that moment, the `scenario` that was running and the `source` (instrument, date). The thermal map compares
+every one in the nominal run ("measured 61 °C, computed 58 °C"; rows in `data.scenarios.NAME.measurements`), as rises over the
+ambient when the run's ambient is not that of the measurement; a point off the board, an unknown scenario or a part without a
+case temperature is a warning. The worst case run has no measurements, and its result keeps the nominal comparisons.
+
+`cuprum calibrate PROJECT [--emissivity] [--write]` fits `convection_factor` (multiplies both convection correlations, cells and
+cases) and with `--emissivity` the emissivity: least squares on the computed minus measured temperatures, one thermal solve per
+scenario and ambient for every trial, factor bounded to 0.2 - 5. It refuses to be written when the points hardly depend on a
+parameter, when both move the points alike (cosine of the Jacobian columns above 0.99) or when a fit ends at its bound.
+`--write` puts the values and `calibration_source` (date, points, rms before and after) in `[environment]` as proposed. The fit
+puts every error of the model into these numbers: a wrong part power comes out as a convection factor. No thermal camera
+image is read: a colour picture does not carry temperatures, and raw camera files need the vendor's format, the emissivity of
+each surface and an alignment with the board; type the camera's spot readings as measurements instead. Tested only with
+synthetic measurements (the solve itself with other coefficients, plus noise), not against a real board.
 
 ## Point to point resistance (resistance.py)
 

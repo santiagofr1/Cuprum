@@ -5,9 +5,11 @@ import numpy as np
 from shapely.geometry import Point
 
 from ..config import is_heatsinked
+from ..model.settings import source_of
 from . import Check, Finding, Result, filters, fmt, register, worst_status
 from .context import MISSING_TEXT
 from .maps import overlay
+from .. import calibrate
 from .thermal_data import Outcome, n_vias_needed, outcome, pad_center, part_rows, sink_rows
 
 HEAT_STOPS = [(0.0, "#1b2a6b"), (0.5, "#d7263d"), (1.0, "#ffe14d")]
@@ -122,10 +124,38 @@ def _balance_findings(findings, tag, b, status):
     return "warn" if flagged and status == "pass" else status
 
 
+def _measured(ctx, scenario, tag, res):
+    """(row, finding) of every measurement of a scenario: measured against calculated. row None: it could not be compared."""
+    for name, point in ctx.declared.measurements.items():
+        if (point.scenario or "main") != scenario:
+            continue
+        try:
+            computed, where = calibrate.predict(res, ctx.board, point)
+        except ValueError as e:
+            yield None, Finding("warning", f"{tag}Measurement {name}: {e}", {}, [], {"measured": name})
+            continue
+        ambient = point.ambient_c if point.ambient_c is not None else res.ambient
+        computed += ambient - res.ambient               # compared as rises over the air of each
+        difference = computed - point.temp_c
+        text = (f"{tag}Measurement {name}: measured {fmt(point.temp_c, 4)} °C, computed {fmt(computed, 4)} °C "
+                f"({difference:+.1f} K) at {fmt(ambient, 3)} °C ambient")
+        row = {"name": name, "measured_c": point.temp_c, "computed_c": computed, "difference_k": difference, "ambient_c": ambient}
+        prov = [ctx.prov(f"measurement {name}" + (f" ({point.source})" if point.source else ""),
+                         source_of(point, "temp_c")), ctx.env_prov("convection_factor", "convection factor"),
+                ctx.env_prov("emissivity", "emissivity")]
+        yield row, Finding("info", text, where, prov, {"measured": name, **row})
+
+
 def _map(ctx):
     findings, overlays, data, status = [], [], {}, "pass"
     rise_c = ctx.env("copper_rise_c")
     worst, n_parts, watts = None, 0, 0.0
+    compared, known = [], ctx.scenarios()
+    for name, point in ctx.declared.measurements.items():
+        if (point.scenario or "main") not in known:
+            findings.append(Finding("warning", f"Measurement {name}: there is no scenario '{point.scenario or 'main'}'",
+                                    {}, [], {"measured": name}))
+            status = "warn"
     for name in ctx.scenarios():
         o = outcome(ctx, name)
         tag = _tag(ctx, name)
@@ -172,6 +202,13 @@ def _map(ctx):
         for w in res.warnings:
             findings.append(Finding("warning", f"{tag}{w}"))
             status = "warn" if status == "pass" else status
+        for row, finding in _measured(ctx, name, tag, res):
+            findings.append(finding)
+            if row:
+                compared.append(row)
+                data[name].setdefault("measurements", []).append(row)
+            elif status == "pass":
+                status = "warn"
         findings += _missing_findings(ctx, o)
         overlays += _overlays(res)
     note, warnings = _off_map(ctx)
@@ -181,6 +218,10 @@ def _map(ctx):
     summary = ((f"copper self-heating +{fmt(worst, 3)} K (limit {fmt(rise_c)} K); " if worst is not None else "")
                + (f"hottest part {fmt(best, 4)} °C" if best else "no part heat") + f"; {fmt(watts, 3)} W into the board"
                + (f"; {note}" if note else ""))
+    if compared:
+        far = max(compared, key=lambda r: abs(r["difference_k"]))
+        summary += (f"; {len(compared)} measured point{'' if len(compared) == 1 else 's'}, largest difference "
+                    f"{far['difference_k']:+.1f} K ({far['name']})")
     return Result(status, summary, findings, overlays, {"scenarios": data})
 
 
@@ -364,7 +405,8 @@ def _via_parts(ctx):
 
 SOLVED = ("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "settings.stackup", "thermal")
 register(
-    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED, "slow", corners=True),
+    Check("thermal.map", "Thermal", "Coupled heat map", ["heat"], _map, _map_without, SOLVED + ("settings.measurements",),
+          "slow", corners=True),
     Check("thermal.junction", "Thermal", "Junction", ["heat"], _junction, _junction_without, SOLVED, corners=True,
           scope=filters.parts(_junction_parts)),
     Check("thermal.vias", "Thermal", "Thermal vias", ["heat"], _vias, inputs=SOLVED, corners=True, scope=filters.parts(_via_parts)),

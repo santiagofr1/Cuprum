@@ -132,6 +132,16 @@
       ],
       "type": "string"
     },
+    "calibration_source": {
+      "description": "Where the convection factor and emissivity come from: the fit or the measurement behind them.",
+      "type": "string"
+    },
+    "convection_factor": {
+      "description": "Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.",
+      "minimum": 0.1,
+      "maximum": 10,
+      "type": "number"
+    },
     "copper_rise_c": {
       "description": "Allowed temperature rise of the copper over ambient, °C.",
       "minimum": 0,
@@ -145,6 +155,12 @@
         "exclusiveMinimum": 0,
         "type": "number"
       }
+    },
+    "emissivity": {
+      "description": "Emissivity of the board and the part cases, 0 to 1 (no unit).",
+      "minimum": 0,
+      "maximum": 1,
+      "type": "number"
     },
     "fab": {
       "description": "Manufacturing rule set.",
@@ -318,6 +334,41 @@
     "v_min": {
       "description": "Lowest voltage the load works with, between its supply and ground pads, V.",
       "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "TomlMeasurementSettings": {
+    "ambient_c": {
+      "description": "Air temperature while measuring, °C; absent: [environment] ambient_c.",
+      "minimum": -100,
+      "type": "number"
+    },
+    "layer": {
+      "description": "Outer copper layer of the side measured.",
+      "type": "string"
+    },
+    "ref": {
+      "description": "Instead of x, y and layer: the part whose case top was measured (two-resistor parts).",
+      "type": "string"
+    },
+    "scenario": {
+      "description": "The scenario the board was running; absent: main.",
+      "type": "string"
+    },
+    "source": {
+      "description": "How it was measured: instrument, date.",
+      "type": "string"
+    },
+    "temp_c": {
+      "description": "Measured temperature, °C.",
+      "type": "number"
+    },
+    "x": {
+      "description": "Board coordinate, mm.",
+      "type": "number"
+    },
+    "y": {
+      "description": "Board coordinate, mm.",
       "type": "number"
     }
   },

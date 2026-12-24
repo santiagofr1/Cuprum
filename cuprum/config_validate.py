@@ -2,7 +2,7 @@
 from the schema (model/settings.py); here is only what depends on the board or on several values."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
                              TREE_TABLES, BarrierSettings, CopperUm, FilterSettings, InsulationSettings, WhatIf, WhatIfCopper,
-                             WhatIfDielectric, declared_from_dict, message, names, problem, proposable)
+                             WhatIfDielectric, MeasurementSettings, declared_from_dict, message, names, problem, proposable)
 
 TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
 
@@ -121,12 +121,35 @@ def validate(raw, ctx: Ctx):
         if not name.strip():
             err(f"heatsinks.{name}", "The heatsink needs a name")
         _fields(f"heatsinks.{name}", HeatsinkSettings, s, err)
+    for name, s in dict_of("measurements").items():
+        _measurement(f"measurements.{name}", name, s, ctx, err)
     for key, cls in TREE_TABLES.items():
         for name, s in dict_of(key).items():
             _element(f"{key}.{name}", cls, name, s, ctx, err)
     if errs:
         return None, errs
     return declared_from_dict(raw), []
+
+
+def _measurement(p, name, s, ctx, err):
+    """One measured temperature: at x, y on a layer of the board, or on top of a part."""
+    def layer(path, v):
+        if v not in ctx.layers:
+            err(path, f"Layer {v} does not exist")
+
+    def ref(path, v):
+        if ctx.refs is not None and v not in ctx.refs:
+            err(path, f"Part {v} does not exist")
+    if not name.strip():
+        err(p, "It needs a name")
+    _fields(p, MeasurementSettings, s, err, {"layer": layer, "ref": ref})
+    if not isinstance(s, dict):
+        return
+    if s.get("temp_c") is None:
+        err(f"{p}.temp_c", "The measured temperature is missing")
+    point = [k for k in ("x", "y", "layer") if s.get(k) is not None]
+    if (s.get("ref") is None) != (len(point) == 3) or (s.get("ref") is not None and point):
+        err(p, "Give either a part (ref) or a point (x, y and layer)")
 
 
 def _filter(check_id, s, checks, err):

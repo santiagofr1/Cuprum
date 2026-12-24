@@ -76,6 +76,7 @@ def _view(declared) -> dict:
             **{k: {n: d[k][n] for n in sorted(d.get(k, {}))} for k in ("heatsinks", *TREE)},
             "insulation": d.get("insulation", {}), "barriers": {n: d["barriers"][n] for n in sorted(d.get("barriers", {}))},
             "filters": {n: d["filters"][n] for n in sorted(d.get("filters", {}))},
+            "measurements": {n: d["measurements"][n] for n in sorted(d.get("measurements", {}))},
             "accept": declared.accepted, "run": run, "what_if": d.get("what_if", {})}
 
 
@@ -357,7 +358,7 @@ def edit(text, declared) -> str:
         for n in dict.fromkeys([*old[group], *new[group]]):
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("currents", old["currents"], new["currents"], lambda c: c.get("name"))
-    for group in ("parts", "heatsinks", *TREE, "barriers", "filters"):
+    for group in ("parts", "heatsinks", *TREE, "barriers", "filters", "measurements"):
         for n in dict.fromkeys([*old[group], *new[group]]):
             file.table((group, n), old[group].get(n, {}), new[group].get(n, {}))
     file.entries("accept", old["accept"], new["accept"], lambda a: sorted((k, repr(v)) for k, v in a.items()))

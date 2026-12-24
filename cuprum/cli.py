@@ -327,6 +327,39 @@ def resistance(session, a, b):
     return OK
 
 
+def calibrate_board(session, emissivity, write):
+    """Fit the thermal model to the measured temperatures of cuprum.toml and print it; `write` keeps it there."""
+    from . import calibrate
+    from .runner import make_context
+    try:
+        session.load(cache=True)
+        ctx = make_context(session.project, session.state.run_input())
+        found = calibrate.fit(ctx, emissivity)
+    except ValueError as e:
+        raise Failure(str(e)) from None
+    except Exception as e:  # a board that cannot be read
+        raise Failure(f"could not load {session.project.pcb}: {e}") from None
+    print(f"{'measurement':<20} {'measured':>9} {'before':>9} {'fitted':>9}  (°C)")
+    for r in found["rows"]:
+        print(f"{r['name']:<20} {r['measured_c']:>9.1f} {r['before_c']:>9.1f} {r['after_c']:>9.1f}")
+    print(f"rms difference: {found['rms_before_k']:.2f} K before, {found['rms_after_k']:.2f} K fitted")
+    print(f"convection_factor = {found['convection_factor']:.3f}, emissivity = {found['emissivity']:.3f}"
+          f" (fitted: {', '.join(found['fitted'])})")
+    for problem in found["problems"]:
+        print(f"not to be trusted: {problem}")
+    if found["problems"]:
+        return FINDINGS
+    if write:
+        try:
+            calibrate.write(session.project, found)
+        except (ValueError, OSError) as e:
+            raise Failure(str(e)) from None
+        print("written to cuprum.toml as proposed values")
+    else:
+        print("nothing written (--write keeps it in cuprum.toml)")
+    return OK
+
+
 def list_board(session):
     """The board as JSON. Writes nothing."""
     with only_document():
@@ -438,6 +471,15 @@ def run_command(project: Project,
                 watch: Annotated[bool, typer.Option("--watch", help="run again after every save of the board or schematic, until Ctrl-C")] = False):
     """Run the checks, write the results and the report."""
     _with_project(run_checks, project, only, skip, mode, jobs, fmt, output, fail_on, watch)
+
+
+@app.command("calibrate")
+def calibrate_command(project: Project,
+                      emissivity: Annotated[bool, typer.Option("--emissivity", help="fit the emissivity too (needs points at "
+                                            "different temperatures)")] = False,
+                      write: Annotated[bool, typer.Option("--write", help="keep the fit in cuprum.toml, marked as proposed")] = False):
+    """Fit the thermal model to temperatures measured on the board ([measurements])."""
+    _with_project(calibrate_board, project, emissivity, write)
 
 
 @app.command("trust")

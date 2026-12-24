@@ -192,6 +192,9 @@ class Environment(Model):
     sense_area_mm: NumberValue
     return_offset_mv: NumberValue
     return_offset_pct: NumberValue
+    convection_factor: NumberValue
+    emissivity: NumberValue
+    calibration_source: TextValue
 
 
 class Corners(Model):

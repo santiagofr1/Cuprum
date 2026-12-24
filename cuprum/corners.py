@@ -30,6 +30,7 @@ def worst_case(declared, merged):
     if (c["copper_tolerance_pct"], hottest, c["current_factor"], c["resistivity_factor"]) == (0, ambient, 1, 1):
         return None
     d = copy.deepcopy(declared)
+    d.measurements = {}                 # they were taken on the real board: compared with the nominal run only
     d.environment.ambient_c = hottest
     if c["copper_tolerance_pct"]:
         d.environment.copper_um = {s["layer"]: round(s["copper_um"]["value"] * (1 - c["copper_tolerance_pct"] / 100), 3) for s in merged["stackup"]}
@@ -50,6 +51,8 @@ def combine(nominal, worst, source="declared"):
         else (nominal, worst, ("nominal", "worst case"))
     tag = {"what": names[0], "source": source}
     findings = [Finding(f.severity, f.message, f.where, [*f.provenance, tag], f.data) for f in use.findings]
+    if use is worst:
+        findings += [f for f in nominal.findings if "measured" in f.data]
     data = dict(use.data, corners={"nominal": {"status": nominal.status, "summary": nominal.summary},
                                    "worst": {"status": worst.status, "summary": worst.summary}})
     return replace(use, summary=f"{use.summary} [{names[0]}; {names[1]}: {other.status}, {other.summary}]", findings=findings, data=data)

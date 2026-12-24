@@ -108,6 +108,12 @@ class Environment:
                            _FINITE_MIN, ge=0) = None
     return_offset_pct: _num("The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies.",
                             _FINITE_MIN, ge=0) = None
+    convection_factor: _num("Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.",
+                            "Must be between {ge} and {le}", "Must be between {ge} and {le}", ge=0.1, le=10) = None
+    emissivity: _num("Emissivity of the board and the part cases, 0 to 1 (no unit).", "Must be between {ge} and {le}",
+                     "Must be between {ge} and {le}", ge=0, le=1) = None
+    calibration_source: _text("Where the convection factor and emissivity come from: the fit or the measurement behind them.",
+                              "Must be text") = None
     proposed: Proposed = _proposed()
 
 
@@ -187,6 +193,22 @@ class HeatsinkSettings:
     """[heatsinks.name]: one heatsink."""
     __pydantic_config__ = _table
     theta_sa: _num("Thermal resistance heatsink to ambient, K/W, with the airflow there is.", _FINITE_MIN, ge=0) = None
+    proposed: Proposed = _proposed()
+
+
+@dataclass
+class MeasurementSettings:
+    """[measurements.name]: one temperature measured on the real board, at a point of it or on top of a part."""
+    __pydantic_config__ = _table
+    temp_c: _num("Measured temperature, °C.", _FINITE) = None
+    x: _num("Board coordinate, mm.", _FINITE) = None
+    y: _num("Board coordinate, mm.", _FINITE) = None
+    layer: _text("Outer copper layer of the side measured.", "Must be a layer of the board") = None
+    ref: _text("Instead of x, y and layer: the part whose case top was measured (two-resistor parts).",
+               "Must be a part of the board") = None
+    ambient_c: _num("Air temperature while measuring, °C; absent: [environment] ambient_c.", _FINITE, "Must be ≥ {ge}", ge=-100) = None
+    scenario: _text("The scenario the board was running; absent: main.", "The scenario needs a name", pattern=r"\S") = None
+    source: _text("How it was measured: instrument, date.", "Must be text") = None
     proposed: Proposed = _proposed()
 
 
@@ -344,6 +366,7 @@ class Settings:
     insulation: InsulationSettings = None
     barriers: Annotated[Dict[str, BarrierSettings], Field(description="Isolation barriers, by name.")] = None
     filters: Annotated[Dict[str, FilterSettings], Field(description="Which nets and parts each check judges, by check id.")] = None
+    measurements: Annotated[Dict[str, MeasurementSettings], Field(description="Temperatures measured on the real board, by name.")] = None
     accept: Annotated[List[Accept], Field(description="Accepted findings.")] = None
     run: RunSettings = None
     what_if: WhatIf = None
@@ -437,6 +460,7 @@ class Declared:
     insulation: InsulationSettings = field(default_factory=InsulationSettings)
     barriers: Dict[str, BarrierSettings] = field(default_factory=dict)
     filters: Dict[str, FilterSettings] = field(default_factory=dict)
+    measurements: Dict[str, MeasurementSettings] = field(default_factory=dict)
 
     def to_dict(self):
         def clean(o):
@@ -454,6 +478,8 @@ class Declared:
         optional = {k: tables(getattr(self, k)) for k in ("heatsinks", *TREE)}
         if tables(self.barriers):
             optional["barriers"] = tables(self.barriers)
+        if tables(self.measurements):
+            optional["measurements"] = tables(self.measurements)
         if tables(self.filters):
             optional["filters"] = tables(self.filters)
         if clean(self.insulation):
@@ -537,4 +563,5 @@ def declared_from_dict(d: dict) -> Declared:
                     what_if=_valid_what_if(d.get("what_if")),
                     insulation=_make(InsulationSettings, d.get("insulation", {})),
                     barriers={n: _make(BarrierSettings, s) for n, s in d.get("barriers", {}).items()},
-                    filters={n: _make_filter(s) for n, s in d.get("filters", {}).items()})
+                    filters={n: _make_filter(s) for n, s in d.get("filters", {}).items()},
+                    measurements={n: _make(MeasurementSettings, s) for n, s in d.get("measurements", {}).items()})

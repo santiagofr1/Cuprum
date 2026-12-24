@@ -989,6 +989,13 @@ export interface components {
                 [key: string]: components["schemas"]["TomlLoadSettings"];
             };
             /**
+             * Measurements
+             * @description Temperatures measured on the real board, by name.
+             */
+            measurements?: {
+                [key: string]: components["schemas"]["TomlMeasurementSettings"];
+            };
+            /**
              * Nets
              * @description By net name.
              */
@@ -1093,7 +1100,10 @@ export interface components {
             airflow: components["schemas"]["TextValue"];
             ambient_c: components["schemas"]["NumberValue"];
             assembly: components["schemas"]["TextValue"];
+            calibration_source: components["schemas"]["TextValue"];
+            convection_factor: components["schemas"]["NumberValue"];
             copper_rise_c: components["schemas"]["NumberValue"];
+            emissivity: components["schemas"]["NumberValue"];
             fab: components["schemas"]["TextValue"];
             pair_mismatch_mm: components["schemas"]["NumberValue"];
             pair_uncoupled_mm: components["schemas"]["NumberValue"];
@@ -2117,6 +2127,16 @@ export interface components {
              */
             assembly?: "bare" | "assembled" | "assembled_coated";
             /**
+             * Calibration Source
+             * @description Where the convection factor and emissivity come from: the fit or the measurement behind them.
+             */
+            calibration_source?: string;
+            /**
+             * Convection Factor
+             * @description Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.
+             */
+            convection_factor?: number;
+            /**
              * Copper Rise C
              * @description Allowed temperature rise of the copper over ambient, °C.
              */
@@ -2128,6 +2148,11 @@ export interface components {
             copper_um?: {
                 [key: string]: number;
             };
+            /**
+             * Emissivity
+             * @description Emissivity of the board and the part cases, 0 to 1 (no unit).
+             */
+            emissivity?: number;
             /**
              * Fab
              * @description Manufacturing rule set.
@@ -2355,6 +2380,57 @@ export interface components {
              * @description Lowest voltage the load works with, between its supply and ground pads, V.
              */
             v_min?: number;
+        };
+        /**
+         * MeasurementSettings
+         * @description [measurements.name]: one temperature measured on the real board, at a point of it or on top of a part.
+         */
+        TomlMeasurementSettings: {
+            /**
+             * Ambient C
+             * @description Air temperature while measuring, °C; absent: [environment] ambient_c.
+             */
+            ambient_c?: number;
+            /**
+             * Layer
+             * @description Outer copper layer of the side measured.
+             */
+            layer?: string;
+            /**
+             * Proposed
+             * @description Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.
+             */
+            proposed?: string[];
+            /**
+             * Ref
+             * @description Instead of x, y and layer: the part whose case top was measured (two-resistor parts).
+             */
+            ref?: string;
+            /**
+             * Scenario
+             * @description The scenario the board was running; absent: main.
+             */
+            scenario?: string;
+            /**
+             * Source
+             * @description How it was measured: instrument, date.
+             */
+            source?: string;
+            /**
+             * Temp C
+             * @description Measured temperature, °C.
+             */
+            temp_c?: number;
+            /**
+             * X
+             * @description Board coordinate, mm.
+             */
+            x?: number;
+            /**
+             * Y
+             * @description Board coordinate, mm.
+             */
+            y?: number;
         };
         /**
          * NetSettings

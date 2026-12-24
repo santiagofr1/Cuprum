@@ -16,7 +16,8 @@ END = "<!-- end of keys -->"
 # (table in the file, class of the schema)
 TABLES = [("top level", "Settings"), ("[environment]", "Environment"), ("[corners]", "Corners"), ('[nets."NAME"]', "NetSettings"),
           ("[[currents]]", "CurrentCase"), ("one of `injections`", "Injection"), ("[parts.REF]", "PartSettings"),
-          ("[heatsinks.NAME]", "HeatsinkSettings"), ("[sources.NAME]", "SourceSettings"),
+          ("[heatsinks.NAME]", "HeatsinkSettings"), ("[measurements.NAME]", "MeasurementSettings"),
+          ("[sources.NAME]", "SourceSettings"),
           ("[regulators.REF]", "RegulatorSettings"), ("[loads.NAME]", "LoadSettings"), ("[links.REF]", "LinkSettings"),
           ("[insulation]", "InsulationSettings"),
           ("[barriers.NAME]", "BarrierSettings"), ('[filters."CHECK.ID"]', "FilterSettings"), ("[[accept]]", "Accept"), ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
@@ -26,13 +27,16 @@ _LIST = "`list`: the pads of the net."
 WHERE = {
     "Settings": {
         "schema": "Write 1.", "environment": "Table below.", "corners": "Table below.", "nets": "Table below.",
-        "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "sources": "Table below.",
+        "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "measurements": "Table below.", "sources": "Table below.",
         "regulators": "Table below.", "loads": "Table below.", "links": "Table below.", "accept": "Table below.",
         "run": "Table below.", "what_if": "Table below.", "filters": "Table below.", "insulation": "Table below.", "barriers": "Table below.",
     },
     "Environment": {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
         "copper_rise_c": "Design requirement of the user; 10 when nobody says.",
+        "convection_factor": "`cuprum calibrate --write`, from measurements of the user; 1 without them. Never made up.",
+        "emissivity": "`cuprum calibrate --emissivity`, or a measurement or datasheet of the surface; 0.9 when nobody says.",
+        "calibration_source": "`cuprum calibrate` writes it; or what the two values above were taken from.",
         "fab": "Who manufactures the board: ask the user.",
         "assembly": "Ask the user whether the clearances must hold with the parts soldered, and whether the assembly gets a "
                     "conformal coating; bare when nobody says.",
@@ -83,6 +87,13 @@ WHERE = {
         "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve.",
     },
     "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is."},
+    "MeasurementSettings": {
+        "temp_c": "The user's measurement (thermocouple or thermal camera spot), in steady state. Never made up.",
+        "x": "Where the sensor was: board coordinate from the board file.", "y": "As `x`.",
+        "layer": "`list`: the outer layer of the side measured.", "ref": "The part the sensor sat on.",
+        "ambient_c": "The user: the air temperature during the measurement.", "scenario": "The scenario of the cases or loads that ran.",
+        "source": "The user: instrument and date.",
+    },
     "SourceSettings": {
         "supply": "`list`: pads of the input connector.", "ground": "`list`: ground pads of the input connector.",
         "volts": "What the user connects there (net name, connector label, requirement).",

@@ -198,7 +198,8 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
     """Solve one scenario.
 
     sources: {ref: watts} heat that goes into the board; cases: the scenario's cases; dc_solve(case, temperature=None)
-    returns a DCResult (ValueError when a case cannot be solved); env: {ambient, airflow, speed}.
+    returns a DCResult (ValueError when a case cannot be solved); env: {ambient, airflow, speed} and optionally
+    convection_factor and emissivity.
     packages: {ref: {theta_jb, theta_jc, box (x0, y0, x1, y1 of the body, or None), side}} of the sources that are solved as
     two-resistor packages; the others put all their heat into the board under their pads.
     """
@@ -211,7 +212,8 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
     L = len(stack.names)
     model = th.Model(grid.step, inside, [stack.copper_um[n] * 1e-6 for n in stack.names], fill, list(stack.gaps_mm),
                     board_mm * 1e-3 / L, [np.zeros(inside.shape) for _ in range(L)], env["ambient"], env["airflow"],
-                    env["speed"], board_vias(board, grid, stack), vertical_scale)
+                    env["speed"], board_vias(board, grid, stack), vertical_scale,
+                    conv_factor=env.get("convection_factor", 1.0), emissivity=env.get("emissivity", th.EMISSIVITY))
     res = ThermalResult(name, env["ambient"], grid.step, grid.x0, grid.y0, list(stack.names), {}, None, inside)
     cells = {}
     for ref, w in sources.items():

@@ -48,6 +48,7 @@ These captures come from a real two-layer board: an electronic load with two MOS
 ./cuprum.sh resistance <project> J1.1 R2.2   # resistance of the copper between two pads or points of a net
 ./cuprum.sh list <project>                   # nets, pads, parts and inferred values as JSON
 ./cuprum.sh validate <project>               # check cuprum.toml
+./cuprum.sh calibrate <project> [--write]    # fit the thermal model to temperatures measured on the board
 ./cuprum.sh bug-report <project>             # zip of logs, versions and cuprum.toml to attach to an issue
 ./cuprum.sh import-kipi <project> board.kipi-setup.yml  # power tree of a KiPI setup into cuprum.toml, as proposed values
 ```

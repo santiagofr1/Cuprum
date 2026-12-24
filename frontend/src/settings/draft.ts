@@ -30,6 +30,7 @@ export interface Draft {
   currents: Case[];
   parts: Record<string, Table>;
   heatsinks: Record<string, Table>;
+  measurements: Record<string, Table>;
   sources: Record<string, Table>;
   regulators: Record<string, Table>;
   loads: Record<string, Table>;
@@ -86,7 +87,7 @@ function keepMarks<T extends object>(out: T, src: { proposed?: string[] } | unde
 export function normalize(d: Partial<Draft>): Draft {
   const out: Draft = {
     environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
-    sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
+    measurements: {}, sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
   };
   for (const [k, v] of Object.entries(d.environment || {})) {
     if (!given(v) || k === "proposed") continue;
@@ -118,6 +119,11 @@ export function normalize(d: Partial<Draft>): Draft {
     const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
     out.barriers[name] = keepMarks(f, s);
   }
+  for (const [name, s] of Object.entries(d.measurements || {})) {
+    // one without values is still there: saving says what it needs
+    const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
+    out.measurements[name] = keepMarks(f, s);
+  }
   for (const [id, s] of Object.entries(d.filters || {})) {
     const f: Table = {};
     for (const side of ["include", "exclude"] as const) {
@@ -148,7 +154,7 @@ export function isDirty(draft: Draft, declared: unknown): boolean {
 export function saveBody(draft: Draft, declared: unknown): Partial<Draft> {
   const out: Partial<Draft> = normalize(draft);
   const loaded = normalize(declared as Partial<Draft>);
-  for (const key of [...TREE, "insulation", "barriers", "filters"] as const) if (canon(out[key]) === canon(loaded[key])) delete out[key];
+  for (const key of [...TREE, "insulation", "barriers", "filters", "measurements"] as const) if (canon(out[key]) === canon(loaded[key])) delete out[key];
   // as the tables of the tree: sent only when it changed, {} when it was cleared
   if (canon(out.what_if) === canon(loaded.what_if)) delete out.what_if;
   else out.what_if ??= {};
@@ -276,6 +282,7 @@ export const P = {
   load: (n: string, k: string) => `loads.${n}.${k}`,
   insulation: (k: string) => `insulation.${k}`,
   barrier: (n: string, k: string) => `barriers.${n}.${k}`,
+  measurement: (n: string, k: string) => `measurements.${n}.${k}`,
   filterTable: (id: string) => `filters."${id}"`,
   filter: (id: string, k: string) => `filters."${id}".${k}`,
   cur: (i: number, rest = "") => `currents[${i}]${rest}`,

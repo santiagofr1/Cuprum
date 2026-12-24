@@ -922,6 +922,14 @@
             "title": "Loads",
             "type": "object"
           },
+          "measurements": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlMeasurementSettings"
+            },
+            "description": "Temperatures measured on the real board, by name.",
+            "title": "Measurements",
+            "type": "object"
+          },
           "nets": {
             "additionalProperties": {
               "$ref": "#/components/schemas/TomlNetSettings"
@@ -1151,7 +1159,16 @@
           "assembly": {
             "$ref": "#/components/schemas/TextValue"
           },
+          "calibration_source": {
+            "$ref": "#/components/schemas/TextValue"
+          },
+          "convection_factor": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
           "copper_rise_c": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "emissivity": {
             "$ref": "#/components/schemas/NumberValue"
           },
           "fab": {
@@ -1196,7 +1213,10 @@
           "pair_uncoupled_mm",
           "sense_area_mm",
           "return_offset_mv",
-          "return_offset_pct"
+          "return_offset_pct",
+          "convection_factor",
+          "emissivity",
+          "calibration_source"
         ],
         "title": "Environment",
         "type": "object"
@@ -4020,6 +4040,18 @@
             "title": "Assembly",
             "type": "string"
           },
+          "calibration_source": {
+            "description": "Where the convection factor and emissivity come from: the fit or the measurement behind them.",
+            "title": "Calibration Source",
+            "type": "string"
+          },
+          "convection_factor": {
+            "description": "Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`.",
+            "maximum": 10,
+            "minimum": 0.1,
+            "title": "Convection Factor",
+            "type": "number"
+          },
           "copper_rise_c": {
             "description": "Allowed temperature rise of the copper over ambient, \u00b0C.",
             "minimum": 0,
@@ -4035,6 +4067,13 @@
             "description": "Copper thickness by layer name, \u00b5m; overrides the stackup.",
             "title": "Copper Um",
             "type": "object"
+          },
+          "emissivity": {
+            "description": "Emissivity of the board and the part cases, 0 to 1 (no unit).",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Emissivity",
+            "type": "number"
           },
           "fab": {
             "description": "Manufacturing rule set.",
@@ -4374,6 +4413,64 @@
           }
         },
         "title": "LoadSettings",
+        "type": "object"
+      },
+      "TomlMeasurementSettings": {
+        "additionalProperties": false,
+        "description": "[measurements.name]: one temperature measured on the real board, at a point of it or on top of a part.",
+        "properties": {
+          "ambient_c": {
+            "description": "Air temperature while measuring, \u00b0C; absent: [environment] ambient_c.",
+            "minimum": -100,
+            "title": "Ambient C",
+            "type": "number"
+          },
+          "layer": {
+            "description": "Outer copper layer of the side measured.",
+            "title": "Layer",
+            "type": "string"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "ref": {
+            "description": "Instead of x, y and layer: the part whose case top was measured (two-resistor parts).",
+            "title": "Ref",
+            "type": "string"
+          },
+          "scenario": {
+            "description": "The scenario the board was running; absent: main.",
+            "pattern": "\\S",
+            "title": "Scenario",
+            "type": "string"
+          },
+          "source": {
+            "description": "How it was measured: instrument, date.",
+            "title": "Source",
+            "type": "string"
+          },
+          "temp_c": {
+            "description": "Measured temperature, \u00b0C.",
+            "title": "Temp C",
+            "type": "number"
+          },
+          "x": {
+            "description": "Board coordinate, mm.",
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "Board coordinate, mm.",
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "title": "MeasurementSettings",
         "type": "object"
       },
       "TomlNetSettings": {

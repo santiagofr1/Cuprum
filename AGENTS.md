@@ -87,6 +87,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `insulation` | table | what the isolation barriers share, for IEC 60664-1. | Table below. |
 | `barriers` | table of table | Isolation barriers, by name. | Table below. |
 | `filters` | table of table | Which nets and parts each check judges, by check id. | Table below. |
+| `measurements` | table of table | Temperatures measured on the real board, by name. | Table below. |
 | `accept` | list of table | Accepted findings. | Table below. |
 | `run` | table | how to run the checks. | Table below. |
 | `what_if` | table | thicknesses to try in a separate run; the runs of the real board never use them. | Table below. |
@@ -112,6 +113,9 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `sense_area_mm` | number ≥ 0 | Margin around the analog nets and their parts that makes the sensing area, mm. | Design rule of the user; 2 when nobody says (Cuprum's own choice). |
 | `return_offset_mv` | number ≥ 0 | Largest voltage the power return may put between the grounds of two sensing parts, mV. | Error budget of the measurement (resolution of the ADC, offset of the amplifier); 10 when nobody says (Cuprum's own choice). |
 | `return_offset_pct` | number ≥ 0 | The same limit as a percentage of the smallest signal on a shunt, %; the stricter one applies. | Accuracy wanted of the current measurement; 1 when nobody says (Cuprum's own choice). |
+| `convection_factor` | number ≥ 0.1 and ≤ 10 | Factor on the convection correlations of the thermal solve (no unit); fitted by `cuprum calibrate`. | `cuprum calibrate --write`, from measurements of the user; 1 without them. Never made up. |
+| `emissivity` | number ≥ 0 and ≤ 1 | Emissivity of the board and the part cases, 0 to 1 (no unit). | `cuprum calibrate --emissivity`, or a measurement or datasheet of the surface; 0.9 when nobody says. |
+| `calibration_source` | text | Where the convection factor and emissivity come from: the fit or the measurement behind them. | `cuprum calibrate` writes it; or what the two values above were taken from. |
 
 ### [corners]
 
@@ -181,6 +185,21 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | Key | Value | Meaning and unit | Where to find it |
 | --- | --- | --- | --- |
 | `theta_sa` | number ≥ 0 | Thermal resistance heatsink to ambient, K/W, with the airflow there is. | Heatsink datasheet, at the air flow there is. |
+
+### [measurements.NAME]
+
+`proposed` may name any of these keys.
+
+| Key | Value | Meaning and unit | Where to find it |
+| --- | --- | --- | --- |
+| `temp_c` | number | Measured temperature, °C. | The user's measurement (thermocouple or thermal camera spot), in steady state. Never made up. |
+| `x` | number | Board coordinate, mm. | Where the sensor was: board coordinate from the board file. |
+| `y` | number | Board coordinate, mm. | As `x`. |
+| `layer` | text | Outer copper layer of the side measured. | `list`: the outer layer of the side measured. |
+| `ref` | text | Instead of x, y and layer: the part whose case top was measured (two-resistor parts). | The part the sensor sat on. |
+| `ambient_c` | number ≥ -100 | Air temperature while measuring, °C; absent: [environment] ambient_c. | The user: the air temperature during the measurement. |
+| `scenario` | text | The scenario the board was running; absent: main. | The scenario of the cases or loads that ran. |
+| `source` | text | How it was measured: instrument, date. | The user: instrument and date. |
 
 ### [sources.NAME]
 

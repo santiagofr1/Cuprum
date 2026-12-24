@@ -130,7 +130,8 @@ def _packages(ctx, rows):
 def _scenario(ctx, scenario):
     """Everything the solve of a scenario takes, but the board."""
     rows, missing = part_rows(ctx, scenario)
-    env = {"ambient": ctx.env("ambient_c"), "airflow": ctx.env("airflow"), "speed": ctx.env("air_speed_ms") or 0.0}
+    env = {"ambient": ctx.env("ambient_c"), "airflow": ctx.env("airflow"), "speed": ctx.env("air_speed_ms") or 0.0,
+           "convection_factor": ctx.env("convection_factor"), "emissivity": ctx.env("emissivity")}
     return rows, missing, env
 
 
@@ -139,8 +140,10 @@ def _key(ctx, scenario):
     return [scenario, ctx.input_key("board"), ctx.stack, ctx.board_thickness_mm, *_scenario(ctx, scenario), [[c.name, ctx.artifact_key("dc", c.index)] for c in cases]]
 
 
-def _solve(ctx, scenario, **knobs):
+def _solve(ctx, scenario, override=None, **knobs):
+    """`override` replaces values of the environment (ambient, convection_factor, emissivity), to compare with measurements."""
     rows, missing, env = _scenario(ctx, scenario)
+    env |= override or {}
     excluded = [r["ref"] for r in rows if r["heatsink"] and r["power"].value > 0]
     sources = {r["ref"]: r["power"].value for r in rows if not r["heatsink"] and r["power"].value > 0}
     out = Outcome(scenario, rows, excluded, missing)
@@ -157,7 +160,7 @@ def _solve(ctx, scenario, **knobs):
 
 
 def outcome(ctx, scenario, **knobs) -> Outcome:
-    """The thermal solve of a scenario; `knobs` (copper_loss, radiation, h_fixed) are for tests and always solve again."""
+    """The thermal solve of a scenario; `knobs` (override, and copper_loss, radiation, h_fixed for tests) always solve again."""
     return _solve(ctx, scenario, **knobs) if knobs else ctx.artifact("thermal", scenario)
 
 

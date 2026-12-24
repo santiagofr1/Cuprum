@@ -20,6 +20,10 @@
 
 ### Added
 
+- Measured temperatures (`[measurements]`, Setup, tab Environment): the thermal map says how far it is from each, and the new
+  `cuprum calibrate` fits the convection factor (and with `--emissivity` the emissivity) to them, written with their origin
+  (`convection_factor`, `emissivity`, `calibration_source` of `[environment]`). Tested with synthetic measurements only, not
+  against a real board.
 - Two-resistor package model (JEDEC): a part on the board with `theta_jb` and `theta_jc` (`[parts]`, Setup, or the new
   symbol field `Cuprum_ThetaJC`) splits its heat between the board and the air above its case; Junction reports the
   junction, case and both heats. The package outline is the one drawn on the fabrication layer.

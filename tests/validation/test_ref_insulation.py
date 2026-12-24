@@ -42,11 +42,10 @@ def test_mains_and_altitude_against_kicad():
     assert [list(r) for r in T.ALTITUDE] == KICAD["altitude"]
 
 
-@pytest.mark.xfail(strict=True, reason="clearance ignores the mains temporary overvoltage, Un + 1200 V r.m.s. (IEC 109/166/CD "
-                   "5.2.2.4, page 24; 4.2.3, page 17; values in 5.4.3.2)")
 @pytest.mark.parametrize("mains, category", [(230, "I"), (120, "II")])
 def test_basic_clearance_withstands_the_temporary_overvoltage(mains, category):
+    """Un + 1200 V r.m.s. (IEC 109/166/CD 5.2.2.4, page 24; 4.2.3, page 17; values in 5.4.3.2; also IS 15382 3.1)."""
     impulse, _ = T.mains_impulse_v(mains, category)
-    got, _ = T.clearance_mm("basic", 2, 2000, impulse, math.sqrt(2) * mains)
+    got, _ = T.clearance_mm("basic", 2, 2000, impulse, math.sqrt(2) * mains, mains)
     needed, _ = T.peak_clearance_mm(math.sqrt(2) * (mains + 1200))        # Table F.8a, page 67
     assert got >= needed - 1e-9

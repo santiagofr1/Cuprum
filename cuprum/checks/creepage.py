@@ -69,6 +69,11 @@ class _Barrier:
         self.impulse, self.impulse_how = None, ""
         self._requirements()
 
+    @property
+    def mains_v(self):
+        """The mains whose temporary overvoltage the barrier sees, or None: no mains declared, or off_mains."""
+        return None if self.barrier.off_mains else self.insulation.mains_v
+
     def _impulse(self):
         ins, barrier = self.insulation, self.barrier
         if barrier.transient_v is not None:
@@ -107,7 +112,7 @@ class _Barrier:
         if not self.missing["clearance"]:
             try:
                 self.required["clearance"], self.steps["clearance"] = T.clearance_mm(
-                    kind, ins.pollution_degree, ins.altitude_m, self.impulse, self.peak.value)
+                    kind, ins.pollution_degree, ins.altitude_m, self.impulse, self.peak.value, self.mains_v)
             except T.NotImplementedRange as e:
                 self.missing["clearance"].append(f"not implemented: {e}")
         if not self.missing["creepage"]:
@@ -129,8 +134,12 @@ class _Barrier:
             out += [given("altitude_m"), ctx.prov(f"peak working voltage {fmt(self.peak.value)} V, {self.peak.why}", self.peak.source)]
             if self.barrier.transient_v is not None:
                 out.append(ctx.prov(f"transient voltage {fmt(self.barrier.transient_v)} V", source_of(self.barrier, "transient_v")))
+                if self.mains_v is not None:
+                    out.append(given("mains_v"))
             else:
                 out += [given("overvoltage_category"), given("mains_v")]
+            if self.barrier.off_mains:
+                out.append(ctx.prov("not connected to the mains: no temporary overvoltage", source_of(self.barrier, "off_mains")))
         return out
 
 

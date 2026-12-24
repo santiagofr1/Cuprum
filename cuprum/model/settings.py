@@ -362,6 +362,9 @@ class BarrierSettings:
     working_v_peak: _num("Peak working voltage across the barrier, V; absent: from the net voltages.", _FINITE_MIN, ge=0) = None
     transient_v: _num("Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains.",
                       _FINITE_MIN, ge=0) = None
+    off_mains: Annotated[bool, Field(strict=True, description="true: the circuit of the barrier is not connected to the mains, "
+                                     "so the mains temporary overvoltage does not apply."),
+                         Msg("Must be true or false")] = None
     proposed: Proposed = _proposed()
 
 

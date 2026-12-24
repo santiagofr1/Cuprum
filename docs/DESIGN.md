@@ -1229,20 +1229,22 @@ and lead shapes above the board are not modelled, only the copper.
 
 Settings: `[insulation]` (pollution degree, material group, altitude, overvoltage category and mains voltage) and one
 `[barriers.NAME]` per isolation barrier (nets `a` and `b`, functional / basic / reinforced, working voltage r.m.s. and peak,
-optionally the transient voltage). Nothing has a default but the working voltages, which come from the net voltages (taken as
+optionally the transient voltage and `off_mains`). Nothing has a default but the working voltages, which come from the net voltages (taken as
 DC, said in the provenance). A distance with something missing is not evaluated, says what is missing and is a warning.
 
 **Sources of the tables.** IEC 60664-1 is paywalled. Every value was read from two public documents, which agree:
 [IS 15382 (Part 1):2003](https://law.resource.org/pub/in/bis/S05/is.15382.1.2003.pdf), the identical adoption of IEC
 60664-1:2002, and the [committee draft of edition 3](https://www.beama.org.uk/static/c1c7dfdf-7e2b-4d9d-9340e9962f25c83c/Insulation-coordination-for-equipment-within-low-voltage-supply-systems-Part-1-Principlesrequirements-and-tests-Proposed-horizontal-standard.pdf)
-(109/166/CD). The edition in force (2020) was not read. Table numbers are those of the draft, with those of 2002.
+(109/166/CD). The edition in force (2020) was not read, so the 160 % of reinforced clearance for temporary overvoltage
+rests on the draft alone. Table numbers are those of the draft, with those of 2002.
 
 | What | Table or clause | Rule |
 |---|---|---|
 | Rated impulse voltage | F.1 (1) | from the mains voltage line to neutral and the category; `transient_v` of a barrier replaces it |
 | Clearance, impulse | F.2 (2), case A | pollution degree column; linear between rows; the printed wiring relaxation of footnote 3 is not used |
-| Clearance, peak voltage | F.8a (7a), case A | linear between rows; the larger of this and the impulse one |
-| Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak: 160 % (from the draft, more than 2002 asks) |
+| Clearance, peak voltage | F.8a (7a), case A | linear between rows |
+| Clearance, temporary overvoltage | 5.2.5, 4.2.3, 5.4.3.2 (3.1, 3.3.3.2.2) | F.8a at the peak of Un + 1200 V r.m.s. (Un: `mains_v`), basic and reinforced, not functional; also with a declared `transient_v`, not with `off_mains`. The required clearance is the largest of the three and the finding says which governs |
+| Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak and temporary overvoltage: 160 % (from the draft, more than 2002 asks; for solid insulation the temporary one is twice, which is not checked) |
 | Altitude | A.2 | factor on the clearance; between rows, the upper one |
 | Creepage | F.5 (4), general columns | r.m.s. voltage, pollution degree, material group; linear between rows; at least the clearance (5.3.2.5) |
 | Reinforced creepage | 5.3.5 (3.2.3) | twice basic |

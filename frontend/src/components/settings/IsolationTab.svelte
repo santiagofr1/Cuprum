@@ -23,10 +23,12 @@
       working_v_rms: "Working voltage (V r.m.s.)",
       working_v_peak: "Peak working voltage (V)",
       transient_v: "Impulse voltage (V)",
+      off_mains: "Not connected to the mains",
     },
     kinds: { functional: "functional", basic: "basic", reinforced: "reinforced" },
     fromNets: "absent: from the net voltages",
     fromMains: "absent: from the overvoltage category and the mains",
+    onMains: "absent: the temporary overvoltage of the mains applies",
     notSaid: "needed by the check",
     name: "Name of the barrier",
     add: "Add barrier",
@@ -41,6 +43,7 @@
     working_v_rms: { value: null, source: "default", why: STRINGS.fromNets, keep: true },
     working_v_peak: { value: null, source: "default", why: STRINGS.fromNets, keep: true },
     transient_v: { value: null, source: "default", why: STRINGS.fromMains, keep: true },
+    off_mains: { value: null, source: "default", why: STRINGS.onMains, keep: true },
   };
 
   let name = $state("");

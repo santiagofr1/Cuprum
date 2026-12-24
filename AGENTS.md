@@ -291,6 +291,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | `working_v_rms` | number ≥ 0 | Working voltage across the barrier, V r.m.s.; absent: from the net voltages. | The circuit: r.m.s. voltage across the barrier in normal use. |
 | `working_v_peak` | number ≥ 0 | Peak working voltage across the barrier, V; absent: from the net voltages. | The circuit: highest repeated peak across the barrier. |
 | `transient_v` | number ≥ 0 | Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains. | Only where the circuit sets the transient (surge protection, internal source), not the mains. |
+| `off_mains` | true \| false | true: the circuit of the barrier is not connected to the mains, so the mains temporary overvoltage does not apply. | Only for a barrier inside circuits that never touch the mains, in equipment that declares `mains_v`. |
 
 ### [filters."CHECK.ID"]
 

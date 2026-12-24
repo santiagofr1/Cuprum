@@ -39,6 +39,10 @@
       ],
       "type": "string"
     },
+    "off_mains": {
+      "description": "true: the circuit of the barrier is not connected to the mains, so the mains temporary overvoltage does not apply.",
+      "type": "boolean"
+    },
     "transient_v": {
       "description": "Impulse voltage basic insulation must withstand here, V; absent: from [insulation] category and mains.",
       "minimum": 0,

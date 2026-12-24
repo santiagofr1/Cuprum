@@ -38,7 +38,7 @@ def test_vertical_conduction_through_the_dielectric():
     qc = 0.002
     m.q = [np.full((40, 40), qc), np.zeros((40, 40))]      # heat only on the top layer
     sol = th.solve(m, radiation=False, h_fixed=10.0)
-    gv, hA = th.K_FR4 * A / 1.6e-3, 10.0 * A
+    gv, hA = th.K_FR4_Z * A / 1.6e-3, 10.0 * A
     # top: q = hA*Tt + gv*(Tt-Tb); bottom: gv*(Tt-Tb) = hA*Tb
     Tt = qc * (hA + gv) / (hA * hA + 2 * hA * gv)
     Tb = gv * Tt / (hA + gv)
@@ -61,7 +61,7 @@ def test_point_source_on_thick_copper_plate():
     m.q[0][c, c] = 1.0
     h_each = 1000.0
     sol = th.solve(m, radiation=False, h_fixed=h_each)          # one layer: both faces -> 2*h_each
-    gs = th.K_CU * 1e-3 + th.K_FR4 * 1.6e-3
+    gs = th.K_CU * 1e-3 + th.K_FR4_XY * 1.6e-3
     A = (s * 1e-3) ** 2
     # independent finite differences: Neumann Laplacian by Kronecker products + convection on the diagonal
     import scipy.sparse as sp

@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Thermal map: FR4 conducts 0.8 W/mK along the board, as measured, and 0.3 through it (it was 0.3 in both). Boards come out
+  cooler, by up to a third for a small part on little copper without planes and a few percent with planes.
 - Thermal map: every cell of the outer faces loses heat at its own temperature, not with one coefficient per face from the
   face's mean rise. Hot spots come out cooler than before (a few degrees on hot boards), and the report says what is
   assumed.

@@ -53,7 +53,7 @@ def test_the_factor_behind_measurements_of_the_3d_model_is_found(tmp_path, facto
     dims = C.heat_dims()
     at = {(x, y) for x, y, _ in POINTS.values()}
     gap = load_env(copy_board(tmp_path / "stack", "heat", BASE))[2].stack.gaps_mm[0] * 1e-3
-    rises = fem3d.rises(dims, at, th.K_CU, th.K_FR4, C.CU_UM * 1e-6, gap, fem3d.still_air(factor, 25.0, dims["board"] * 1e-3))
+    rises = fem3d.rises(dims, at, th.K_CU, th.K_FR4_XY, th.K_FR4_Z, C.CU_UM * 1e-6, gap, fem3d.still_air(factor, 25.0, dims["board"] * 1e-3))
     temps = {n: round(25.0 + rises[x, y][layer == "B.Cu"], 3) for n, (x, y, layer) in POINTS.items()}
     ctx = load_env(copy_board(tmp_path, "heat", toml(temps, ambient=25.0)))[2]
     found = calibrate.fit(ctx)

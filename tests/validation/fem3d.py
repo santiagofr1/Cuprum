@@ -4,7 +4,6 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spl
 import skfem as fem
-from skfem.helpers import dot, grad
 
 
 SIGMA = 5.670374419e-8
@@ -23,7 +22,7 @@ def still_air(factor, ambient, side_m, emissivity=0.9):
     return h
 
 
-def rises(dims, points, k_cu, k_fr4, t_cu_m, gap_m, h, step_mm=1.0, layers=4):
+def rises(dims, points, k_cu, k_fr4_xy, k_fr4_z, t_cu_m, gap_m, h, step_mm=1.0, layers=4):
     """{(x, y): (rise on the top, rise on the bottom)} in K, for heat_dims() and points in mm. `h` is the coefficient of both
     faces, or a function h(rise, top) of the local rise, solved by successive substitution."""
     mm = 1e-3
@@ -35,10 +34,12 @@ def rises(dims, points, k_cu, k_fr4, t_cu_m, gap_m, h, step_mm=1.0, layers=4):
     within = lambda half: (abs(cx - centre) < half * mm) & (abs(cy - centre) < half * mm)
     copper = ((cz < t_cu_m) & within(dims["pour"] / 2)) | ((cz > t_cu_m + gap_m) & within(dims["board"] / 2 - 0.5))
 
-    conduction = fem.BilinearForm(lambda u, v, w: dot(grad(u), grad(v)))
+    def conduction(kxy, kz):
+        return fem.BilinearForm(lambda u, v, w: kxy * (u.grad[0] * v.grad[0] + u.grad[1] * v.grad[1]) + kz * u.grad[2] * v.grad[2])
     surface = fem.BilinearForm(lambda u, v, w: u * v)
     load = fem.LinearForm(lambda v, w: 1.0 * v)
-    A = sum(k * conduction.assemble(fem.Basis(mesh, brick, elements=np.nonzero(sel)[0])) for k, sel in ((k_cu, copper), (k_fr4, ~copper)))
+    A = sum(conduction(*k).assemble(fem.Basis(mesh, brick, elements=np.nonzero(sel)[0]))
+            for k, sel in (((k_cu, k_cu), copper), ((k_fr4_xy, k_fr4_z), ~copper)))
     faces = [fem.FacetBasis(mesh, brick, facets=mesh.facets_satisfying(lambda x, f=f: abs(x[2] - f) < 1e-9)) for f in (0.0, z[-1])]
     half = dims["pad"] / 2 * mm
     pad = mesh.facets_satisfying(lambda x: (abs(x[2]) < 1e-9) & (abs(x[0] - centre) < half) & (abs(x[1] - centre) < half))

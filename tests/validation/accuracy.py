@@ -160,7 +160,7 @@ def thermal_formulas(_tmp):
     q = np.zeros((ny, nx))
     q[:, 0] = watts / ny
     T = th.solve(model(ny, nx, q), radiation=False, h_fixed=h).T[0].mean(axis=0) - 25
-    sheet = th.K_CU * t_cu + th.K_FR4 * board
+    sheet = th.K_CU * t_cu + th.K_FR4_XY * board
     m, length, w = math.sqrt(2 * h / sheet), nx * step * 1e-3, ny * step * 1e-3
     for j, where in ((10, "near the source"), (nx - 1, "at the far end")):
         x = j * step * 1e-3             # from the centre of the heated cells
@@ -193,7 +193,7 @@ def thermal_fem(tmp):
     ctx = _env(tmp, "heat")
     res = td.outcome(ctx, "main", copper_loss=False, radiation=False, h_fixed=10.0).result
     points = {(30, 30): "under the part", (40, 30): "on its pour", (52, 30): "outside the pour"}
-    ref = fem3d.rises(C.heat_dims(), points, th.K_CU, th.K_FR4, C.CU_UM * 1e-6, ctx.stack.gaps_mm[0] * 1e-3, 10.0)
+    ref = fem3d.rises(C.heat_dims(), points, th.K_CU, th.K_FR4_XY, th.K_FR4_Z, C.CU_UM * 1e-6, ctx.stack.gaps_mm[0] * 1e-3, 10.0)
     for p, where in points.items():
         for k, layer in enumerate(("F.Cu", "B.Cu")):
             yield Row("Thermal", f"`heat` {where}, {layer}", "3D FEM (scikit-fem)", "K", ref[p][k],
@@ -225,9 +225,9 @@ def thermal_correlations(_tmp):
 # the cases of published boards that are outside MEASURED_TOL (docs/ACCURACY.md says by how much and why it is believed)
 OUTSIDE = {
     "AN-1028": ("0.066", "0.3", "0.53", "0.76", "1 in²"),
-    "LM1117": ("0.066", "0.3", "0.53", "0.76", "1 in²"),
+    "LM1117": (),
     "AN-1026": ("0.01", "0.05", "0.1", "0.25", "0.4"),
-    "64AN140E": ("1 layer, 49 mm²", "100 mm² bottom", "1200 mm² bottom", "5505 mm² bottom", "2s2p"),
+    "64AN140E": ("1 layer, 49 mm²", "600 mm² bottom", "1200 mm² bottom", "5505 mm² bottom", "2s2p"),
 }
 
 
@@ -321,20 +321,19 @@ factor of 1.2 to 2 on a board like these, more for a small package on little cop
 
 What the numbers show, and what they do not:
 
-- On pads with no plane, against TI and Fairchild, Cuprum reads **high** (safe side): +20 % to +120 %, and +180 % for a SuperSOT-6
-  on 0.01 in².
-- On boards with large planes, with the JESD51 boards of ROHM, it reads **low** (unsafe side): up to -26 %. ROHM does not give
-  θJC, which is left out, so part of that is the reference case and not the solver; it does not say either whether its values
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +4 % to +9 % against TI, +38 % to +61 %
+  against Fairchild's SOT-223, and +30 % to +81 % for the SuperSOT-6.
+- Against the JESD51 boards of ROHM it reads **low** (unsafe side): all nine cases, -3 % to -27 %. ROHM does not give θJC,
+  which is left out, so part of that is the reference case and not the solver; it does not say either whether its values
   are measured.
 - The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
   86 K/W for a SOT-223. No single correction fits both.
 - The copper of the TI board is one of the unknowns that matter: its figures say 1 oz, the board it refers to has 2 oz. With
   2 oz the three largest LM1117 cases would be within 4 %. The value was chosen before the first run and is kept.
 - The documents do not state the power. From 0.5 to 2 W, θJA of Cuprum changes by about ±5 %.
-- One constant is known to be low: the in-plane conductivity of FR4 is 0.3 W/mK in Cuprum, and J. E. Graebner measures about
-  0.8 ([Electronics Cooling, 1995](https://www.electronics-cooling.com/1995/10/thermal-conductivity-of-printed-wiring-boards/)).
-  With 0.8, θJA of the cases on one face comes out 11 to 35 % lower, nearer to TI and Fairchild and mostly further from ROHM;
-  with planes it changes about 5 %. It is not applied.
+- The in-plane conductivity of FR4 (0.8 W/mK, against 0.3 through the board) moves θJA of the cases with copper on one
+  face by up to 36 %. The cases of ROHM came out nearer with 0.3 in both directions, which is not what a laminate
+  measures: see the low readings above.
 - Not judged, because the documents do not fix them: layout 1 of the Fairchild boards (only pads and tracks of unstated width),
   layouts with copper on the back (number of vias not stated), the TO-252 column of LM1117 (drawing of another footprint), and
   D2PAK (Infineon AN-2021-02 and the TI copper area curves do not give the size of their boards).

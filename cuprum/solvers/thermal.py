@@ -1,12 +1,14 @@
 """Thermal network of the board (steady state), pure numpy/scipy.
 
 One node per grid cell per copper layer inside the outline. Joined by
-  - in-plane conductance of each layer: k_Cu*t_cu*fill + k_FR4*t_share (the layer's share of the board thickness),
+  - in-plane conductance of each layer: k_Cu*t_cu*fill + k_FR4_XY*t_share (the layer's share of the board thickness),
     harmonic mean between neighbours (square cells, so the conductance of an edge equals the sheet conductance);
-  - through the dielectric between adjacent layers: k_FR4*A/d, plus the plated barrel of every via and hole;
+  - through the dielectric between adjacent layers: k_FR4_Z*A/d, plus the plated barrel of every via and hole;
   - the outer faces, where every cell loses heat to the ambient by convection + radiation according to its own temperature.
-k_FR4 is 0.3 W/m.K both in-plane and through-plane (in-plane FR4 is really ~0.8: the copper dominates anyway, and
-0.3 is on the safe side; the difference is below 1 % on a board with copper pours).
+FR4 is a woven laminate and conducts better along the weave than across it: k_FR4_XY = 0.8 W/m.K in-plane and
+k_FR4_Z = 0.3 W/m.K through the thickness. Measured: K. Azar and J. E. Graebner, "Experimental determination of thermal
+conductivity of printed wiring boards", SEMI-THERM XII, 1996, 0.81 and 0.29; F. Sarvar, N. J. Poole and P. A. Witting,
+J. Electron. Mater. 19 (1990) 1345, 1.06 and 0.34. The lower pair is used.
 """
 import math
 from dataclasses import dataclass, field
@@ -17,7 +19,8 @@ import scipy.sparse as sp
 
 from .linear import solve_spd
 
-K_CU, K_FR4 = 385.0, 0.3        # W/m.K
+K_CU = 385.0                    # W/m.K
+K_FR4_XY, K_FR4_Z = 0.8, 0.3    # W/m.K, along the laminate and across it
 SIGMA = 5.670374419e-8
 EMISSIVITY = 0.9
 PLATING_M = 25e-6
@@ -123,7 +126,7 @@ class Network:
             vals.extend([-g, -g, g, g])
 
         for k in range(L):
-            gs = K_CU * m.t_cu_m[k] * m.fill[k] + K_FR4 * m.t_share_m
+            gs = K_CU * m.t_cu_m[k] * m.fill[k] + K_FR4_XY * m.t_share_m
             ii = self.idx[k]
             for a, c, ga, gc in ((ii[:-1, :], ii[1:, :], gs[:-1, :], gs[1:, :]),
                                  (ii[:, :-1], ii[:, 1:], gs[:, :-1], gs[:, 1:])):
@@ -131,7 +134,7 @@ class Network:
                 edge(a[ok], c[ok], (2 * ga * gc / (ga + gc))[ok])
         for k in range(L - 1):
             a, c = self.idx[k][m.inside], self.idx[k + 1][m.inside]
-            edge(a, c, np.full(len(a), m.vertical_scale * K_FR4 * self.cell_area / (m.gaps_mm[k] * 1e-3)))
+            edge(a, c, np.full(len(a), m.vertical_scale * K_FR4_Z * self.cell_area / (m.gaps_mm[k] * 1e-3)))
         for k in range(L - 1):
             sel = [v for v in m.vias if v[2] <= k < v[3] and m.inside[v[0], v[1]]]
             if sel:

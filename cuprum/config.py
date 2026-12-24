@@ -250,6 +250,26 @@ def _heatsinks(declared, inf) -> list:
     return out
 
 
+def _mechanics(board, netlist, declared) -> dict:
+    """Rows of the Mechanics tab: the height of every part that has pads, and the mounting holes."""
+    from .checks.mechanics import FLAT, HOLE, field_height
+    drilled = {p["ref"] for p in board["pads"] if p["drill"] > 0}
+    with_pads = {p["ref"] for p in board["pads"]}
+    heights, holes = [], []
+    for ref, fp in board["footprints"].items():
+        d = declared.parts.get(ref)
+        if ref in with_pads and not FLAT.search(fp["fpid"]):
+            comp = netlist.components.get(ref)
+            mm = field_height(comp.fields if comp else {})[0]
+            field = Value(mm, "field", "field Cuprum_Height") if mm is not None else \
+                Value(why="the 3D model is measured when the check runs")
+            heights.append({"ref": ref, "value": fp["value"], "side": "front" if fp["side"] == "F" else "back",
+                            "height_mm": _pick(d, "height_mm", field)})
+        if ref in drilled and (HOLE.search(fp["fpid"]) or ref in declared.holes):
+            holes.append({"ref": ref, "head_mm": _pick(declared.holes.get(ref), "head_mm", Value())})
+    return {"heights": sorted(heights, key=lambda r: r["ref"]), "mounting_holes": sorted(holes, key=lambda r: r["ref"])}
+
+
 def _merged_nets(inf, declared) -> list:
     """Rows of the Nets tab. The resistor networks are solved again with the declared rails as sources. `v_low` is the
     voltage the circuit can put on a net when the declared v_max is lower than that."""
@@ -331,6 +351,7 @@ def merged(project, board, netlist, inf=None, declared=None) -> dict:
     return {"environment": env, "stackup": stackup, "board_stack": _board_stack(board, changed),
             "cross_section": cross_section(board, stackup), "corners": corners.merged_corners(declared, env["ambient_c"]["value"]),
             "nets": nets, "currents": currents, "parts": parts, "heatsinks": _heatsinks(declared, inf),
+            **_mechanics(board, netlist, declared),
             "pad_proposals": propose_pads(board, netlist, inf, {n["name"]: n["kind"]["value"] for n in nets}),
             "scenarios": list(dict.fromkeys([c.scenario for c in declared.currents] + [c["scenario"] for c in tree["cases"]])) or ["main"],
             "tree": tree,

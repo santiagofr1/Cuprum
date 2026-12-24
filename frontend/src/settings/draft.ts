@@ -38,6 +38,10 @@ export interface Draft {
   barriers: Record<string, Table>;
   /** [filters."check.id"]: {include, exclude} lists of patterns. */
   filters: Record<string, Table>;
+  /** Zones of the enclosure, the screws and the mounting holes (the mechanics checks). */
+  enclosure: Record<string, Table>;
+  mounting: Table;
+  holes: Record<string, Table>;
   /** Thicknesses of a what-if run: {copper_um: {layer}, dielectric_mm: {name}}. */
   what_if?: WhatIf;
 }
@@ -87,6 +91,7 @@ export function normalize(d: Partial<Draft>): Draft {
   const out: Draft = {
     environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
     sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
+    enclosure: {}, mounting: {}, holes: {},
   };
   for (const [k, v] of Object.entries(d.environment || {})) {
     if (!given(v) || k === "proposed") continue;
@@ -98,7 +103,7 @@ export function normalize(d: Partial<Draft>): Draft {
   keepMarks(out.environment, d.environment);
   for (const [k, v] of Object.entries(d.corners || {})) if (k !== "proposed" && given(v)) out.corners[k] = v;
   keepMarks(out.corners, d.corners);
-  for (const key of ["nets", "parts", "heatsinks"] as const) {
+  for (const key of ["nets", "parts", "heatsinks", "holes"] as const) {
     for (const [name, s] of Object.entries(d[key] || {})) {
       const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
       if (Object.keys(f).length) out[key][name] = keepMarks(f, s);
@@ -113,6 +118,13 @@ export function normalize(d: Partial<Draft>): Draft {
   }
   for (const [k, v] of Object.entries(d.insulation || {})) if (k !== "proposed" && given(v)) out.insulation[k] = v;
   keepMarks(out.insulation, d.insulation);
+  for (const [k, v] of Object.entries(d.mounting || {})) if (k !== "proposed" && given(v)) out.mounting[k] = v;
+  keepMarks(out.mounting, d.mounting);
+  for (const [name, s] of Object.entries(d.enclosure || {})) {
+    // a zone without values is still there: saving says what it needs
+    const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
+    out.enclosure[name] = keepMarks(f, s);
+  }
   for (const [name, s] of Object.entries(d.barriers || {})) {
     // a barrier without values is still there: saving says what it needs
     const f = Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "proposed" && given(v))) as Table;
@@ -143,12 +155,12 @@ export function isDirty(draft: Draft, declared: unknown): boolean {
   return canon(normalize(draft)) !== canon(normalize(declared as Partial<Draft>));
 }
 
-/** The body of PUT /api/config: a table of the tree, of the isolation or of the filters goes only when it differs from the loaded one
+/** The body of PUT /api/config: a table of the tree, of the isolation, of the filters or of the mechanics goes only when it differs from the loaded one
  *  ({} when its last entry was removed), and the server keeps the saved one otherwise. */
 export function saveBody(draft: Draft, declared: unknown): Partial<Draft> {
   const out: Partial<Draft> = normalize(draft);
   const loaded = normalize(declared as Partial<Draft>);
-  for (const key of [...TREE, "insulation", "barriers", "filters"] as const) if (canon(out[key]) === canon(loaded[key])) delete out[key];
+  for (const key of [...TREE, "insulation", "barriers", "filters", "enclosure", "mounting", "holes"] as const) if (canon(out[key]) === canon(loaded[key])) delete out[key];
   // as the tables of the tree: sent only when it changed, {} when it was cleared
   if (canon(out.what_if) === canon(loaded.what_if)) delete out.what_if;
   else out.what_if ??= {};
@@ -276,6 +288,9 @@ export const P = {
   load: (n: string, k: string) => `loads.${n}.${k}`,
   insulation: (k: string) => `insulation.${k}`,
   barrier: (n: string, k: string) => `barriers.${n}.${k}`,
+  zone: (n: string, k: string) => `enclosure.${n}.${k}`,
+  mounting: (k: string) => `mounting.${k}`,
+  hole: (r: string, k: string) => `holes.${r}.${k}`,
   filterTable: (id: string) => `filters."${id}"`,
   filter: (id: string, k: string) => `filters."${id}".${k}`,
   cur: (i: number, rest = "") => `currents[${i}]${rest}`,

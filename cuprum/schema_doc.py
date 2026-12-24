@@ -19,7 +19,8 @@ TABLES = [("top level", "Settings"), ("[environment]", "Environment"), ("[corner
           ("[heatsinks.NAME]", "HeatsinkSettings"), ("[sources.NAME]", "SourceSettings"),
           ("[regulators.REF]", "RegulatorSettings"), ("[loads.NAME]", "LoadSettings"), ("[links.REF]", "LinkSettings"),
           ("[insulation]", "InsulationSettings"),
-          ("[barriers.NAME]", "BarrierSettings"), ('[filters."CHECK.ID"]', "FilterSettings"), ("[[accept]]", "Accept"), ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
+          ("[barriers.NAME]", "BarrierSettings"), ('[filters."CHECK.ID"]', "FilterSettings"), ("[[accept]]", "Accept"), ("[enclosure.NAME]", "EnclosureSettings"), ("[mounting]", "MountingSettings"), ("[holes.REF]", "HoleSettings"),
+          ("[run]", "RunSettings"), ("[what_if]", "WhatIf")]
 
 _USER = "Ask the user: it is about where and how the board is used."
 _LIST = "`list`: the pads of the net."
@@ -29,6 +30,7 @@ WHERE = {
         "currents": "Table below.", "parts": "Table below.", "heatsinks": "Table below.", "sources": "Table below.",
         "regulators": "Table below.", "loads": "Table below.", "links": "Table below.", "accept": "Table below.",
         "run": "Table below.", "what_if": "Table below.", "filters": "Table below.", "insulation": "Table below.", "barriers": "Table below.",
+        "enclosure": "Table below.", "mounting": "Table below.", "holes": "Table below.",
     },
     "Environment": {
         "ambient_c": _USER, "airflow": _USER, "air_speed_ms": "Fan datasheet (air flow divided by the area it blows through), or the user.",
@@ -79,8 +81,19 @@ WHERE = {
         "t_max_c": "Datasheet, \"Absolute maximum ratings\": junction (or operating) temperature.",
         "sense_ref": "Schematic: the ground pad the low side of the shunt is measured from; `list` for the pad.",
         "soa": "Datasheet, figure \"Safe operating area\": points [V_DS, I_D] of the DC curve.",
+        "height_mm": "Datasheet package drawing (maximum height, leads bent as mounted) or the mechanical model. The symbol field "
+                     "`Cuprum_Height` says the same; absent, the 3D model of the footprint is measured.",
     },
-    "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is."},
+    "HeatsinkSettings": {"theta_sa": "Heatsink datasheet, at the air flow there is.",
+                         "side": "Mechanical design: ask the user. The front when absent.",
+                         "area": "Mechanical design: the footprint of the heatsink on the board, in the coordinates of the board file.",
+                         "clear_height_mm": "Mechanical drawing of the heatsink and its spacers: ask the user."},
+    "EnclosureSettings": {"side": "Mechanical design of the enclosure: ask the user.",
+                          "max_height_mm": "Enclosure drawing: from the face of the board to the inside of the enclosure.",
+                          "area": "Enclosure drawing, in the coordinates of the board file."},
+    "MountingSettings": {"head_mm": "Datasheet or drawing of the screw and washer: ask the user which ones are used.",
+                         "chassis_v": "Mechanical and electrical design: what the screws touch (chassis, standoffs)."},
+    "HoleSettings": {"head_mm": "As `head_mm` of [mounting], for a hole with another screw."},
     "SourceSettings": {
         "supply": "`list`: pads of the input connector.", "ground": "`list`: ground pads of the input connector.",
         "volts": "What the user connects there (net name, connector label, requirement).",

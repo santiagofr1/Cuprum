@@ -130,7 +130,7 @@
   {#snippet detail(ref)}
     {const p = $derived(byRef.get(ref)!)}
     <!-- proposed values with no column of their own, under the part so they do not widen one -->
-    <tr class="marks-row"><td colspan={COLUMNS.length}><HiddenMarks table={["parts", ref]} keys={["sense_ref", "soa"]} /></td></tr>
+    <tr class="marks-row"><td colspan={COLUMNS.length}><HiddenMarks table={["parts", ref]} keys={["sense_ref", "soa", "height_mm"]} /></td></tr>
     <tr class="hs-detail" data-hs={ref} hidden={!(mounted(p) && hsOpen.get(ref))}>
       <td colspan={COLUMNS.length}><HeatsinkEditor part={p} mounted={mounted(p)} /></td>
     </tr>

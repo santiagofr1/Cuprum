@@ -197,6 +197,7 @@ Set `CUPRUM_TOKEN` (8 or more letters and digits) to keep the same address acros
 | Switching | area of the input-capacitor hot loop along the copper, distance from switch nodes to analog nets |
 | EMC | tracks of fast nets over gaps or near the edge of their reference plane, plane changes without a return via, stubs, differential pairs, distance from IC power pins to decoupling capacitors, kicad-happy screening |
 | Assembly | fiducials, test points, courtyard overlaps, polarity marks on the silkscreen |
+| Mechanics | part heights against enclosure zones and under a heatsink, copper around mounting holes and screw heads by voltage |
 | Circuit | SPICE operating point of the schematic, your own simulations |
 | History | what is new, fixed or unchanged since the previous run of each check (always runs) |
 

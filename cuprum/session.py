@@ -420,7 +420,8 @@ class Session:
 
     def update_settings(self, body, base_rev=None):
         """Replace the declared values with `body` (the structure of the file). [run], [[accept]] and, when the body has
-        no table of it, the power tree, [what_if], [insulation], [barriers] and [filters] are kept. Raises Invalid, or Conflict when the file is not at `base_rev`."""
+        no table of it, the power tree, [what_if], [insulation], [barriers], [filters], [enclosure],
+        [mounting] and [holes] are kept. Raises Invalid, or Conflict when the file is not at `base_rev`."""
         st = self._editable(base_rev)
         declared, errors = validate(body, st.validation_context())
         if errors:
@@ -429,7 +430,7 @@ class Session:
             self._check_revision(base_rev)
             old = load_declared(st.project)
             declared.checks, declared.accepted, declared.run = old.checks, old.accepted, old.run
-            for key in (*TREE, "what_if", "insulation", "barriers", "filters"):
+            for key in (*TREE, "what_if", "insulation", "barriers", "filters", "enclosure", "mounting", "holes"):
                 if key not in body:
                     setattr(declared, key, getattr(old, key))
             save_declared(st.project, declared)

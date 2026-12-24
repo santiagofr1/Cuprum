@@ -115,13 +115,13 @@ def click_pad(page, pad_id, mm=14):
 
 def test_tabs_are_an_aria_tablist(app):
     page = app[0]
-    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup", "Isolation", "Checks"]
+    assert page.get_by_role("tab").all_inner_texts() == ["Power tree", "Environment", "Nets", "Parts", "Loads", "Heatsinks", "Currents", "Stackup", "Isolation", "Checks", "Mechanics"]
     page.get_by_role("tab", name="Environment").focus()
     page.keyboard.press("ArrowRight")
     assert page.get_by_role("tab", name="Nets").get_attribute("aria-selected") == "true"
     assert page.evaluate("document.activeElement.textContent") == "Nets"
     page.keyboard.press("End")
-    assert page.get_by_role("tab", name="Checks").get_attribute("aria-selected") == "true"
+    assert page.get_by_role("tab", name="Mechanics").get_attribute("aria-selected") == "true"
     page.keyboard.press("ArrowRight")  # around to the first
     assert page.get_by_role("tab", name="Power tree").get_attribute("aria-selected") == "true"
     page.keyboard.press("ArrowRight")

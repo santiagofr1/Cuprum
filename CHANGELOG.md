@@ -17,6 +17,10 @@
 
 ### Added
 
+- Mechanics checks (group Mechanics, Setup tab Mechanics): part heights against the zones of the enclosure
+  (`[enclosure.NAME]`) and under the area of a heatsink (`area`, `clear_height_mm` of `[heatsinks.NAME]`), from `height_mm` of
+  `[parts.REF]`, the `Cuprum_Height` symbol field or the 3D model of the footprint, where an unknown height is a warning; and
+  the copper around mounting holes and screw heads by voltage (`[mounting]`, `[holes.REF]`).
 - User rules: checks written in Python in `cuprum_rules/*.py` next to the project, with a public API (`cuprum.rules`,
   docs/RULES.md). They show up in the Run list, the report, the history, the exports and the filters as the group Rules, and
   run in a process of their own with a time limit. They run only after you read and trust the files on your computer

@@ -38,7 +38,7 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
 
 ### 1 · Setup
 
-- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**, **Isolation**, **Checks**.
+- Tabs: **Power tree** (default), **Environment**, **Nets**, **Parts**, **Loads**, **Heatsinks**, **Currents**, **Stackup**, **Isolation**, **Checks**, **Mechanics**.
 - **Power tree**: four columns, Sources → Regulators → Series links → Loads. A block shows its name,
   one line of values and its provenance chip. Clicking it rings its pins on the board and fills the
   inspector with every field (value, chip, why) and the actions **Confirm values** and
@@ -55,6 +55,8 @@ Compare over one demo board). Components and technology are in [ARCHITECTURE.md]
   line, the patterns that check takes, and how many objects it covers as saved. A filter is added by
   choosing among the checks that can be filtered. The **Checks** picker of the run bar shows the coverage
   of every such check ("covers 12 of 40 nets").
+- **Mechanics**: the enclosure zones (face, height, area as `x1, y1, x2, y2`), the screws, one screw head
+  per mounting hole, the area under each heatsink and a table of part heights (#85).
 
 ### Run (top bar)
 

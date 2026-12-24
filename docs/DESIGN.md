@@ -1230,6 +1230,33 @@ and cutouts may be lost and distances between faces may be overstated, so every 
 above, on different or inner layers: a warning), working voltages above 1000 V, pollution degree 4, the printed wiring
 columns, high frequencies, coatings, component bodies and packages, and IEC 62368-1.
 
+## Mechanics (checks/mechanics.py, #85)
+
+Settings: `[enclosure.NAME]` (face `front` or `back`, `max_height_mm`, optional `area` `[x1, y1, x2, y2]` in board mm, absent: the
+whole face), `[mounting]` (`head_mm`, `chassis_v`), `[holes.REF]` (`head_mm`), `[parts.REF] height_mm` and, in
+`[heatsinks.NAME]`, `side`, `area` and `clear_height_mm`. All edited in Setup, tab Mechanics.
+
+**Heights** of a part, the first that says it: `height_mm` of the toml, the symbol field `Cuprum_Height` (mm), the 3D model of the
+footprint. A field that is not a length is reported. The models are measured by `kicad-cli pcb export glb` on a temporary copy,
+only for the parts that need it (`ingest/kicad_files/models.py` reads the bounds of each node named after a part, from the JSON of
+the GLB): the highest point over the face of the board body for a front part, the lowest under it for a back one. A part whose
+model kicad-cli could not add (even one of several), a snapshot, or a missing kicad-cli leave the height unknown: it is listed in
+a warning, never passed, and the result is not kept (the libraries may be installed later). A model that is wrong or misplaced
+is measured as it is; bounds of a tilted model are over the real ones.
+
+**Zones.** A part is in a zone when it is on that face and its courtyard (without one, the box of its pads) overlaps the area.
+DNP parts and footprints without pads or courtyard do not count; mounting holes and fiducials only when they have a
+`height_mm`. Only the face a part is mounted on is judged: leads that come through to the other face are not. The heatsink check
+is the same over `area`, leaving out the parts mounted on that heatsink; without `clear_height_mm` it warns.
+
+**Mounting holes** are the drilled footprints named `MountingHole` and those of `[holes]`; the widest drilled pad of each is the
+hole. On the outer layers the copper of every other net is measured from a disc of `head_mm` around it (`head_mm` 0: from the
+hole), on inner layers from the hole. The voltage between is that of the net (`v_min` to `v_max`) against the screw: the net of
+the hole's pad when it has one, else `chassis_v` (0 V by default, said in the result and the provenance). Above 0 V the distance
+is that of IPC-2221B Table 6-1, B2 (uncoated: the solder mask under a screw head is not taken as insulation) or B1 inside. A
+hole without a declared head is checked at the barrel alone and warned; a net without a voltage closer than 0.6 mm is warned.
+The hole is taken as round (a slot by its long side), and component bodies under a screw head are not looked at.
+
 ## Solvers
 
 - **dc.py** (`solvers/width.py` holds the width, medial axis and IPC/Onderdonk formulas): the grid covers only the net's bbox + 1 mm; vias and plated holes join every adjacent copper pair they span, spread over the cells of the barrel; the reference nodes are eliminated (Dirichlet), direct solve up to 400 k unknowns, Jacobi-preconditioned CG above; grid of `step` mm (default 0.2, coarser automatically if the grid exceeds 3 M

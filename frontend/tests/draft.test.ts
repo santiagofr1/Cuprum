@@ -12,6 +12,7 @@ describe("normalize", () => {
     expect(normalize({})).toEqual({
       environment: {}, corners: {}, nets: {}, currents: [], parts: {}, heatsinks: {},
       sources: {}, regulators: {}, loads: {}, links: {}, insulation: {}, barriers: {}, filters: {},
+      enclosure: {}, mounting: {}, holes: {},
     });
   });
 

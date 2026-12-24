@@ -276,6 +276,18 @@ class Heatsink(Model):
     parts: List[str]
 
 
+class HeightRow(Model):
+    ref: str
+    value: str
+    side: Literal["front", "back"]
+    height_mm: NumberValue
+
+
+class MountingHole(Model):
+    ref: str
+    head_mm: NumberValue
+
+
 class PadProposal(Model):
     pad: str
     dir: int
@@ -317,6 +329,8 @@ class Settings(Model):
     currents: List[CurrentCase]
     parts: List[PartRow]
     heatsinks: List[Heatsink]
+    heights: List[HeightRow]                        # every part with pads
+    mounting_holes: List[MountingHole]
     pad_proposals: Dict[str, List[PadProposal]]     # by net
     scenarios: List[str]
     tree: PowerTree

@@ -2,7 +2,7 @@
 from the schema (model/settings.py); here is only what depends on the board or on several values."""
 from .model.settings import (CurrentCase, Corners, Environment, HeatsinkSettings, Injection, NetSettings, PartSettings, Settings,
                              TREE_TABLES, BarrierSettings, CopperUm, FilterSettings, InsulationSettings, WhatIf, WhatIfCopper,
-                             WhatIfDielectric, declared_from_dict, message, names, problem, proposable)
+                             WhatIfDielectric, EnclosureSettings, HoleSettings, MountingSettings, declared_from_dict, message, names, problem, proposable)
 
 TOP = set(names(Settings)) - {"schema", "accept", "run"}       # what a client may send: the rest is not in the form
 
@@ -89,6 +89,18 @@ def validate(raw, ctx: Ctx):
     _fields("insulation", InsulationSettings, dict_of("insulation"), err)
     for check_id, s in dict_of("filters").items():
         _filter(check_id, s, ctx.checks, err)
+    _fields("mounting", MountingSettings, dict_of("mounting"), err)
+    for name, s in dict_of("enclosure").items():
+        p = f"enclosure.{name}"
+        if not name.strip():
+            err(p, "It needs a name")
+        _fields(p, EnclosureSettings, s, err)
+        if isinstance(s, dict):
+            for k in REQUIRED["EnclosureSettings"]:
+                if k not in s:
+                    err(f"{p}.{k}", "Required")
+    for ref, s in dict_of("holes").items():
+        _fields(f"holes.{ref}", HoleSettings, s, err)
     for name, s in dict_of("barriers").items():
         _barrier(f"barriers.{name}", name, s, ctx, err)
     for name, s in dict_of("nets").items():
@@ -173,7 +185,8 @@ def _barrier(p, name, s, ctx, err):
 
 
 REQUIRED = {"BarrierSettings": ("a", "b", "insulation"), "SourceSettings": ("supply", "ground", "volts"), "LoadSettings": ("supply", "ground", "amps"), "RegulatorSettings": (),
-            "LinkSettings": ()}
+            "LinkSettings": (),
+            "EnclosureSettings": ("side", "max_height_mm")}
 
 
 def _element(p, cls, name, s, ctx, err):

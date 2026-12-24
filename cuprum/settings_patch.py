@@ -6,11 +6,12 @@ removes a key, or a whole entry. With `proposed`, what is written is marked as p
 never changed or removed. A value the person gave in a Cuprum_* symbol field (`given`) is theirs too: a proposed change
 may not write over it from cuprum.toml."""
 from .model.settings import (BarrierSettings, CurrentCase, Corners, Environment, FilterSettings, HeatsinkSettings,
-                             InsulationSettings, NetSettings, PartSettings, TREE_TABLES, proposable)
+                             InsulationSettings, NetSettings, PartSettings, TREE_TABLES, EnclosureSettings, HoleSettings,
+                             MountingSettings, proposable)
 
-SINGLE = {"environment": Environment, "corners": Corners, "insulation": InsulationSettings}
+SINGLE = {"environment": Environment, "corners": Corners, "insulation": InsulationSettings, "mounting": MountingSettings}
 NAMED = {"nets": NetSettings, "parts": PartSettings, "heatsinks": HeatsinkSettings, "barriers": BarrierSettings,
-         "filters": FilterSettings, **TREE_TABLES}
+         "filters": FilterSettings, "enclosure": EnclosureSettings, "holes": HoleSettings, **TREE_TABLES}
 
 
 class Refused(Exception):

@@ -884,6 +884,14 @@
             "title": "Currents",
             "type": "array"
           },
+          "enclosure": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlEnclosureSettings"
+            },
+            "description": "Zones of the enclosure, by name.",
+            "title": "Enclosure",
+            "type": "object"
+          },
           "environment": {
             "$ref": "#/components/schemas/TomlEnvironment"
           },
@@ -901,6 +909,14 @@
             },
             "description": "By name.",
             "title": "Heatsinks",
+            "type": "object"
+          },
+          "holes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TomlHoleSettings"
+            },
+            "description": "Mounting holes, by reference.",
+            "title": "Holes",
             "type": "object"
           },
           "insulation": {
@@ -921,6 +937,9 @@
             "description": "Power tree: the loads, by name.",
             "title": "Loads",
             "type": "object"
+          },
+          "mounting": {
+            "$ref": "#/components/schemas/TomlMountingSettings"
           },
           "nets": {
             "additionalProperties": {
@@ -1501,6 +1520,38 @@
         "title": "Heatsink",
         "type": "object"
       },
+      "HeightRow": {
+        "additionalProperties": false,
+        "properties": {
+          "height_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "value",
+          "side",
+          "height_mm"
+        ],
+        "title": "HeightRow",
+        "type": "object"
+      },
       "Inference": {
         "additionalProperties": false,
         "properties": {
@@ -1918,6 +1969,24 @@
           "tab"
         ],
         "title": "Missing",
+        "type": "object"
+      },
+      "MountingHole": {
+        "additionalProperties": false,
+        "properties": {
+          "head_mm": {
+            "$ref": "#/components/schemas/NumberValue"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "head_mm"
+        ],
+        "title": "MountingHole",
         "type": "object"
       },
       "Net": {
@@ -3457,6 +3526,20 @@
             "title": "Heatsinks",
             "type": "array"
           },
+          "heights": {
+            "items": {
+              "$ref": "#/components/schemas/HeightRow"
+            },
+            "title": "Heights",
+            "type": "array"
+          },
+          "mounting_holes": {
+            "items": {
+              "$ref": "#/components/schemas/MountingHole"
+            },
+            "title": "Mounting Holes",
+            "type": "array"
+          },
           "nets": {
             "items": {
               "$ref": "#/components/schemas/NetRow"
@@ -3524,6 +3607,8 @@
           "currents",
           "parts",
           "heatsinks",
+          "heights",
+          "mounting_holes",
           "pad_proposals",
           "scenarios",
           "tree",
@@ -3981,6 +4066,47 @@
         "title": "CurrentCase",
         "type": "object"
       },
+      "TomlEnclosureSettings": {
+        "additionalProperties": false,
+        "description": "[enclosure.name]: one zone of the enclosure, with the height it leaves over the board.",
+        "properties": {
+          "area": {
+            "description": "The zone, [x1, y1, x2, y2] in board mm; absent: the whole face.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Area",
+            "type": "array"
+          },
+          "max_height_mm": {
+            "description": "Height the enclosure leaves over that face of the board, mm.",
+            "minimum": 0,
+            "title": "Max Height Mm",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          },
+          "side": {
+            "description": "Face of the board.",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "title": "EnclosureSettings",
+        "type": "object"
+      },
       "TomlEnvironment": {
         "additionalProperties": false,
         "description": "[environment]: where the board works.",
@@ -4132,6 +4258,22 @@
         "additionalProperties": false,
         "description": "[heatsinks.name]: one heatsink.",
         "properties": {
+          "area": {
+            "description": "What of the board the heatsink covers, [x1, y1, x2, y2] in board mm.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Area",
+            "type": "array"
+          },
+          "clear_height_mm": {
+            "description": "Tallest part that fits under the heatsink inside its area, mm.",
+            "minimum": 0,
+            "title": "Clear Height Mm",
+            "type": "number"
+          },
           "proposed": {
             "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
             "items": {
@@ -4139,6 +4281,15 @@
             },
             "title": "Proposed",
             "type": "array"
+          },
+          "side": {
+            "description": "Face of the board.",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side",
+            "type": "string"
           },
           "theta_sa": {
             "description": "Thermal resistance heatsink to ambient, K/W, with the airflow there is.",
@@ -4148,6 +4299,28 @@
           }
         },
         "title": "HeatsinkSettings",
+        "type": "object"
+      },
+      "TomlHoleSettings": {
+        "additionalProperties": false,
+        "description": "[holes.REF]: one mounting hole.",
+        "properties": {
+          "head_mm": {
+            "description": "Outer diameter of its screw head or washer, mm; absent: that of [mounting]; 0: no screw head.",
+            "minimum": 0,
+            "title": "Head Mm",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "HoleSettings",
         "type": "object"
       },
       "TomlInjection": {
@@ -4362,6 +4535,33 @@
         "title": "LoadSettings",
         "type": "object"
       },
+      "TomlMountingSettings": {
+        "additionalProperties": false,
+        "description": "[mounting]: the screws that hold the board.",
+        "properties": {
+          "chassis_v": {
+            "description": "Voltage of the screws and the chassis relative to ground, V; 0 when absent.",
+            "title": "Chassis V",
+            "type": "number"
+          },
+          "head_mm": {
+            "description": "Outer diameter of the screw head or washer (the larger one), mm; 0: no screw head.",
+            "minimum": 0,
+            "title": "Head Mm",
+            "type": "number"
+          },
+          "proposed": {
+            "description": "Keys of this table whose value was proposed (by an agent or an accepted suggestion) and is not confirmed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "title": "MountingSettings",
+        "type": "object"
+      },
       "TomlNetSettings": {
         "additionalProperties": false,
         "description": "[nets.\"name\"]: one net.",
@@ -4420,6 +4620,12 @@
             "description": "The part sheds its heat on a heatsink, not into the board.",
             "title": "Heatsink",
             "type": "boolean"
+          },
+          "height_mm": {
+            "description": "Height of the part above its side of the board, mm.",
+            "minimum": 0,
+            "title": "Height Mm",
+            "type": "number"
           },
           "power_w": {
             "description": "Power the part dissipates, W.",

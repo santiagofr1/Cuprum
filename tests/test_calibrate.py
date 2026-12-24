@@ -1,5 +1,7 @@
 """Comparing with measured temperatures and fitting the convection factor and emissivity to them (#52). The measurements are made
-up: the solve itself with other coefficients. Nothing here was measured on a real board."""
+up: the solve itself with other coefficients, or a 3D finite element model. Nothing here was measured on a real board."""
+import sys
+
 import pytest
 
 from boards_common import BOARDS, copy_board, load_env, run_check
@@ -36,6 +38,28 @@ def test_the_factor_behind_synthetic_measurements_is_found(tmp_path, factor, amb
     assert not found["problems"] and found["fitted"] == ["convection_factor"]
     assert found["convection_factor"] == pytest.approx(factor, rel=0.02)
     assert found["rms_after_k"] < 0.1 < found["rms_before_k"]
+
+
+@pytest.mark.parametrize("factor", [1.6, 0.7])
+def test_the_factor_behind_measurements_of_the_3d_model_is_found(tmp_path, factor):
+    """The temperatures come from the finite element model of tests/validation under `factor` times the still air correlations,
+    not from Cuprum: conduction and spreading are solved differently."""
+    pytest.importorskip("skfem")
+    sys.path.insert(0, str(BOARDS.parent / "validation"))
+    import fem3d
+    from boardgen import cases as C
+
+    from cuprum.solvers import thermal as th
+    dims = C.heat_dims()
+    at = {(x, y) for x, y, _ in POINTS.values()}
+    gap = load_env(copy_board(tmp_path / "stack", "heat", BASE))[2].stack.gaps_mm[0] * 1e-3
+    rises = fem3d.rises(dims, at, th.K_CU, th.K_FR4, C.CU_UM * 1e-6, gap, fem3d.still_air(factor, 25.0, dims["board"] * 1e-3))
+    temps = {n: round(25.0 + rises[x, y][layer == "B.Cu"], 3) for n, (x, y, layer) in POINTS.items()}
+    ctx = load_env(copy_board(tmp_path, "heat", toml(temps, ambient=25.0)))[2]
+    found = calibrate.fit(ctx)
+    assert not found["problems"]
+    assert found["convection_factor"] == pytest.approx(factor, rel=0.05)
+    assert found["rms_after_k"] < 0.5 < found["rms_before_k"]
 
 
 def test_noise_moves_the_fit_little_and_is_left_in_the_residual(tmp_path):

@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):
+  half of the category voltage, which is the rated one up to 85 °C (polymer: 105 °C) and 2/3 of it at 125 °C. It was half
+  of the rating at any temperature. The check takes the thermal solve, so it is not part of the quick run.
 - SOA: the DC line is derated for the temperature of the case, linearly to zero at the junction limit of the part (it was
   used as drawn, for 25 °C, and could allow 2.5 times too much at 100 °C). The case temperature is that of the heatsinked
   part, or of the board under it; when it cannot be computed only the ambient is derated for and a part inside the line is

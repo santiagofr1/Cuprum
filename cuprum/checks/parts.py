@@ -1,4 +1,5 @@
-"""Parts checks, passive side: resistor power (derated at the board temperature) and capacitor voltage."""
+"""Parts checks, passive side: resistor power and tantalum capacitor voltage (both derated at the board temperature), and the
+voltage of the other capacitors."""
 import re
 
 from ..config import rating
@@ -9,6 +10,7 @@ MAX_LISTED = 25
 CERAMIC_FP = re.compile(r"(^|:)C_(0201|0402|0603|0805|1206|1210|1808|1812|2010|2220)")
 ELECTROLYTIC = re.compile(r"CP_Elec|CP_Radial|CP_Axial|CP_Polarized|Elec|(^|[ :_])CP([ :_]|$)", re.I)
 TANTALUM = re.compile(r"Tant", re.I)
+POLYMER = re.compile(r"poly|KO-?CAP", re.I)      # looked for in tantalum parts only; the others are taken as MnO2
 FILM_FP = re.compile(r"C_Rect|C_Axial|MKT|MKS|MKP|FKP|FKS", re.I)
 
 
@@ -120,6 +122,22 @@ def cap_kind(p):
     return "other"
 
 
+def category_share(t_c, polymer=False):
+    """Category voltage of a solid tantalum capacitor over its rated voltage: 1 up to 85 C (polymer: 105 C), linear to 2/3 at
+    125 C. Above 125 C, the limit of a standard part, the same line goes on."""
+    knee = 105.0 if polymer else 85.0
+    return max(0.0, 1.0 - max(0.0, t_c - knee) / (125.0 - knee) / 3.0)
+
+
+def _hottest(ctx, ref):
+    """(°C, what it is) of a part: the hottest board under it in any scenario, else the ambient."""
+    found = [t for name in ctx.scenarios() if (t := temp_under(ctx, outcome(ctx, name).result, ref)) is not None]
+    if found:
+        return max(found), "board under it"
+    assumed = ", assumed" if ctx.merged["environment"]["ambient_c"]["source"] == "default" else ""
+    return ctx.env("ambient_c"), f"ambient{assumed}: no thermal result"
+
+
 def _capacitors(ctx):
     findings, rows, unknown = [], [], []
     for ref, p in ctx.inferred.parts.items():
@@ -134,16 +152,25 @@ def _capacitors(ctx):
             continue
         v, kind, rated = across[0], cap_kind(p), rated_v.value
         limit, warn_at = {"ceramic": (1.0, 0.5), "electrolytic": (0.8, None), "tantalum": (0.5, None)}.get(kind, (1.0, None))
-        sev = "error" if v > limit * rated else "warning" if warn_at and v > warn_at * rated else None
-        rows.append({"ref": ref, "kind": kind, "v": v, "rated": rated})
+        allowed, row, heat = rated, {"ref": ref, "kind": kind, "v": v, "rated": rated}, []
+        if kind == "tantalum":
+            t, basis = _hottest(ctx, ref)
+            polymer = bool(POLYMER.search(" ".join([p.value, p.lib, p.footprint, *p.fields.values()])))
+            allowed = rated * category_share(t, polymer)
+            row.update(t_c=t, category_v=allowed, polymer=polymer)
+            heat = [ctx.prov(f"temperature of {ref} ({basis})", "inferred"), ctx.env_prov("ambient_c", "ambient")]
+        sev = "error" if v > limit * allowed else "warning" if warn_at and v > warn_at * rated else None
+        rows.append(row)
         if sev:
             extra = (" (a ceramic loses capacitance under DC bias: check the datasheet curve)" if sev == "warning" else
+                     f" (derating limit for tantalum caps: {fmt(limit * 100)} % of the category voltage, which is {fmt(allowed, 3)} V "
+                     f"for {'polymer' if polymer else 'MnO2'} at {fmt(t, 3)} °C, {basis})" if kind == "tantalum" else
                      f" (derating limit for {kind} caps: {fmt(limit * 100)} % of the rating)" if kind != "other" else "")
             findings.append(Finding(sev, f"{ref} ({p.value}, {kind}): {fmt(v, 4)} V across ({across[1]} to {across[2]}) against "
                                     f"{fmt(rated)} V rated{extra}", part_where(ctx, ref),
                                     [ctx.prov(f"v_max of {across[1]}", _net_source(ctx, across[1])),
                                      ctx.prov(f"v_max of {across[2]}", _net_source(ctx, across[2])),
-                                     ctx.prov(f"rated voltage of {ref}" + cited(cite), rated_v.source)], {"v": v, "rated": rated}))
+                                     ctx.prov(f"rated voltage of {ref}" + cited(cite), rated_v.source), *heat], {"v": v, "rated": rated}))
     if unknown:
         unknown.sort(key=lambda u: -(u[1] or 0))
         findings.append(Finding("info", f"{len(unknown)} capacitors need a rated voltage (write it in the value, for example "
@@ -174,6 +201,7 @@ register(
     Check("parts.resistors", "Parts", "Resistor power", ["heat"], _resistors,
           inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal"), corners=True,
           scope=filters.parts(_resistor_refs)),
-    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors, inputs=("board", "inferred", "settings.parts", "settings.nets"),
-          scope=filters.parts(_capacitor_refs)),
+    Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors,
+          inputs=("board", "inferred", "settings.parts", "settings.nets", "settings.environment", "settings.currents", "thermal"),
+          corners=True, scope=filters.parts(_capacitor_refs)),
 )

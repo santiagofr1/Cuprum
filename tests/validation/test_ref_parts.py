@@ -3,8 +3,10 @@ import math
 
 import pytest
 
+from cuprum.checks.parts import category_share
 from cuprum.checks.parts_semi import soa_current, soa_derating
 from cuprum.checks.thermal_data import derate_factor
+from cuprum.values import Value
 from phase5_common import TOML5, check, make_env
 
 
@@ -46,3 +48,33 @@ def test_soa_check_of_the_ti_example(tmp_path, ambient, allowed, severity):
     assert (row["v"], row["t_case"]) == (12, ambient), TI_SOA
     assert row["allowed"] == pytest.approx(allowed, abs=0.025), TI_SOA
     assert next(f for f in res.findings if f.where["refs"] == ["Q1"]).severity == severity
+
+
+VISHAY_TANTALUM = """Vishay technical note 40246 (MnO2 solid tantalum), page 2: the working voltage is the rated one up to 85 C and falls
+linearly to 2/3 of it at 125 C. https://www.vishay.com/docs/40246/tantcapsvoltderautoindapp.pdf
+KEMET T491 (MnO2), page 3, endurance: rated voltage at 85 C, 2/3 of it at 125 C. https://content.kemet.com/datasheets/KEM_T2005_T491.pdf"""
+
+
+@pytest.mark.parametrize("t, share", [(25, 1), (85, 1), (105, 5 / 6), (125, 2 / 3)])
+def test_tantalum_category_voltage(t, share):
+    assert category_share(t) == pytest.approx(share), VISHAY_TANTALUM
+
+
+@pytest.mark.parametrize("t, share", [(85, 1), (105, 1), (125, 0.67)])
+def test_polymer_tantalum_category_voltage(t, share):
+    """Kyocera AVX, "Conductive Polymer Capacitors: Basic Guidelines", pages 3 and 4: full rating up to 105 C, 67 % at 125 C.
+    https://www.kyocera-avx.com/docs/techinfo/Tantalum-NiobiumCapacitors/PolymerGuidelines.pdf"""
+    assert category_share(t, polymer=True) == pytest.approx(share, abs=0.004)
+
+
+@pytest.mark.parametrize("ambient, value, severities", [(85, "22u", []), (125, "22u", ["error"]), (105, "22u polymer", [])])
+def test_tantalum_check_derates_with_temperature(tmp_path, ambient, value, severities):
+    """C8 across 12 V, rated 25 V: 50 % of the category voltage is 12.5 V at 85 C and 8.3 V at 125 C. The temperature
+    is that of the board under C8, at the ambient when nothing heats it."""
+    ctx = make_env(tmp_path, f"[environment]\nambient_c = {ambient}\n\n[nets.\"+12V\"]\nv_max = 12\n")[2]
+    part = ctx.inferred.parts["C8"]
+    part.footprint, part.value, part.rated_volts = "Capacitor_Tantalum_SMD:CP_EIA-7343-31_Kemet-D", value, Value(25, "field", "test")
+    found = [f for f in check(ctx, "parts.capacitors").findings if f.where["refs"] == ["C8"]]
+    assert [f.severity for f in found] == severities, VISHAY_TANTALUM
+    for f in found:
+        assert "category voltage, which is 16.7 V for MnO2 at 125 °C" in f.message, f.message

@@ -118,7 +118,8 @@ class _Barrier:
         if not self.missing["creepage"]:
             try:
                 self.required["creepage"], self.steps["creepage"] = T.required_creepage_mm(
-                    kind, ins.pollution_degree, ins.material_group, self.rms.value, self.required.get("clearance"))
+                    kind, ins.pollution_degree, ins.material_group, self.rms.value, self.required.get("clearance"),
+                    self.mains_v)
             except T.NotImplementedRange as e:
                 self.missing["creepage"].append(f"not implemented: {e}")
 
@@ -130,6 +131,8 @@ class _Barrier:
         out.append(given("pollution_degree"))
         if distance == "creepage":
             out += [given("material_group"), ctx.prov(f"working voltage {fmt(self.rms.value)} V r.m.s., {self.rms.why}", self.rms.source)]
+            if self.mains_v is not None and self.barrier.insulation != "functional":
+                out.append(given("mains_v"))
         else:
             out += [given("altitude_m"), ctx.prov(f"peak working voltage {fmt(self.peak.value)} V, {self.peak.why}", self.peak.source)]
             if self.barrier.transient_v is not None:

@@ -166,10 +166,7 @@ Every phase was compared with an outside reference where one exists ([ACCURACY.m
 | #155 Thermal against published boards | 13 of 24 cases outside ±15 % (-19 % to +57 %); the vendors disagree among themselves on the same board |
 | #170 Thermal solve memory and time | slabs of the thick dielectric cost up to 2.7x memory and 6x time on large boards |
 | #157 Memory of the `dc_irdrop` validation | 4.35 GB at peak, run the suite with `-n 2` |
-| #160 IEC 60664-1 creepage | mains creepage without rationalized voltage; PD3 with material IIIb passes without notice |
 | #162 Datasheet import | thermal resistance taken from the worst package, not the part's own |
-| #164 IPC-2221 clearance | altitude not used |
-| #165 IPC-2221C | replaces the B edition; its values are not confirmed (paid standard) |
 | #166 Differential pairs | length ignores pad-to-die |
 | #167 Differential pairs | uncoupled length and branched nets not validated |
 | #168 Resistor power | a resistor from a rail to ground gets no power |

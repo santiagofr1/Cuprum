@@ -10,7 +10,7 @@ Each small board shows one defect and has a healthy twin `<name>_ok`; the number
 
 | board | defect | what Cuprum must say |
 | --- | --- | --- |
-| `clearance` | tracks of a 60 V net and of GND 0.10 mm apart under mask | `voltage.clearance` fails: IPC-2221B B4 asks 0.13 mm; the twin (0.25 mm) passes |
+| `clearance` | tracks of a 60 V net and of GND 0.10 mm apart under mask | `voltage.clearance` fails: IPC-2221C B4 asks 0.3 mm; the twin (0.35 mm) passes |
 | `no_volts` | exposed pads of two power nets with no voltage declared | `voltage.clearance` is not a pass and names both nets; the twin declares 12 V and passes |
 | `hv_resistor` | a 3.3 V net fed from the 60 V rail through 10k | warning "/TAP is declared at 3.3 V but can reach 60 V"; the twin declares 60 V |
 | `kelvin` | 20 mohm shunt, 10 A; the low side sense tap sits 10 mm down a 5 mm wide return strip | error of rho L / (w t) I over I R (about 2.5 %); the twin taps at the shunt pads (below 0.5 %) |

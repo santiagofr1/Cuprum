@@ -215,3 +215,13 @@ makes unchanged runs free of it.
 **What this does not do.** It is no sandbox: a trusted rule can do whatever the user can, and can read or import files that
 are not part of the hash. Whoever can run commands as the user (an agent with a shell included) can trust rules or write the
 trust file. Look-alike characters can deceive a reader; control and direction characters are shown written out.
+
+## D25 · Clearance by voltage follows IPC-2221C (2026-12-26)
+
+**Context.** Revision C (December 2023) replaces B, renames the columns of the assembled board and changes values, most of
+all under solder mask (B4: 0.13 to 0.3 mm at 31-100 V, 0.8 to 1.6 mm at 301-500 V). The standard is paid; its page with
+Table 6-1 is published with the permission of IPC and agrees in every cell with a table typed by another author (#165).
+**Decision.** Only revision C. B4 judges the distance from copper under the mask; between two exposed conductors their own
+column applies, as B4 now asks for more than B2 in some rows.
+**Why.** B is superseded and looser where most copper is, under the mask. Offering both would double what a user has to
+choose without a reason to pick the old one.

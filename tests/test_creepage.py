@@ -48,6 +48,34 @@ def test_creepage_rules():
     assert mm == 1.5 and "raised to the required clearance" in steps
 
 
+@pytest.mark.parametrize("kind, volts, mains, mm", [
+    ("basic", 230, 230, 2.5),             # IEC 60664-1 Table F.4: 230 V -> the 250 V row (#160)
+    ("reinforced", 230, 230, 5.0),
+    ("basic", 12, 230, 2.5),              # fed from the mains: never below the rationalized voltage of the mains
+    ("basic", 415, 230, 4.15),            # above the rationalized 400 V: the working voltage
+    ("basic", 325, 230, 3.2 + 0.8 * 5 / 80),
+    ("functional", 230, 230, 2.3),        # functional insulation: the working voltage
+    ("basic", 230, None, 2.3),            # not on the mains
+])
+def test_rationalized_mains_voltage(kind, volts, mains, mm):
+    got, steps = T.required_creepage_mm(kind, 2, "IIIa", volts, mains_v=mains)
+    assert got == pytest.approx(mm)
+
+
+def test_rationalized_mains_voltage_in_the_check(tmp_path):
+    res = check(tmp_path, toml(working_v_rms="working_v_rms = 230"))
+    assert res.data["rows"][0]["required_creepage_mm"] == pytest.approx(5)
+    assert any("rationalized to 250 V" in f.message for f in res.findings)
+
+
+def test_material_iiib_above_630_v_warns(tmp_path):
+    text = toml(material_group='material_group = "IIIb"', pollution_degree="pollution_degree = 3",
+                working_v_rms="working_v_rms = 700", working_v_peak="working_v_peak = 990")
+    res = check(tmp_path, text)
+    assert res.status != "pass"
+    assert any(f.data["rule_id"] == "insulation.material" and f.severity == "warning" for f in res.findings)
+
+
 @pytest.mark.parametrize("kind, pd, altitude, impulse, peak, mm", [
     ("basic", 2, 2000, 2500, 354, 1.5),
     ("reinforced", 2, 2000, 2500, 354, 3.0),            # 4000 V, the next preferred value

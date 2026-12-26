@@ -17,10 +17,11 @@ REBUILD = 2.0           # a reused preconditioner that needs this many times its
 class Reuse:
     """The multigrid of an earlier system, for later ones that differ little from it (the steps of a Newton iteration). It
     is kept in single precision, half the memory: it only steers the conjugate gradients, which work in double and go on to
-    the same tolerance."""
+    the same tolerance. A system too ill-conditioned for single precision turns it to double for good."""
 
     def __init__(self):
         self.shape, self.M, self.first = None, None, 0
+        self.dtype = np.float32
 
 
 def solve_spd(A, b, cg_threshold, rtol, stop=None, reuse: Reuse = None, x0=None):
@@ -34,7 +35,6 @@ def solve_spd(A, b, cg_threshold, rtol, stop=None, reuse: Reuse = None, x0=None)
         return spl.splu(A.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True}).solve(b)
     tolerance = {"rtol": rtol} if _NEW_CG else {"tol": rtol, "atol": 0.0}
     kept = reuse is not None and reuse.shape == A.shape
-    M = reuse.M if kept else _multigrid(A, np.float32 if reuse else None)
     count = [0]
 
     def step(_xk):
@@ -42,9 +42,18 @@ def solve_spd(A, b, cg_threshold, rtol, stop=None, reuse: Reuse = None, x0=None)
         if stop:
             stop()
 
-    x, info = spl.cg(A, b, x0=x0, maxiter=MAXITER, M=M, callback=step, **tolerance)
+    try:
+        M = reuse.M if kept else _multigrid(A, reuse.dtype if reuse else None)
+        x, info = spl.cg(A, b, x0=x0, maxiter=MAXITER, M=M, callback=step, **tolerance)
+    except ValueError:                  # in single precision an ill-conditioned hierarchy can fill up with infs and NaNs
+        if reuse is None or reuse.dtype is None:
+            raise
+        x, info = None, 1
     if info and kept:                   # the system moved too far from the one the preconditioner was made for
         reuse.shape = reuse.M = M = None
+        return solve_spd(A, b, cg_threshold, rtol, stop, reuse, x0)
+    if info and reuse is not None and reuse.dtype is not None:
+        reuse.dtype = None
         return solve_spd(A, b, cg_threshold, rtol, stop, reuse, x0)
     if info:
         raise ValueError(f"the solver did not converge on {A.shape[0]} unknowns in {MAXITER} iterations; "

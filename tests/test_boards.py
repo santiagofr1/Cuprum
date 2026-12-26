@@ -156,6 +156,20 @@ def test_pair_length_counts_pad_to_die(tmp_path):
     assert res.status == "pass" and res.data["pairs"][0]["length_b_mm"] == pytest.approx(base["length_b_mm"] + 3)
 
 
+def test_pair_length_is_the_path_between_pads(tmp_path):
+    """A branch off a net of a pair does not lengthen it (KiCad's net length adds it: docs/DESIGN.md says why not here)."""
+    folder = copy_board(tmp_path, "pairs_ok")
+    pcb = folder / "pairs_ok.kicad_pcb"
+    branch = '\t(segment (start 30 11) (end 30 7) (width 0.3) (layer "F.Cu") (net "/D_P"))\n)'
+    text = pcb.read_text().rstrip()
+    before = run_check(env(tmp_path / "before", "pairs_ok"), "emc.pairs").data["pairs"][0]
+    pcb.write_text(text[:-1] + branch + "\n")
+    ctx = load_env(folder)[2]
+    assert sum(t.net == "/D_P" for t in ctx.board.tracks) == 4
+    after = run_check(ctx, "emc.pairs").data["pairs"][0]
+    assert after["length_a_mm"] == pytest.approx(before["length_a_mm"])
+
+
 def test_declared_pair(tmp_path):
     """Nets whose names do not say they are a pair."""
     toml = C._toml(C._net("/CLK", pair="GND", kind="highspeed"))

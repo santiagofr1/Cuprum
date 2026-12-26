@@ -1132,7 +1132,20 @@ a TestPoint footprint) is measured from the junction. Branches to other pads are
 
 **Pairs**: the length of a net is the longest of the shortest paths along its tracks between two of its pads, so stubs do not
 count, plus the pad-to-die length that the board gives those two pads (`Pad.die_mm`; an older snapshot does not have it). Spacing: every 0.25 mm of each net, the gap to the other on the same layer; the pair's usual gap is the median of those
-under 1 mm, and what is wider by 0.2 mm, or has no partner on its layer, is uncoupled.
+under 1 mm, and what is wider by 0.2 mm, or has no partner on its layer, is uncoupled; the worse of the two nets is given.
+
+Against KiCad 10 (its DRC constraints `length`, `skew` and `diff_pair_uncoupled`), by choice:
+
+- **Uncoupled length.** KiCad takes all the track of the longer net minus the stretches where a segment of one net runs
+  parallel to one of the other with nothing between them, at any distance unless a `diff_pair_gap` rule bounds it; diagonal
+  fan out that is not parallel counts as uncoupled even when it is at the gap. Cuprum measures the gap along both nets and
+  compares it with the usual gap of the pair, so it needs no rule and does not call two tracks far apart coupled. The two
+  figures can differ by several millimetres, either way: compare them with the limit of the same tool.
+- **Branched nets.** KiCad's net length is all the copper of the net (and the pad-to-die of every pad on it), branches
+  included, unless a `fromTo()` rule picks two pads. Cuprum takes the path between pads, which is what delays the signal; a
+  branch is the stub check's to report.
+- **Vias.** KiCad adds the height of each via from the stackup to the net length; Cuprum does not. A pair whose two nets
+  change layers alike has the same mismatch either way, but the lengths read shorter than KiCad's.
 
 One finding per net and layer (plane) or per net or pair, with the places in `data.at`.
 

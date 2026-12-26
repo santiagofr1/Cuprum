@@ -1,7 +1,8 @@
 """Thermal network of the board (steady state), pure numpy/scipy.
 
 One node per grid cell per copper layer inside the outline, and per plane that cuts a dielectric into slabs of at most
-SLAB_MM. Joined by
+SLAB_MM; under a face where a part puts its heat there is also a slab of OUTER_MM: the heat of a small pad spreads in three
+dimensions from the first tenths of a millimetre, and thick slabs there spread it too well (#173). Joined by
   - in-plane conductance: k_Cu*t_cu*fill of the copper layers, plus on every level k_FR4_XY times its share of the board
     thickness (half of each slab next to it);
   - through each slab: k_FR4_Z*A/d, plus the plated barrel of every via and hole;
@@ -30,12 +31,25 @@ EMISSIVITY = 0.9
 PLATING_M = 25e-6
 SLAB_MM = 0.5                   # a dielectric is cut into slabs no thicker than this: under a heated area not much wider
                                 # than the board is thick the heat spreads in three dimensions, and one slab reads low
+OUTER_MM = 0.1                  # the slab next to a face with a heated part; against slabs of 0.05 mm all over: within 4 %
 CG_THRESHOLD = 100_000          # unknowns above this use multigrid: the layers on top of each other make a direct solve slow
 NATURAL_C = 1.32                # h_top = C * (dT / L)^0.25, bottom face half of it
 FORCED_C = 3.9                  # h = C * sqrt(v / L_flow)
 MIN_DT = 0.5                    # K, floor of a cell's dT inside the natural-convection law
 TOL_K = 0.05                    # K, Newton stops when no node moves more than this
 MAX_ITERATIONS = 40
+
+
+def slab_thicknesses(gap, top, bottom):
+    """The slabs (mm, from the top) a dielectric of `gap` mm is cut into; `top` and `bottom`: it lies under a face with a
+    heated part, and has a thin slab on that side."""
+    first, last = [OUTER_MM] * bool(top), [OUTER_MM] * bool(bottom)
+    rest = gap - sum(first) - sum(last)
+    if rest < OUTER_MM - 1e-9:          # too thin for both: even slabs no thicker than two of them
+        parts = max(int(math.ceil(gap / (2 * OUTER_MM if first + last else SLAB_MM) - 1e-9)), 1)
+        return [gap / parts] * parts
+    parts = max(int(math.ceil(rest / SLAB_MM - 1e-9)), 1)
+    return first + [rest / parts] * parts + last
 
 
 @dataclass
@@ -70,6 +84,7 @@ class Model:
     covered: dict = field(default_factory=dict)   # face -> fraction (ny, nx) of each cell under the case of a package
     conv_factor: float = 1.0          # multiplies both convection correlations ([environment] convection_factor)
     emissivity: float = EMISSIVITY
+    heated: tuple = (True, True)      # the top and the bottom face have parts that put heat into them: a thin slab there
     block: int = 1                    # pixels along the side of the largest cells
     side: np.ndarray = None           # int (ny/block, nx/block): pixels along the side of the cells of each block, a divisor
                                       # of `block`; None: every pixel is a cell. `inside` and `fill` are the same all over a cell
@@ -125,9 +140,9 @@ class Network:
         inner = len(count)
         level_layer, slabs = [0], []        # the copper layer of each level (None: inside a dielectric); (m, gap) of each slab
         for k, gap in enumerate(m.gaps_mm[:L - 1]):
-            parts = max(int(math.ceil(gap / SLAB_MM - 1e-9)), 1)
-            slabs += [(gap * 1e-3 / parts, k)] * parts
-            level_layer += [None] * (parts - 1) + [k + 1]
+            cut = slab_thicknesses(gap, k == 0 and m.heated[0], k == L - 2 and m.heated[1])
+            slabs += [(d * 1e-3, k) for d in cut]
+            level_layer += [None] * (len(cut) - 1) + [k + 1]
         share = np.zeros(len(level_layer))
         for i, (d, _) in enumerate(slabs):
             share[i:i + 2] += d / 2

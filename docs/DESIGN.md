@@ -1384,7 +1384,10 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   number of copper layers, `fill` = copper fraction of the cell (all nets rasterized at 2× resolution and averaged),
   harmonic mean between neighbours; k_Cu 385, k_FR4 0.8 W/m·K in-plane and 0.3 through the board (Azar and Graebner
   1996; Sarvar et al. 1990). A dielectric thicker than 0.5 mm is cut into
-  equal slabs of at most that, with nodes of their own. Between adjacent levels `k_FR4,z·A/d` (d from the
+  equal slabs of at most that, with nodes of their own. A dielectric under a face where a part puts heat also gets a slab of
+  0.1 mm against that face (#173): the heat of a pad spreads in three dimensions from the first tenths of a millimetre, and
+  with thick slabs it spread too well (θJA of published boards up to 13 % low, the 2.5 mm pad against the 3D model 13 %
+  low); with it they are within 4 % of slabs of 0.05 mm all through, at a sixth more nodes. Between adjacent levels `k_FR4,z·A/d` (d from the
   stackup) plus, in the cell of every via and plated hole, `k_Cu·π·drill·25 µm/d` for each pair of layers it spans.
   Outer faces, cell by cell (#34): natural convection `h_top = 1.32·(ΔT/L)^0.25`, bottom face half of it, `L` = area /
   perimeter of the outline, ΔT the rise of that cell (floor 0.5 K); forced `h = 3.9·√(v/L_flow)` on both faces with

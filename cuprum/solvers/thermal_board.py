@@ -333,6 +333,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
                 model.q[k][m] += w * f / total
         cells[ref] = (masks, total)
         res.heat_parts_w += w
+    model.heated = tuple(any(len(masks[k][0]) for masks, _ in cells.values()) for k in (0, -1))
     q_parts = [(at, a[at]) for a in model.q for at in [np.nonzero(a)]]      # of the parts alone, kept sparse
 
     def parts_only():

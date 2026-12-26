@@ -163,7 +163,7 @@ Every phase was compared with an outside reference where one exists ([ACCURACY.m
 
 | Issue | What is missing |
 |---|---|
-| #155 Thermal against published boards | not every case within ±15 %; the causes tried one by one are in ACCURACY.md; parts narrower than the grid read cooler than finely meshed |
+| #155 Thermal against published boards | 25 of 51 cases outside ±15 %, part of them on the unsafe side; why, and what data would settle each, in ACCURACY.md |
 | #49 IEC 62368-1 | not implemented (paid standard) |
 
 **No trusted reference tool exists** for: copper slivers, acid traps, return path, plane edge, reference plane changes, decoupling

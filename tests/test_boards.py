@@ -72,6 +72,34 @@ def test_split(tmp_path):
     assert res.status == "pass" and not res.findings
 
 
+def with_plane_points(tmp_path, name, points):
+    """The return path of board `name` with x of some points of its ground plane changed: {old x: new x}."""
+    folder = copy_board(tmp_path, name)
+    pcb = folder / f"{name}.kicad_pcb"
+    text = pcb.read_text()
+    for old, new in points.items():
+        text, found = re.subn(rf"\(xy {old} ", f"(xy {new} ", text)
+        assert found
+    pcb.write_text(text)
+    return run_check(load_env(folder)[2], "emc.returnpath")
+
+
+@pytest.mark.parametrize("slot,found", [(0.4, 0), (0.6, 1)])
+def test_return_path_ignores_gaps_under_half_a_millimetre(tmp_path, slot, found):
+    res = with_plane_points(tmp_path, "split", {29.5: 30 - slot / 2, 30.5: 30 + slot / 2})
+    assert res.data["gaps"] == found and len(res.findings) == found, messages(res)
+
+
+def test_return_path_says_when_there_is_no_reference_plane(tmp_path):
+    """A plane under a quarter of the track is not its reference crossed by a gap."""
+    res = with_plane_points(tmp_path, "split_ok", {58: 20})
+    (f,) = res.findings
+    assert f.data["cause"] == "no_plane" and "no reference plane under most of it" in f.message, f.message
+    assert "1 net" in res.summary and "without a reference plane" in res.summary
+    res = run_check(env(tmp_path / "gap", "split"), "emc.returnpath")
+    assert res.findings[0].data["cause"] == "gap" and "without a reference plane" not in res.summary
+
+
 def test_declared_kind_decides_what_is_checked(tmp_path):
     toml = C._toml(C._net("/CLK", kind="signal"))
     res = run_check(env(tmp_path, "split", toml), "emc.returnpath")
@@ -131,6 +159,43 @@ def test_pairs(tmp_path):
     assert sorted(f.data["rule_id"] for f in res.findings) == ["pair_length", "pair_spacing"]
     res = run_check(env(tmp_path, "pairs_ok"), "emc.pairs")
     assert res.status == "pass" and not res.findings and res.data["pairs"][0]["mismatch_mm"] < 0.1
+
+
+def test_pair_length_counts_pad_to_die(tmp_path):
+    """The length inside the package (pad-to-die, a property of the pad) is part of the net: 3 mm in one pad of a matched
+    pair unbalances it, and the same in both nets does not."""
+    def with_die(sub, lengths):
+        folder = copy_board(tmp_path / sub, "pairs_ok")
+        pcb = folder / "pairs_ok.kicad_pcb"
+        first, *rest = pcb.read_text().split('(footprint "')             # J1 and J2: pad 1 is /D_P, pad 2 /D_N
+        for num, die in lengths.items():
+            rest[0], found = re.subn(rf'(\(pad "{num}" [^\n]*)', rf'\1 (die_length {die})', rest[0])
+            assert found == 1
+        pcb.write_text('(footprint "'.join([first, *rest]))
+        return run_check(load_env(folder)[2], "emc.pairs")
+
+    base = with_die("none", {}).data["pairs"][0]
+    res = with_die("one", {1: 3})
+    row = res.data["pairs"][0]
+    assert row["length_a_mm"] == pytest.approx(base["length_a_mm"] + 3)
+    assert row["length_b_mm"] == pytest.approx(base["length_b_mm"])
+    assert [f.data["rule_id"] for f in res.findings] == ["pair_length"]
+    res = with_die("both", {1: 3, 2: 3})
+    assert res.status == "pass" and res.data["pairs"][0]["length_b_mm"] == pytest.approx(base["length_b_mm"] + 3)
+
+
+def test_pair_length_is_the_path_between_pads(tmp_path):
+    """A branch off a net of a pair does not lengthen it (KiCad's net length adds it: docs/DESIGN.md says why not here)."""
+    folder = copy_board(tmp_path, "pairs_ok")
+    pcb = folder / "pairs_ok.kicad_pcb"
+    branch = '\t(segment (start 30 11) (end 30 7) (width 0.3) (layer "F.Cu") (net "/D_P"))\n)'
+    text = pcb.read_text().rstrip()
+    before = run_check(env(tmp_path / "before", "pairs_ok"), "emc.pairs").data["pairs"][0]
+    pcb.write_text(text[:-1] + branch + "\n")
+    ctx = load_env(folder)[2]
+    assert sum(t.net == "/D_P" for t in ctx.board.tracks) == 4
+    after = run_check(ctx, "emc.pairs").data["pairs"][0]
+    assert after["length_a_mm"] == pytest.approx(before["length_a_mm"])
 
 
 def test_declared_pair(tmp_path):

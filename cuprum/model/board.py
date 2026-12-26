@@ -115,6 +115,7 @@ class Pad:
     connect: Optional[str] = None       # its own way of joining zones (values of Zone.connect), or its footprint's; None: the zone's
     gap: Optional[float] = None         # of its thermal relief, when it is not the zone's
     spoke_width: Optional[float] = None
+    die_mm: float = 0.0                 # length inside the package from this pad to the die (KiCad's pad-to-die)
 
     @property
     def id(self):

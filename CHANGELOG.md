@@ -17,6 +17,12 @@
   solder mask (B4) 0.3 mm at 31-100 V (it was 0.13 mm), 0.8 mm at 101-300 V (0.4 mm) and 1.6 mm at 301-500 V (0.8 mm);
   uncoated copper (B2) 0.64 mm at 31-150 V (0.6 mm). The columns of the assembled board have the names of C (B5, A6, A7, A8)
   and its values. Two exposed conductors are no longer also judged by the column of the solder mask.
+- Acid traps: only those sharper than about 45 degrees are warnings; the blunter ones (up to 80) are info, so the common
+  45 degree entry into a pad no longer warns.
+- Return path: a gap starts at 0.5 mm of track without plane under it (it was 0.2), and a finding says when the cause is
+  that there is no reference plane.
+- Differential pairs: the length of each net includes the pad-to-die length of its two end pads, as KiCad counts it (it was
+  ignored, and could hide a real mismatch). Snapshots are now format 3; those of 1 and 2 still open, without it.
 - Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):
   half of the category voltage, which is the rated one up to 85 °C (polymer: 105 °C) and 2/3 of it at 125 °C. It was half
   of the rating at any temperature. The check takes the thermal solve, so it is not part of the quick run.

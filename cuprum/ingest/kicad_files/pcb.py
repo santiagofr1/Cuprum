@@ -146,7 +146,7 @@ class _Reader:
             number_ = ""                                    # KiCad keeps no number on them
         own_connect = CONNECT.get(atom(node, "zone_connect", ""), fp_connect)       # the pad's own wins over the footprint's
         return Pad(ref, number_, self.net(node), KINDS[kind], *pos, size, drill, {self.names[s]: settle(g) for s, g in shapes.items()}, openings,
-                   own_connect, number(node, "thermal_gap"), number(node, "thermal_bridge_width"))
+                   own_connect, number(node, "thermal_gap"), number(node, "thermal_bridge_width"), number(node, "die_length", 0.0))
 
     def footprint(self, node):
         at = child(node, "at")

@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Accuracy: the causes tried for the difference with published θJA are listed with their numbers. The model is
+  unchanged. Parts narrower than the 0.5 mm thermal grid can read up to 20 % cooler than the same model finely meshed.
 - Validation: the values of kicad-irdrop are stored (`tests/validation/references/irdrop.json`) and regenerated with
   `accuracy.py --irdrop`, so the test no longer needs 4.4 GB nor pcbnew.
 - Thermal map: large boards solve in about half the time and a quarter less memory, with the same temperatures.

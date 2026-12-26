@@ -194,6 +194,34 @@ What the numbers show, and what they do not:
 - Not covered yet: temperature of vias under a part, inner layers against a second solver, and the checks that are rules rather than
   numbers.
 
+## Causes of the θJA differences, tried one at a time
+
+Each row changes one thing and solves the same cases again (#155). The errors are the lowest and highest of each source.
+None brings every case within the tolerance, and none was adopted. A change had to be physically justified and not make
+the unsafe side (the large planes of ROHM) worse.
+
+| Change | AN-1028 | LM1117 | AN-1026 | 64AN140E | Why not |
+|---|---|---|---|---|---|
+| None | +36 to +57 | +3 to +7 | +17 to +27 | -19 to +8 | |
+| Convection length of the hot spot (cells over half the highest rise, side/4), not of the board | +25 to +48 | -4 to -1 | +9 to +17 | -22 to +3 | more unsafe; the air over a flat board flows in from its edges |
+| Convection at the mean rise of each face, not of each cell | +48 to +68 | +10 to +15 | +26 to +37 | -15 to +14 | a hot spot would not lose more for being hotter |
+| Full correlation 0.54 Ra^1/4 (3 % more convection) | +35 to +56 | +2 to +6 | +16 to +26 | -19 to +7 | more unsafe |
+| Board vertical | +36 to +57 | +3 to +7 | +17 to +27 | -20 to +7 | JESD51-2A has it flat |
+| FR4 0.3 W/mK along the board too | +59 to +102 | +17 to +44 | +32 to +65 | -14 to +31 | against the measured 0.8 |
+| FR4 1.06 and 0.34 W/mK (the higher measured pair) | +27 to +52 | -4 to +3 | +10 to +16 | -22 to +4 | more unsafe |
+| Emissivity 0.8 | +39 to +60 | +5 to +9 | +19 to +29 | -17 to +11 | no document states the finish |
+| Emissivity 0.5 | +49 to +71 | +12 to +16 | +26 to +36 | -10 to +19 | the same; it would be a fitted constant |
+| θJC of ROHM 6 K/W instead of 3 | | | | -12 to +17 | no source for it |
+| Fairchild tracks 0.15 or 0.5 mm wide | within 0.1 | | within 2 | | makes no difference |
+| Dielectric slabs of 0.2 mm | +39 to +58 | +4 to +9 | +18 to +30 | -18 to +9 | small gain on ROHM for over twice the slabs |
+| Grid of 0.25 mm | +40 to +54 | +6 to +11 | +33 to +52 | -18 to +8 | see below |
+
+The grid matters for the smallest parts. At the default step of 0.5 mm the pads of a SuperSOT-6 are narrower than a cell, which
+spreads their heat over more board than they cover: on the smallest and largest of its boards θJA goes from +22 % and +17 % at
+0.5 mm to +50 % and +35 % at 0.125 mm, where it stops moving. So the model itself is farther from AN-1026 than the table
+says, and on parts that small the default grid reads up to 20 % cooler than the same model finely meshed. Refining the grid
+under small parts is not done.
+
 ## Geometry against KiCad's DRC
 
 `tests/validation/geometry.py` asks `kicad-cli pcb drc` the same question with its own rules, on the same zone fill. The demo

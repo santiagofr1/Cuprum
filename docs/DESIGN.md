@@ -1247,9 +1247,10 @@ rests on the draft alone. Table numbers are those of the draft, with those of 20
 | Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak and temporary overvoltage: 160 % (from the draft, more than 2002 asks; for solid insulation the temporary one is twice, which is not checked) |
 | Altitude | A.2 | factor on the clearance; between rows, the upper one |
 | Creepage | F.5 (4), general columns | r.m.s. voltage, pollution degree, material group; linear between rows; at least the clearance (5.3.2.5) |
+| Rationalized mains voltage | F.3, F.4 (3a, 3b), column line to line | creepage only, basic and reinforced, not with `off_mains`: the r.m.s. voltage is the largest of the working voltage, its rationalized value and that of `mains_v` (230 V is read at 250 V) |
 | Reinforced creepage | 5.3.5 (3.2.3) | twice basic |
 | Grooves | 6.7 (4.2) | slots narrower than 0.25 / 1.0 / 1.5 mm (pollution degree 1 / 2 / 3), or a third of a clearance under 3 mm, are bridged |
-| Material groups | 5.3.2.4 (2.7.1.3) | CTI: I ≥ 600, II ≥ 400, IIIa ≥ 175, IIIb ≥ 100 |
+| Material groups | 5.3.2.4 (2.7.1.3) | CTI: I ≥ 600, II ≥ 400, IIIa ≥ 175, IIIb ≥ 100; IIIb in pollution degree 3 above 630 V is a warning (footnote of F.5) |
 
 **Paths** (`surface_path.py`). Faces are the two outer layers, their conductors the whole copper of each net. The clearance is
 the shortest way through the air, the creepage the shortest way over the surface: a shortest path over the visibility graph

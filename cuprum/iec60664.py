@@ -23,6 +23,7 @@ from math import sqrt
 STANDARD = "IEC 60664-1"
 CREEPAGE_TABLE = "IEC 60664-1 Table F.5 (Table 4 of the 2002 edition)"
 IMPULSE_TABLE = "IEC 60664-1 Table F.2, case A (Table 2 of the 2002 edition)"
+RATIONALIZED_TABLE = "IEC 60664-1 Tables F.3 and F.4 (3a and 3b of the 2002 edition)"
 PEAK_TABLE = "IEC 60664-1 Table F.8a, case A (Table 7a of the 2002 edition)"
 MAINS_TABLE = "IEC 60664-1 Table F.1 (Table 1 of the 2002 edition)"
 ALTITUDE_TABLE = "IEC 60664-1 Table A.2"
@@ -45,6 +46,12 @@ CREEPAGE = {
     (3, "II"): (1.0, 1.05, 1.1, 1.2, 1.25, 1.3, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.8, 3.6, 4.5, 5.6, 7.1, 9.0, 11.0, 14.0),
     (3, "III"): (1.0, 1.05, 1.1, 1.2, 1.25, 1.3, 1.8, 1.9, 2.0, 2.1, 2.2, 2.4, 2.5, 3.2, 4.0, 5.0, 6.3, 8.0, 10.0, 12.5, 16.0),
 }
+
+# Tables F.3 and F.4 (3a and 3b): nominal voltage of the mains -> voltage rationalized for the creepage table, the column
+# line to line of all systems, which is never below the line to earth ones
+RATIONALIZED = {12.5: 12.5, 24: 25, 25: 25, 30: 32, 42: 50, 48: 50, 50: 50, 60: 63, 100: 100, 110: 125, 120: 125, 127: 125,
+                150: 160, 200: 200, 208: 200, 220: 250, 230: 250, 240: 250, 300: 320, 380: 400, 400: 400, 415: 400, 440: 500,
+                480: 500, 500: 500, 575: 630, 600: 630, 660: 630, 690: 630, 720: 800, 830: 800, 960: 1000, 1000: 1000}
 
 # Table F.2 / 2 (case A, inhomogeneous field) and F.8a / 7a (case A): kV, then mm up to 2000 m
 KV = (0.33, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10, 12, 15, 20, 25, 30)
@@ -99,6 +106,13 @@ def creepage_mm(volts_rms, pollution, group):
         column = "III" if group.startswith("III") else group
     mm, row = _interpolate(volts_rms, RMS_V, CREEPAGE[pollution, column])
     return mm, f"{row} V, pollution degree {pollution}" + (f", material group {column}" if column else ", all material groups")
+
+
+def creepage_volts(volts_rms, mains_v):
+    """The voltage (V r.m.s.) to read the creepage table with for basic insulation of a circuit fed directly from the mains:
+    the rationalized one of the working voltage or of the mains (`mains_v`, line to neutral), never below the working voltage
+    (A 2.2.1.1.1: the rationalized voltages are the minimum to be used)."""
+    return max(volts_rms, *(RATIONALIZED.get(v, 0) for v in (volts_rms, mains_v)))
 
 
 def impulse_clearance_mm(volts, pollution):
@@ -176,11 +190,16 @@ def clearance_mm(kind, pollution, altitude_m, impulse_v, peak_v, mains_v=None):
     return mm * altitude, steps
 
 
-def required_creepage_mm(kind, pollution, group, volts_rms, clearance=None):
+def required_creepage_mm(kind, pollution, group, volts_rms, clearance=None, mains_v=None):
     """(mm, [steps]) of the creepage of an insulation: the table value, twice it for reinforced (B 5.3.5, A 3.2.3), and never
-    less than the required clearance (B 5.3.2.5, A 3.2.1.5)."""
-    mm, where = creepage_mm(volts_rms, pollution, group)
+    less than the required clearance (B 5.3.2.5, A 3.2.1.5). `mains_v` (line to neutral, r.m.s.) only for a circuit connected
+    to the mains: basic and reinforced insulation then take the rationalized voltage (B 5.3.5); functional insulation keeps
+    the working voltage."""
+    volts = volts_rms if mains_v is None or kind == "functional" else creepage_volts(volts_rms, mains_v)
+    mm, where = creepage_mm(volts, pollution, group)
     steps = [f"{CREEPAGE_TABLE}, {where}"]
+    if volts != volts_rms:
+        steps.append(f"mains voltage rationalized to {volts:g} V ({RATIONALIZED_TABLE})")
     if kind == "reinforced":
         mm *= 2
         steps.append("x 2 for reinforced")

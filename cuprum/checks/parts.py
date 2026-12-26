@@ -92,8 +92,10 @@ def _resistors(ctx):
                    f"at {fmt(t_used, 3)} °C" + ("" if t is not None else " (ambient: no thermal result)")
                    + f" ({fmt(P / allowed * 100, 3) if allowed > 0 else 'inf'} %)")
             rows.append({"scenario": name, "ref": ref, "power_w": P, "rated_w": rated, "allowed_w": allowed, "t_board": t})
+            rail = [ctx.v_prov(row["rail"])] if row["rail"] else []
             findings.append(Finding(sev, why, part_where(ctx, ref),
-                                    [ctx.prov(f"power of {ref}", row["power"].source), ctx.prov(f"rating of {ref}" + cited(cite), rated_w.source),
+                                    [ctx.prov(f"power of {ref}" + cited(row["power"].why if rail else ""), row["power"].source), *rail,
+                                     ctx.prov(f"rating of {ref}" + cited(cite), rated_w.source),
                                      ctx.env_prov("ambient_c", "ambient")], {"ratio": P / allowed if allowed > 0 else None}))
     if unknown:
         refs = sorted(unknown, key=lambda r: -unknown[r])
@@ -204,8 +206,8 @@ def _capacitor_refs(ctx):
 
 register(
     Check("parts.resistors", "Parts", "Resistor power", ["heat"], _resistors,
-          inputs=("board", "inferred", "settings.parts", "settings.environment", "settings.currents", "thermal"), corners=True,
-          scope=filters.parts(_resistor_refs)),
+          inputs=("board", "inferred", "settings.parts", "settings.nets", "settings.environment", "settings.currents", "thermal"),
+          corners=True, scope=filters.parts(_resistor_refs)),
     Check("parts.capacitors", "Parts", "Capacitor voltage", ["v_max"], _capacitors,
           inputs=("board", "inferred", "settings.parts", "settings.nets", "settings.environment", "settings.currents", "thermal"),
           corners=True, scope=filters.parts(_capacitor_refs), uses_artifacts=_has_tantalum),

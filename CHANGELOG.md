@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Net kind: a long thin SMD contact of a connector (under 2 mm wide) no longer makes a data line power (USB data, or a
+  `_P`/`_N` or `_DP`/`_DM` pair by name), so HDMI, Ethernet and USB pairs are checked again. The reason of the net says it.
 - Resistor power: a resistor between a power rail of known voltage and ground gets V²/R without a declared current (it
   got no power), in the check and in the thermal map. A declared current through it still wins.
 - Datasheet import: the thermal resistance is that of the package of the footprint (it was the highest of every package

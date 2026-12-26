@@ -44,7 +44,23 @@ def test_lm1117_ratings():
     assert (got(LM1117, "v_rated"), got(LM1117, "t_max_c")) == (20, 150)
 
 
-@pytest.mark.xfail(strict=True, reason="the package of the part is not used: the worst of all packages is taken (29.8 K/W of "
-                   "TO-252 for an LM1117 in SOT-223, 10.4)")
-def test_lm1117_sot223_thermal_resistance():
-    assert got(LM1117, "theta_jb") == 10.4
+@pytest.mark.parametrize("footprint, value", [("Package_TO_SOT_SMD:SOT-223-3_TabPin2", 10.4),
+                                              ("Package_TO_SOT_THT:TO-220-3_Vertical", 5.3),
+                                              ("Package_TO_SOT_SMD:TO-252-2", 29.8), ("Package_TO_SOT_SMD:TO-263-3_TabPin2", 24.2),
+                                              ("Package_SON:WSON-8-1EP_4x4mm_P0.8mm", 16.5)])
+def test_lm1117_thermal_resistance_of_the_package_of_the_part(footprint, value):
+    found, _ = datasheets.pick(LM1117, "theta_jb", False, footprint)
+    assert (found[0], found[3]) == (value, "")
+
+
+@pytest.mark.parametrize("footprint", ["", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "Package_TO_SOT_SMD:SOT-23-5"])
+def test_lm1117_an_unknown_package_keeps_the_highest_and_says_so(footprint):
+    found, _ = datasheets.pick(LM1117, "theta_jb", False, footprint)
+    assert found[0] == 29.8 and "package of the part not matched" in found[3]
+
+
+def test_packages_named_alike_are_told_apart():
+    assert datasheets.packages("SOT-23 (5)") == {("SOT23", 5)} != datasheets.packages("SOT-23")
+    assert datasheets.packages("TO-220F") != datasheets.packages("TO-220")
+    assert datasheets.packages("KVU (TO-252) / DPAK") == {("TO252", None)}
+    assert datasheets.packages("TA=25°C, JEDEC 2s2p") == set()

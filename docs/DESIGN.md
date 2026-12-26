@@ -1310,7 +1310,9 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
 - **Values** (never `typ` for a rating, only `high` or `medium` confidence, the most conservative of the entries):
   `v_rated` from `vds_max`, `vceo_max` or `vr_max` (a TVS: only an entry that says VRWM; a zener: none) or `VIN_max` of a
   regulator; `p_rated_w` from `power_dissipation` or `PD`, leaving out the entries given for a case temperature or a heatsink;
-  `t_max_c` from `tj_max`; `theta_jc` (heatsinked parts) or `theta_jb` (the others), the highest.
+  `t_max_c` from `tj_max`; `theta_jc` (heatsinked parts) or `theta_jb` (the others), the highest among the entries whose condition names the
+  package of the footprint (SOT-223, TO-252 = DPAK, TO-263 = D2PAK, SOIC, …). When none does, the highest of all, and the
+  citation and the report say to check it.
 - **Writing**: values go to `[parts.REF]` as `proposed`, with `cite.<key>` (manufacturer, part number, revision, page,
   section, parameter, conditions, confidence, file). A key that `cuprum.toml` has, or that the symbol gives (a field, or a
   rating in its value), is kept and the difference reported. Changing a value drops its citation.

@@ -6,6 +6,8 @@
 
 - Resistor power: a resistor between a power rail of known voltage and ground gets V²/R without a declared current (it
   got no power), in the check and in the thermal map. A declared current through it still wins.
+- Datasheet import: the thermal resistance is that of the package of the footprint (it was the highest of every package
+  of the document). When the package cannot be matched the highest is kept, and the import says to check it.
 - Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):
   half of the category voltage, which is the rated one up to 85 °C (polymer: 105 °C) and 2/3 of it at 125 °C. It was half
   of the rating at any temperature. The check takes the thermal solve, so it is not part of the quick run.

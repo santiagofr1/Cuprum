@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Validation: the values of kicad-irdrop are stored (`tests/validation/references/irdrop.json`) and regenerated with
+  `accuracy.py --irdrop`, so the test no longer needs 4.4 GB nor pcbnew.
 - Thermal map: large boards solve in about half the time and a quarter less memory, with the same temperatures.
 - Resistor power: a resistor between a power rail of known voltage and ground gets V²/R without a declared current (it
   got no power), in the check and in the thermal map. A declared current through it still wins.

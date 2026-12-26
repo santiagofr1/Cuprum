@@ -150,7 +150,8 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 - kicad-irdrop needs a fine grid in the GND plane of `Load`: 24.66 mV at 0.2 mm, 23.64 at 0.05. Cuprum goes to the same 23.6 mV with smaller triangles.
 - The formulas are the solution of the same model worked out by hand: they check the solver, not the assumptions.
 - [kicad-irdrop](https://github.com/firedanceio/kicad-irdrop) is another grid solver, written independently; its authors checked it
-  against padne, a finite element one. Both run here with the same resistivity and plating.
+  against padne, a finite element one. Both use the same resistivity and plating. Its values are kept in
+  `tests/validation/references/irdrop.json`, with a checksum of the board and its inputs; `accuracy.py --irdrop` runs it again.
 - kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
   board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
 - The 3D model has the same materials and a fixed 10 W/m²K on both faces: it checks conduction and spreading. Under a

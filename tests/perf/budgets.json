@@ -15,11 +15,11 @@
      "current.return": 0.99,
      "integrity.drc": 2.1,
      "integrity.fab": 2.44,
-     "thermal.map": 9.12
+     "thermal.map": 11.3
     }
    },
    "unchanged": {
-    "total_s": 0.94,
+    "total_s": 1.13,
     "memory_mb": 99,
     "checks": {}
    }

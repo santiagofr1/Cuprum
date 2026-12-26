@@ -289,7 +289,10 @@ OUTSIDE = {
     "AN-1028": ("0.066", "0.3", "0.53", "0.76", "1 in²"),
     "LM1117": (),
     "AN-1026": ("0.01", "0.05", "0.1", "0.25", "0.4"),
-    "64AN140E": ("600 mm² bottom", "1200 mm² bottom", "5505 mm² bottom"),
+    "64AN140E": ("600 mm² bottom", "1200 mm² bottom"),
+    "SLVAE85A": ("TLV755P", "internally disconnected", "JEDEC high-K", "thermally enhanced", "thermally saturated"),
+    "AN-1520": ("Ideal", "Real#3"),
+    "AN50019": (),
 }
 
 
@@ -316,8 +319,21 @@ def thermal_rohm(_tmp):
     yield from _published("64AN140E")
 
 
+def thermal_slvae85(_tmp):
+    yield from _published("SLVAE85A")
+
+
+def thermal_an1520(_tmp):
+    yield from _published("AN-1520")
+
+
+def thermal_an50019(_tmp):
+    yield from _published("AN50019")
+
+
 GROUPS = {f.__name__: f for f in (dc_formulas, dc_tracks, dc_irdrop, thermal_formulas, thermal_balance, thermal_fem,
-                                  thermal_hot_pad, thermal_correlations, thermal_an1028, thermal_lm1117, thermal_an1026, thermal_rohm)}
+                                  thermal_hot_pad, thermal_correlations, thermal_an1028, thermal_lm1117, thermal_an1026, thermal_rohm,
+                                  thermal_slvae85, thermal_an1520, thermal_an50019)}
 import geometry  # noqa: E402  (the comparisons with KiCad's DRC)
 import spice  # noqa: E402
 
@@ -369,69 +385,82 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 - kicad-irdrop joins the layers only at vias. The plated holes of capacitors, diodes and connectors conduct too, so its copy of the
   board gets a via in each one, except at the ends of the case, where it feeds every layer already. Without them its drop in the GND plane of `Load` comes out 8 % higher than Cuprum's.
 - The 3D model has the same materials and a fixed 10 W/m²K on both faces: it checks conduction and spreading. Under a
-  heated area not much wider than the board is thick, Cuprum still reads low: 13 % for a 2.5 mm pad on bare 1.6 mm FR4. The plate
-  correlations check the convection coefficient of an evenly heated plate, not of a hot spot on a board. Radiation is the exact
-  formula with the emissivity of the settings.
+  heated area not much wider than the board is thick, Cuprum still differs: 6 % low for a 2.5 mm pad on bare 1.6 mm FR4,
+  4 % to 5 % high for pads of 5 and 7 mm. The plate correlations check the convection coefficient of an evenly heated plate,
+  not of a hot spot on a board. Radiation is the exact formula with the emissivity of the settings.
 - `[[measurements]]` and `cuprum calibrate` compare and fit the coefficients against a board. The fit is tested against made-up
   measurements, of Cuprum itself and of the 3D model under the same convection law, never against a real board.
 
 ## Against published boards: the thermal results are not validated
 
 Many θJA are off by more than the ±{tol:g} % allowed, which was set before the first run. Cuprum's default constants were
-not changed to fit anything. Treat a junction temperature in still air as an estimate: on boards like these from about 20 %
+not changed to fit anything. Treat a junction temperature in still air as an estimate: on boards like these from about 30 %
 too cool to 60 % too hot.
 
 {sources}
 
 What the numbers show, and what they do not:
 
-- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +3 % to +7 % against TI, +36 % to +57 %
-  against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
-- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
-  +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
-- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -16 % to -19 % with 600 mm² or more on the
-  back, and -14 % on the four layer board (one layer and little copper: -10 % to +8 %). ROHM does not say whether its values are measured, and its θJC is taken from a
-  datasheet of one of its regulators, not from the note. What makes the rest is not known.
+- Against Fairchild and the TI LM1117 table Cuprum reads **high** (safe side): +41 % to +58 % on Fairchild's SOT-223, +37 % to
+  +58 % on the SuperSOT-6, +6 % to +12 % against TI.
+- Against the LFPAK boards of Nexperia, with a plain geometry and large footprints, every case is within tolerance
+  (-9 % to +9 %).
+- It reads **low** (unsafe side) against the TI LDO boards (-5 % to -30 %), the TI exposed pad TSSOP boards (-16 % to -28 %)
+  and the large planes of ROHM (-15 % to -18 %).
 - The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
   86 K/W for a SOT-223. No single correction fits both.
-- The copper of the TI board is one of the unknowns that matter: its figures say 1 oz, the board it refers to has 2 oz. With
-  2 oz every LM1117 case would come out lower. The value was chosen before the first run and is kept.
-- The documents do not state the power. From half to twice the assumed power, θJA of Cuprum changes by up to 10 %.
-- The in-plane conductivity of FR4 (0.8 W/mK, against 0.3 through the board) moves θJA of the cases with copper on one
-  face by up to a third.
-- Not judged, because the documents do not fix them: layout 1 of the Fairchild boards (only pads and tracks of unstated width),
-  layouts with copper on the back (number of vias not stated), the TO-252 column of LM1117 (drawing of another footprint), and
-  D2PAK (Infineon AN-2021-02 and the TI copper area curves do not give the size of their boards).
-- Not covered yet: temperature of vias under a part, inner layers against a second solver, and the checks that are rules rather than
-  numbers.
+
+Why each source is outside, and what would settle it:
+
+- **AN-1028 and AN-1026** (safe side). The power is not stated (half to twice the assumed one moves θJA by up to 10 %), nor the
+  track widths, and the LM1117 table of TI, nominally on the same areas, is 40 to 70 % higher than AN-1028. Settle: the power
+  used and the whole layout, or a built board with a thermocouple at a known power.
+- **ROHM** (2 cases, large planes). The note says neither whether its values are measured, nor θJC, nor the plating of the vias.
+  Settle: those three.
+- **SLVAE85A** (5 cases). θJA comes from the ambient at which the LDO shuts down in an oven switched off, ±2 °C, at up to
+  180 °C; θJB is taken from the present datasheets (JEDEC boards); how the board sits in the oven and which pins carry heat
+  are not said. With the heat of the exposed pad parts in that pad alone, the TPS745 goes from -5 % to +37 %, the 1S0P
+  TO-252 from -14 % to +12 %, and the other TO-252 boards stay at -15 % to -24 %. Settle: the temperature of the board next
+  to the part (thermocouple or infrared) at a known power and ambient, which separates junction to board from board to air.
+- **AN-1520** (8 cases). Layouts only as photographs. The note's own finite element model of its "Real#3" board gives 20.7 K/W
+  with emissivity 0.9 and 23.8 with 0.5, against 25 measured: with 0.9 it agrees with Cuprum (20.8 at 2 W), and with 0.5
+  Cuprum reads -5 % to -9 % there, -18 % to -20 % on the "Ideal" board (which has no solder mask). Settle: the artwork, the vias and the emissivity of the
+  boards, or the board temperature at a known power.
 
 ## Causes of the θJA differences, tried one at a time
 
-Each row changes one thing and solves the same cases again (#155). The errors are the lowest and highest of each source.
-None brings every case within the tolerance, and none was adopted. A change had to be physically justified and not make
-the unsafe side (the large planes of ROHM) worse.
+Each row changes one thing and solves every case again (#155). The errors are the lowest and highest of each source in
+percent, `=` where nothing changes, and "cases outside" counts those beyond ±15 %. None brings every case within the
+tolerance. A change had to be physically justified and not make the unsafe side worse.
 
-| Change | AN-1028 | LM1117 | AN-1026 | 64AN140E | Why not |
-|---|---|---|---|---|---|
-| None | +36 to +57 | +3 to +7 | +17 to +27 | -19 to +8 | |
-| Convection length of the hot spot (cells over half the highest rise, side/4), not of the board | +25 to +48 | -4 to -1 | +9 to +17 | -22 to +3 | more unsafe; the air over a flat board flows in from its edges |
-| Convection at the mean rise of each face, not of each cell | +48 to +68 | +10 to +15 | +26 to +37 | -15 to +14 | a hot spot would not lose more for being hotter |
-| Full correlation 0.54 Ra^1/4 (3 % more convection) | +35 to +56 | +2 to +6 | +16 to +26 | -19 to +7 | more unsafe |
-| Board vertical | +36 to +57 | +3 to +7 | +17 to +27 | -20 to +7 | JESD51-2A has it flat |
-| FR4 0.3 W/mK along the board too | +59 to +102 | +17 to +44 | +32 to +65 | -14 to +31 | against the measured 0.8 |
-| FR4 1.06 and 0.34 W/mK (the higher measured pair) | +27 to +52 | -4 to +3 | +10 to +16 | -22 to +4 | more unsafe |
-| Emissivity 0.8 | +39 to +60 | +5 to +9 | +19 to +29 | -17 to +11 | no document states the finish |
-| Emissivity 0.5 | +49 to +71 | +12 to +16 | +26 to +36 | -10 to +19 | the same; it would be a fitted constant |
-| θJC of ROHM 6 K/W instead of 3 | | | | -12 to +17 | no source for it |
-| Fairchild tracks 0.15 or 0.5 mm wide | within 0.1 | | within 2 | | makes no difference |
-| Dielectric slabs of 0.2 mm | +39 to +58 | +4 to +9 | +18 to +30 | -18 to +9 | small gain on ROHM for over twice the slabs |
-| Grid of 0.25 mm | +40 to +54 | +6 to +11 | +33 to +52 | -18 to +8 | see below |
+| Change | AN-1028 | LM1117 | AN-1026 | 64AN140E | SLVAE85A | AN-1520 | AN50019 | Cases outside | Why not |
+|---|---|---|---|---|---|---|---|---|---|
+| None | +41 to +58 | +6 to +12 | +37 to +58 | -18 to +8 | -30 to -5 | -28 to -16 | -9 to +9 | 25 |  |
+| No thin slab under the heated face (as before #173) | +38 to +54 | +5 to +10 | +34 to +50 | -18 to +7 | -31 to -9 | -28 to -16 | -10 to +8 | 27 | not converged in the depth of the board: the thin slab was adopted |
+| Convection length of the hot spot (cells over half the highest rise, side/4) | +29 to +47 | -2 to +3 | +29 to +46 | -22 to +2 | -32 to -10 | -30 to -18 | -13 to +5 | 28 | more unsafe; the air over a flat board flows in from its edges |
+| Convection at the mean rise of each face, not of each cell | +52 to +72 | +13 to +20 | +47 to +68 | -14 to +13 | -30 to -2 | -28 to -16 | -6 to +14 | 25 | a hot spot would not lose more for being hotter |
+| Full correlation 0.54 Ra^1/4 (3 % more convection) | +40 to +57 | +5 to +12 | +37 to +58 | -18 to +7 | -30 to -5 | -28 to -16 | -10 to +8 | 26 | more unsafe |
+| Board vertical | +41 to +59 | +6 to +13 | +38 to +59 | -18 to +9 | -30 to -4 | -28 to -15 | -10 to +8 | 25 | the documents that say have it flat |
+| FR4 0.3 W/mK along the board too | +62 to +112 | +17 to +50 | +56 to +116 | -13 to +39 | -26 to +11 | -28 to -15 | +4 to +29 | 36 | against the measured 0.8 |
+| FR4 1.06 and 0.34 W/mK (the higher measured pair) | +31 to +51 | 0 to +4 | +30 to +42 | -21 to +3 | -33 to -10 | -28 to -16 | -14 to +3 | 27 | more unsafe |
+| Emissivity 0.8 | +43 to +61 | +8 to +14 | +40 to +60 | -16 to +10 | -29 to -4 | -26 to -13 | -7 to +12 | 21 | no document states the finish of a solder mask |
+| Emissivity 0.5 | +53 to +71 | +15 to +22 | +47 to +67 | -9 to +19 | -25 to -1 | -20 to -5 | +1 to +24 | 29 | the same; it would be a fitted constant |
+| θJC of ROHM 6 K/W instead of 3 | = | = | = | -11 to +16 | = | = | = | 24 | no source for it |
+| Fairchild tracks 0.15 mm wide | +42 to +63 | +6 to +16 | +40 to +73 | = | = | = | = | 26 | not given |
+| Fairchild tracks 0.5 mm wide | +39 to +54 | +4 to +9 | +33 to +43 | = | = | = | = | 25 | the same |
+| No package body over the part (its area cooled as bare board) | = | +7 to +14 | = | = | -29 to -4 | -28 to -15 | -9 to +9 | 24 | makes almost no difference |
+| Heat of the TI WSON and TO-252 into the exposed pad only, not the signal pins too | = | = | = | = | -24 to +37 | = | = | 26 | the lead frame is not in any document |
+| Via plating 17 µm instead of 25 µm | = | = | = | -14 to +8 | -29 to -4 | -25 to -13 | -9 to +9 | 18 | stated by TI SLVAE85A only; see below |
 
-The grid matters for the smallest parts. At the default step of 0.5 mm the pads of a SuperSOT-6 are narrower than a cell, which
-spreads their heat over more board than they cover: on the smallest and largest of its boards θJA goes from +22 % and +17 % at
-0.5 mm to +50 % and +35 % at 0.125 mm, where it stops moving. So the model itself is farther from AN-1026 than the table
-says, and on parts that small the default grid reads up to 20 % cooler than the same model finely meshed. Refining the grid
-under small parts is not done.
+The plating is the one change that only warms (less copper in the vias) and takes cases into tolerance: -16 % and -18 % of ROHM
+become -13 % and -15 %, and the "Real#3" board of AN-1520 -13 % to -14 %. It was not adopted: only SLVAE85A states 17 µm (0.5 oz), Nexperia
+states 25 µm, ROHM and AN-1520 say nothing, and the same value enters the voltage drop of every via. The rebuilt SLVAE85A
+boards keep the 25 µm chosen before their first run; 17 µm moves them by less than 2 points.
+
+The cells around the pads of a heated part are refined and the slab under them is thin (#173), so these numbers no longer
+depend much on the grid: on the SuperSOT-6, the SOT-223 and the TO-252 boards the default is within 2 % of a uniform grid of
+0.125 mm, and slabs of 0.05 mm all through move θJA by less than 4 %. Before, on a part smaller than a cell it read up to
+20 % cooler than finely meshed, and up to 38 K cooler on a small diode of `Load`; with thick slabs, up to 13 points of θJA.
 """
 
 

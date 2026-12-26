@@ -1,4 +1,5 @@
 """Thermal solver on a real board: copper fill, vias, part heat and the two-pass copper loss, around solvers/thermal.py."""
+import copy
 import math
 import time
 from dataclasses import dataclass, field
@@ -13,6 +14,14 @@ from .linear import Reuse
 
 MAX_CELLS = 400_000
 STEP_MM = 0.5
+# around the pads of a heated part the cells are cut in two, and next to them in four (#173): (mm around the pads, cuts)
+REFINE = ((4.0, 2), (1.0, 4))
+FINE_MM = 0.125          # no cell is cut below this
+MAX_QUARTERED = 80_000   # boards with more cells than this are only cut in two: the pixels of the whole board are in memory
+MIN_REFINE_W = 0.02      # parts making less are not refined: their rise is a fraction of a kelvin
+MIN_EXTRA = 16_000       # cells the refinement may add to a layer: this many, or this share of the board, the parts with
+EXTRA_SHARE = 0.15       # the most watts per mm2 of pad first
+SAMPLES = 8              # per cell and axis, to measure how much of it a pad covers
 CARRY_JS = 1e-3          # A/mm: copper cells carrying at least this much current count as "carrying current"
 CASE_LOSS_KEYS = ("pass1_w", "pass2_w")
 
@@ -128,24 +137,39 @@ def board_vias(board, grid, stack):
     return [v for v in out if 0 <= v[0] < grid.ny and 0 <= v[1] < grid.nx]
 
 
-def part_cells(board, grid, stack, inside, ref):
-    """Boolean mask per layer of the cells under the pads of a part (None when the part has no pad inside the board)."""
+def part_cover(board, grid, stack, inside, ref):
+    """Per layer, (indices (i, j), share of each of those cells that is under a pad of the part); None when the part has no pad
+    inside the board. The share is of the area, so that the heat of a part does not depend on where its pads fall on the grid."""
     fp = board.footprint(ref)
     if fp is None:
         return None
-    masks = [np.zeros(inside.shape, bool) for _ in stack.names]
+    n, s = SAMPLES, grid.step
+    out = [{} for _ in stack.names]
     for p in fp.pads:
         for k, name in enumerate(stack.names):
             if name not in p.shapes:
                 continue
-            m = grid.raster(p.shapes[name])
-            if not m.any():
+            x0, y0, x1, y1 = p.shapes[name].bounds
+            (i0, j0), (i1, j1) = grid.cell(x0, y0), grid.cell(x1, y1)
+            i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, grid.ny - 1), min(j1, grid.nx - 1)
+            if i0 > i1 or j0 > j1:
+                continue
+            fine = copy.copy(grid)          # the samples of the cells around the pad
+            fine.step, fine.nx, fine.ny = s / n, (j1 - j0 + 1) * n, (i1 - i0 + 1) * n
+            fine.x0, fine.y0 = grid.x0 + (j0 - 0.5) * s + s / n / 2, grid.y0 + (i0 - 0.5) * s + s / n / 2
+            share = block_mean(fine._inside([g for g in getattr(p.shapes[name], "geoms", [p.shapes[name]])
+                                             if g.geom_type == "Polygon"]).astype(float), n)
+            ii, jj = np.nonzero(share)
+            found = list(zip(ii + i0, jj + j0, share[ii, jj]))
+            if not found:                   # smaller than the samples
                 i, j = grid.cell(p.x, p.y)
-                if 0 <= i < grid.ny and 0 <= j < grid.nx:
-                    m[i, j] = True
-            masks[k] |= m
-    masks = [m & inside for m in masks]
-    return masks if any(m.any() for m in masks) else None
+                found = [(i, j, 1.0 / n ** 2)] if 0 <= i < grid.ny and 0 <= j < grid.nx else []
+            for i, j, f in found:
+                if inside[i, j]:
+                    out[k][i, j] = min(out[k].get((i, j), 0.0) + f, 1.0)
+    if not any(out):
+        return None
+    return [(tuple(np.array(list(c), int).reshape(-1, 2).T), np.array(list(c.values()), float)) for c in out]
 
 
 def covered_by(box, grid):
@@ -154,6 +178,56 @@ def covered_by(box, grid):
     xs, ys = grid.x0 + np.arange(grid.nx) * grid.step, grid.y0 + np.arange(grid.ny) * grid.step
     wide = lambda at, lo, hi: np.clip(np.minimum(at + h, hi) - np.maximum(at - h, lo), 0, None) / grid.step
     return np.outer(wide(ys, box[1], box[3]), wide(xs, box[0], box[2]))
+
+
+def pixels(grid, b):
+    """The grid with every cell of `grid` cut into b x b."""
+    fine = copy.copy(grid)
+    fine.step = grid.step / b
+    fine.x0, fine.y0 = grid.x0 - (b - 1) * fine.step / 2, grid.y0 - (b - 1) * fine.step / 2
+    fine.nx, fine.ny = grid.nx * b, grid.ny * b
+    fine.bbox = (fine.x0, fine.y0, fine.x0 + (fine.nx - 1) * fine.step, fine.y0 + (fine.ny - 1) * fine.step)
+    return fine
+
+
+def blocks(a, b):
+    """Each value of `a` repeated over b x b pixels."""
+    return np.repeat(np.repeat(a, b, 0), b, 1) if b > 1 else a
+
+
+def block_mean(a, b):
+    ny, nx = a.shape
+    return a.reshape(ny // b, b, nx // b, b).mean(axis=(1, 3)) if b > 1 else a
+
+
+def refined_cells(board, grid, inside, sources, finest):
+    """(int (ny, nx): the parts every cell of the grid is cut into along each side, up to `finest`, around the pads of the
+    heated parts; the parts left out for lack of room)."""
+    out = np.ones(inside.shape, np.int8)
+    budget = max(MIN_EXTRA, int(EXTRA_SHARE * inside.sum()))
+    wanted = []
+    for ref, w in sources.items():
+        fp = board.footprint(ref)
+        if fp is None or w < MIN_REFINE_W:
+            continue
+        boxes = [g.bounds for p in fp.pads for g in p.shapes.values()]
+        if boxes:
+            wanted.append((w / max(sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in boxes), 1e-9), ref, boxes))
+    left = []
+    for _, ref, boxes in sorted(wanted, reverse=True):
+        new = out.copy()
+        for margin, cuts in REFINE:
+            for x0, y0, x1, y1 in boxes:
+                i0, j0 = grid.cell(x0 - margin, y0 - margin)
+                i1, j1 = grid.cell(x1 + margin, y1 + margin)
+                window = new[max(i0, 0):max(i1 + 1, 0), max(j0, 0):max(j1 + 1, 0)]
+                np.maximum(window, min(cuts, finest), out=window)
+        more = int((new[inside].astype(np.int64) ** 2 - 1).sum())
+        if more > budget:
+            left.append(ref)
+        else:
+            out = new
+    return out, left
 
 
 def loss_to_grid(res, stack, grid, inside, q):
@@ -211,36 +285,62 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
     say(f"Thermal grid {grid.nx} x {grid.ny} cells of {grid.step:g} mm, {len(stack.names)} layers")
     fill = copper_fill(board, grid, stack)
     L = len(stack.names)
-    model = th.Model(grid.step, inside, [stack.copper_um[n] * 1e-6 for n in stack.names], fill, list(stack.gaps_mm),
-                    board_mm * 1e-3 / L, [np.zeros(inside.shape) for _ in range(L)], env["ambient"], env["airflow"],
-                    env["speed"], board_vias(board, grid, stack), vertical_scale,
-                    conv_factor=env.get("convection_factor", 1.0), emissivity=env.get("emissivity", th.EMISSIVITY))
+    finest = 1
+    while finest < (4 if inside.sum() <= MAX_QUARTERED else 2) and grid.step / (2 * finest) >= FINE_MM - 1e-9:
+        finest *= 2
+    cuts, left = refined_cells(board, grid, inside, sources, finest)
+    b = int(cuts.max())
+    if left:
+        say(f"Not refined for lack of room: {', '.join(left)}")
+    # the model is solved on pixels: cells of the grid, cut into b x b where refined
+    mesh, m_inside = pixels(grid, b), blocks(inside, b)
+    if b > 1:
+        cuts_at, finer = blocks(cuts, b), copper_fill(board, mesh, stack)
+        for k, coarse in enumerate(fill):
+            out = blocks(coarse, b)
+            for n in (2, 4):                # a cell cut into n x n has the copper of its pixels
+                if n <= b:
+                    out = np.where(cuts_at == n, blocks(block_mean(finer[k], b // n), b // n), out)
+            fill[k] = out.astype(np.float32)
+    model = th.Model(mesh.step, m_inside, [stack.copper_um[n] * 1e-6 for n in stack.names], fill, list(stack.gaps_mm),
+                    board_mm * 1e-3 / L, [np.zeros(m_inside.shape) for _ in range(L)], env["ambient"], env["airflow"],
+                    env["speed"], board_vias(board, mesh, stack), vertical_scale,
+                    conv_factor=env.get("convection_factor", 1.0), emissivity=env.get("emissivity", th.EMISSIVITY),
+                    block=b, side=b // cuts if b > 1 else None)
     res = ThermalResult(name, env["ambient"], grid.step, grid.x0, grid.y0, list(stack.names), {}, None, inside)
     cells = {}
     for ref, w in sources.items():
-        masks = part_cells(board, grid, stack, inside, ref)
-        if masks is None:
+        cover = part_cover(board, mesh, stack, m_inside, ref)
+        if cover is None:
             res.warnings.append(f"{ref}: no pad inside the board outline, its {w:.3g} W was not applied")
             res.parts_not_applied[ref] = w
             continue
-        n = sum(int(m.sum()) for m in masks)
+        masks, shares = [c[0] for c in cover], [c[1] for c in cover]          # indices, not an image per part and layer
+        total = sum(float(f.sum()) for f in shares)
         pk = (packages or {}).get(ref)
         if pk:
-            face, b = "bottom" if pk["side"] == "B" else "top", pk["box"]
+            face, box = "bottom" if pk["side"] == "B" else "top", pk["box"]
             area = 0.0
-            if b:
-                area = (b[2] - b[0]) * (b[3] - b[1]) * 1e-6
-                model.covered[face] = np.minimum(model.covered.get(face, 0) + covered_by(b, grid), 1.0)
+            if box:
+                area = (box[2] - box[0]) * (box[3] - box[1]) * 1e-6
+                model.covered[face] = np.minimum(model.covered.get(face, 0) + covered_by(box, mesh), 1.0)
             else:
                 res.warnings.append(f"{ref}: no body drawn on its fabrication layer, so the heat from the top of its case to the "
                                     "air is left out (all its heat goes into the board)")
-            model.packages.append(th.Package(ref, w, pk["theta_jb"], pk["theta_jc"], masks, area, face))
+            model.packages.append(th.Package(ref, w, pk["theta_jb"], pk["theta_jc"], masks, area, face, shares))
         else:
-            for k, m in enumerate(masks):
-                model.q[k][m] += w / n
-        cells[ref] = masks
+            for k, (m, f) in enumerate(cover):
+                model.q[k][m] += w * f / total
+        cells[ref] = (masks, total)
         res.heat_parts_w += w
-    q_parts = [a.copy() for a in model.q]
+    model.heated = tuple(any(len(masks[k][0]) for masks, _ in cells.values()) for k in (0, -1))
+    q_parts = [(at, a[at]) for a in model.q for at in [np.nonzero(a)]]      # of the parts alone, kept sparse
+
+    def parts_only():
+        out = [np.zeros(m_inside.shape) for _ in q_parts]
+        for a, (at, w) in zip(out, q_parts):
+            a[at] = w
+        return out
 
     dc1 = {}
     if copper_loss:
@@ -252,7 +352,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
         for case in cases:
             r = dc1.get(case.name)
             if r is not None:
-                placed, lost = loss_to_grid(r, stack, grid, inside, model.q)
+                placed, lost = loss_to_grid(r, stack, mesh, m_inside, model.q)
                 res.via_loss_w += placed
                 res.lost_w += lost
                 res.loss[case.name] = {"pass1_w": r.loss_w}
@@ -263,7 +363,7 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
     if dc1 and copper_loss:
         reuse = Reuse()                  # not held while the currents are solved again: it is the larger part of the memory
         say("Second pass: copper resistance at the first temperature map")
-        model.q = [a.copy() for a in q_parts]
+        model.q = parts_only()
         res.lost_w = res.via_loss_w = 0.0
         res.second_pass = True
         for case in cases:
@@ -271,37 +371,36 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
             if r is None:
                 continue
             try:
-                r2 = dc_solve(case, temperature_on(r, sol.T, env["ambient"], grid))
+                r2 = dc_solve(case, temperature_on(r, sol.T, env["ambient"], mesh))
             except ValueError as e:
                 res.warnings.append(f"Case '{case.name}' second pass failed: {e}")
                 r2 = r
-            placed, lost = loss_to_grid(r2, stack, grid, inside, model.q)
+            placed, lost = loss_to_grid(r2, stack, mesh, m_inside, model.q)
             res.via_loss_w += placed
             res.lost_w += lost
             res.loss[case.name]["pass2_w"] = r2.loss_w
         res.loss2_w = sum(v.get("pass2_w", 0.0) for v in res.loss.values())
-        for k in range(L):
-            net.q[net.idx[k][inside]] = model.q[k][inside]
+        net.q[:net.cells_n] = net.spread(model.q)[:net.cells_n]
         sol = th.solve(model, net, sol.rise, radiation=radiation, h_fixed=h_fixed, stop=stop, reuse=reuse)
     res.sol, res.nodes = sol, sol.n_nodes
     # superposition: with the final pass's coefficient of every cell held, the network is linear, so the copper's own rise is
     # the solve with only its sources (and the rest of the rise is the parts')
-    cu_q = np.zeros(net.n)
-    for k in range(L):
-        cu_q[net.idx[k][inside]] = (model.q[k] - q_parts[k])[inside]
+    cu_q = net.spread(model.q) - net.spread(parts_only())
     only = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, q=cu_q, hA=sol.hA, stop=stop, reuse=reuse) if cu_q.any() else None
-    res.self_heat = {n: (only.T[k] - env["ambient"] if only else np.where(inside, 0.0, np.nan)) for k, n in enumerate(stack.names)}
-    res.T = {n: sol.T[k] for k, n in enumerate(stack.names)}
-    for ref, masks in cells.items():
+    res.self_heat = {n: (block_mean(only.T[k], b) - env["ambient"] if only else np.where(inside, 0.0, np.nan))
+                     for k, n in enumerate(stack.names)}
+    res.T = {n: block_mean(sol.T[k], b) for k, n in enumerate(stack.names)}
+    for ref, (masks, total) in cells.items():
         best = None
         for k, m in enumerate(masks):
-            if m.any():
-                v = np.where(m, sol.T[k], -np.inf)
-                i, j = np.unravel_index(int(np.argmax(v)), v.shape)
-                if best is None or v[i, j] > best[0]:
-                    best = (float(v[i, j]), stack.names[k], *res.xy(i, j))
+            if len(m[0]):
+                at = int(np.argmax(sol.T[k][m]))
+                i, j = m[0][at], m[1][at]
+                if best is None or sol.T[k][i, j] > best[0]:
+                    best = (float(sol.T[k][i, j]), stack.names[k], float(mesh.x0 + j * mesh.step), float(mesh.y0 + i * mesh.step))
         res.parts[ref] = {**next(({k: v for k, v in p.items() if k != "ref"} for p in sol.packages if p["ref"] == ref), {}), "power_w": sources[ref], "t_board": best[0], "layer": best[1], "x": best[2], "y": best[3],
-                          "cells": sum(int(m.sum()) for m in masks)}
+                          "cells": round(total / b ** 2)}
+    sol.T = [res.T[n] for n in stack.names]      # on the grid from here on: the pixels are not kept
     res.carry = {n: np.zeros(inside.shape, bool) for n in stack.names}
     for r in dc1.values():
         for k, n in enumerate(stack.names):

@@ -183,10 +183,13 @@ register_artifact(Artifact("thermal", lambda ctx: list(ctx.scenarios()), _key, _
 
 
 def temp_under(ctx, res, ref):
-    """Board temperature under a part: the hottest cell under its pads on the layers they touch (ambient without a result)."""
+    """Board temperature under a part: the hottest cell under its pads on the layers they touch (ambient without a result).
+    Of a part that heats, the value of the solve itself, read on the refined cells."""
     pads = [p for p in ctx.facts["pads"] if p["ref"] == ref]
     if res is None or not pads:
         return None
+    if ref in res.parts:
+        return res.parts[ref]["t_board"]
     return max(res.temp_at(p["x"], p["y"], l) for p in pads for l in p["layers"] if l in res.T)
 
 

@@ -1006,7 +1006,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
 | Voltage | Creepage and clearance | per barrier of `[barriers]`, the paths on the outer layers against IEC 60664-1 (see "Creepage and clearance") | distance ≥ required; warn when something cannot be evaluated; info without a barrier |
 | Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221C Table 6-1: B1 on inner layers; on outer layers of a bare board B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (solder mask, assumed to be a permanent coating) for the distance from copper under the mask to the other net; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) ; an assembled board (`[environment] assembly`) has its own columns, see "Assembled board" | meets table |
-| Thermal | Coupled heat map | compares `[measurements]` (see "Calibration"). Per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and per-cell h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
+| Thermal | Coupled heat map | compares `[measurements]` (see "Calibration"). Per scenario: 2D network per copper layer on a grid of 0.5 mm, its cells cut in two within 4 mm of the pads of a heated part and in four within 1 mm (not below 0.125 mm, only in two on boards of more than 80 k cells; a budget of extra cells, the most watts per mm² of pad first; parts under 20 mW are left), the heat of a part spread by the area its pads cover of each cell; the maps are averaged back to 0.5 mm and the part temperatures read on the fine cells (#173), FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and per-cell h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
 | Thermal | Junction | parts heating the board: board temperature under the part + P·θjb, or the junction of the two-resistor model when θjc is given too (see thermal.py); without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
 | Parts | Resistor power | P (declared, I²R of the scenario, else V²/R from a rail to ground) vs rating (`p_rated_w`, field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
@@ -1374,11 +1374,20 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   transform it returns with it.
 - **thermal.py** (pure numpy; `thermal_board.py` builds the model from the board). Grid over the whole
   board, step 0.5 mm, coarsened (steps of 0.05 mm) until at most 400 k cells per layer; one node per cell per copper layer
-  inside the outline. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4,xy·t_share`, `t_share` = board thickness /
+  inside the outline.
+  **Refinement around the heated parts** (#173): a part smaller than the grid read up to 20 % cool (up to 38 K on a small
+  diode). The cells within 4 mm of its pads are cut in two and within 1 mm in four (not below 0.125 mm; only in two on
+  boards of more than 80 k cells), for the parts of 20 mW or more, the most watts per mm² of pad first, until the extra
+  cells of a layer reach 16 k or 15 % of the board. The model is drawn on pixels of the finest cut and each cell is one node;
+  cells of different size are joined by their two half cells in series, which conserves heat exactly. The maps are the area
+  average back on the 0.5 mm grid; the part temperatures are read on the pixels. In-plane conductance per node `k_Cu·t_cu·fill + k_FR4,xy·t_share`, `t_share` = board thickness /
   number of copper layers, `fill` = copper fraction of the cell (all nets rasterized at 2× resolution and averaged),
   harmonic mean between neighbours; k_Cu 385, k_FR4 0.8 W/m·K in-plane and 0.3 through the board (Azar and Graebner
   1996; Sarvar et al. 1990). A dielectric thicker than 0.5 mm is cut into
-  equal slabs of at most that, with nodes of their own. Between adjacent levels `k_FR4,z·A/d` (d from the
+  equal slabs of at most that, with nodes of their own. A dielectric under a face where a part puts heat also gets a slab of
+  0.1 mm against that face (#173): the heat of a pad spreads in three dimensions from the first tenths of a millimetre, and
+  with thick slabs it spread too well (θJA of published boards up to 13 % low, the 2.5 mm pad against the 3D model 13 %
+  low); with it they are within 4 % of slabs of 0.05 mm all through, at a sixth more nodes. Between adjacent levels `k_FR4,z·A/d` (d from the
   stackup) plus, in the cell of every via and plated hole, `k_Cu·π·drill·25 µm/d` for each pair of layers it spans.
   Outer faces, cell by cell (#34): natural convection `h_top = 1.32·(ΔT/L)^0.25`, bottom face half of it, `L` = area /
   perimeter of the outline, ΔT the rise of that cell (floor 0.5 K); forced `h = 3.9·√(v/L_flow)` on both faces with
@@ -1393,7 +1402,7 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   **Two-resistor packages** (JEDEC JESD15-3, #53): a part on the board (not heatsinked) with θjb > 0 (junction to board,
   measured as in JESD51-8; also of a part with an exposed pad: the model is built of θJB and θJC(top), and θJC(bot), to
   the pad on a cold plate, is not its board resistance — TI SPRA953 §2.4 and §4, ROHM 62AN156E) and θjc (junction to the top of the case) is a node of its own with its power: θjb to the
-  cells under its pads, shared evenly (so the board end is their mean), and θjc in series with the case's convection and
+  cells under its pads, shared by the area of each under them (so the board end is their mean), and θjc in series with the case's convection and
   radiation to the ambient. The case is the box of the footprint's fabrication layer drawings (`Footprint.fab_box`); its
   top loses heat by the same law and coefficients as a cell of that face, at its own temperature, and the board area
   under it no longer does (cell by cell, by the covered fraction). Without that box no heat leaves to the air (all
@@ -1403,7 +1412,7 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   approximation whose error grows when the board or the air differ much from the test conditions. JESD51-8 reads the board
   1 mm from the package, Cuprum joins θjb to the cells under the pads, so some board conduction is likely counted twice
   and a junction over an exposed pad reads hot (not quantified). Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
-  spread over the cells of their pads on the layers they touch, plus the lateral copper loss per cell of every case of
+  spread over the cells of their pads on the layers they touch by the area the pads cover of each, plus the lateral copper loss per cell of every case of
   the scenario from the DC solver, plus the loss of every via barrel segment (g·ΔV², `segment_loss_w` of the DC
   result), half to each of the two layers it joins in the via's cell. Two passes: the DC cases
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled

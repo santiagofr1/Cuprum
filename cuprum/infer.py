@@ -42,6 +42,9 @@ ANALOG_PART = re.compile(r"^(LM|TL|OPA|AD|MCP|LMV|TLV|INA|MAX|LT)\d+", re.I)
 ANALOG_PIN = re.compile(r"^(\+|-|IN\+|IN-|VREF|REF|CH\d+|AIN\d+)$", re.I)
 HIGHSPEED = re.compile(r"(USB_?D|^D[+-]$|^D[PM]$|CLK|^USB)", re.I)
 SIGNAL_BUS = re.compile(r"^(SDA|SCL|SCK|MOSI|MISO)", re.I)
+DATA_LINE = re.compile(r"(USB_?D|^D[+-]$|^D[PM]$)", re.I)
+# the other end of a differential name; a bare +/- is left out, as BATT+ and OUT- carry power
+PAIR_ENDS = {"_P": "_N", "_N": "_P", "_DP": "_DM", "_DM": "_DP"}
 HEADER_FP = re.compile(r"Header|PinSocket|Pin_Socket", re.I)
 
 
@@ -52,6 +55,14 @@ def last_component(name):
 def is_ground_name(name):
     last = last_component(name)
     return any(p.match(last) for p in GROUND)
+
+
+def is_data_name(name, nets):
+    """The name says a data line: USB data, or one end of a `_P`/`_N` or `_DP`/`_DM` pair whose other end is on the board."""
+    if DATA_LINE.search(last_component(name)):
+        return True
+    return any(name.upper().endswith(end) and any(o[:-len(other)] == name[:-len(end)] and o.upper().endswith(other) for o in nets)
+               for end, other in PAIR_ENDS.items())
 
 
 def name_voltage(name):
@@ -264,7 +275,10 @@ def infer(project, board, netlist: Netlist) -> Inferred:
         for n in nets:
             fuse_nets.setdefault(n, f.ref)
 
+    skipped = {}     # nets whose connector pads were not read as power, and why
+
     def power_reason(n):
+        data = is_data_name(n, names)
         for node in netlist.nets.get(n, []):
             c = comps.get(node.ref)
             if not c:
@@ -279,6 +293,10 @@ def infer(project, board, netlist: Netlist) -> Inferred:
             fp = board["footprints"].get(p["ref"], {})
             conn = re.match(r"^(J|P|X|CN)\d", p["ref"]) or re.search(r"Connector|Terminal", fp.get("fpid", ""))
             if conn and not HEADER_FP.search(fp.get("fpid", "")) and (p["drill"] > 1.0 or p["size"] >= 2.0):
+                if data and not p["drill"] and p["narrow"] < 2.0:     # a long thin contact of a data connector
+                    skipped[n] = (f"connector pad {p['id']} not read as power: the name says a data line and the pad is "
+                                  f"{fmt(p['narrow'])} mm wide")
+                    continue
                 return f"connector pad {p['id']} (drill {fmt(p['drill'])} mm, pad {fmt(p['size'])} mm)"
         t = board["tracks"].get(n)
         if t and t["len"] > 0 and t["wide"] / t["len"] > 0.5:
@@ -318,6 +336,8 @@ def infer(project, board, netlist: Netlist) -> Inferred:
             kinds[n] = ("signal", f"I2C/SPI bus by name ({last})")
         else:
             kinds[n] = ("signal", "no power, analog or fast rule applies")
+        if n in skipped:
+            kinds[n] = (kinds[n][0], f"{kinds[n][1]}; {skipped[n]}")
 
     inf.guessed = _propagate_vmax(netlist, names, kinds, vmax, board)
     inf.netlist = netlist

@@ -890,6 +890,8 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V
 - **Power nets** (kind `power`): the net touches a resistor ≤ 0.1 Ω (shunt), a fuse (F*), a regulator
   VIN/VOUT pin, a connector pad with drill > 1.0 mm or pad ≥ 2 mm (pin headers are excluded: their
   1.0 mm drills are signals), or its tracks are mostly ≥ 0.8 mm wide (length-weighted).
+  An SMD pad under 2 mm on its narrow side (the finger of a data connector) does not count when the name says a data
+  line (USB D+/D-, DP/DM, or a `_P`/`_N` or `_DP`/`_DM` pair with both ends on the board); the `why` says it was skipped.
 - **Analog nets**: a name containing SENSE, ADC, REF, VREF, NTC, ISET or DAC, or a pin of an
   op-amp/comparator/ADC/DAC/reference part (`(LM|TL|OPA|AD|MCP|LMV|TLV|INA|MAX|LT)\d+`) with a
   function like `+`, `-`, `IN+`, `IN-`, `VREF`, `REF`, `CH\d`, `AIN\d`. The name rule runs before the

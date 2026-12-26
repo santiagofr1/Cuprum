@@ -11,12 +11,17 @@ between coppers that are both under the mask.
   conformal coating (edge connector contacts stay B2: they are not coated);
 - two coppers under the mask: B4, as on the bare board.
 
+[insulation] altitude_m above 3050 m: B3 replaces B2 everywhere. The table has no column for an uncoated termination up
+there (A6 is for sea level to 3050 m), so it takes the stricter of A6 and B3. B1, B4, A5 and A7 hold at any altitude.
+Without an altitude, up to 3050 m is assumed.
+
 The standard is not free to read. The values are those of a public picture of Table 6-1,
 https://resources.altium.com/p/using-an-ipc-2221-calculator-for-high-voltage-design
 and agree in every cell with three transcriptions:
 https://www.protoexpress.com/blog/importance-pcb-line-spacing-creepage-clearance/
 https://www.ema-eda.com/ema-resources/blog/pcb-clearance-and-creepage-distance-table/
 https://qodexpcb.com/tools/clearance-calculator
+B3 is the same in the second and third pages and in the KiCad calculator (tests/validation/test_ref_ipc2221.py).
 Above 500 V the per-volt value of each column is added, for each volt over 500, to the 301-500 V value (worked example in the
 first page; the same in https://trafolo.eu/calculators/pcb-conductor-spacing/). Voltages are DC or AC peak."""
 from shapely.geometry import MultiPolygon, Point
@@ -24,23 +29,27 @@ from shapely.ops import nearest_points, unary_union
 from shapely.strtree import STRtree
 
 
+from ..model.settings import source_of
 from . import Check, Finding, Result, filters, fmt, register
 
 MIN_DELTA_V = 15.0
 ADJACENT_MM = 0.6
 HIGH_V = 30.0
+HIGH_ALTITUDE_M = 3050      # above it B3 replaces B2, and A6 is no longer enough
 # upper bound of each voltage bin (V) -> minimum spacing (mm)
 BINS = [15, 30, 50, 100, 150, 170, 250, 300, 500]
 B1 = [0.05, 0.05, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.25]      # internal conductors
 B2 = [0.1, 0.1, 0.6, 0.6, 0.6, 1.25, 1.25, 1.25, 2.5]      # external, uncoated, sea level to 3050 m
+B3 = [0.1, 0.1, 0.6, 1.5, 3.2, 3.2, 6.4, 12.5, 12.5]       # external, uncoated, over 3050 m
 B4 = [0.05, 0.05, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.8]     # external, permanent polymer coating (solder mask)
 A5 = [0.13, 0.13, 0.13, 0.13, 0.4, 0.4, 0.4, 0.4, 0.8]     # external, conformal coating over the assembly
 A6 = [0.13, 0.25, 0.4, 0.5, 0.8, 0.8, 0.8, 0.8, 1.5]       # component terminations, uncoated, sea level to 3050 m
 A7 = [0.13, 0.13, 0.13, 0.13, 0.4, 0.4, 0.4, 0.8, 0.8]     # component terminations, conformal coating
 # column -> (values up to 500 V, mm per volt above 500 V)
-TABLES = {"B1": (B1, 0.0025), "B2": (B2, 0.005), "B4": (B4, 0.00305),
+TABLES = {"B1": (B1, 0.0025), "B2": (B2, 0.005), "B3": (B3, 0.025), "B4": (B4, 0.00305),
           "A5": (A5, 0.00305), "A6": (A6, 0.00305), "A7": (A7, 0.00305)}
 WHY = {"B1": "B1 internal", "B2": "B2 external uncoated: copper exposed by a mask opening",
+       "B3": "B3 external uncoated above 3050 m: copper exposed by a mask opening",
        "B4": "B4 external coated: both coppers under solder mask",
        "A5": "A5 external under conformal coating: copper exposed by a mask opening",
        "A6": "A6 component termination uncoated, up to 3050 m", "A7": "A7 component termination with conformal coating"}
@@ -99,6 +108,24 @@ def _assembly(ctx):
     return None if state == "bare" else state
 
 
+def _altitude(ctx):
+    """([insulation] altitude_m or None, whether it is above what B2 and A6 hold for)."""
+    metres = ctx.declared.insulation.altitude_m
+    return metres, metres is not None and metres > HIGH_ALTITUDE_M
+
+
+def uncoated(ctx):
+    """The column of uncoated external conductors at the altitude of the product."""
+    return "B3" if _altitude(ctx)[1] else "B2"
+
+
+def altitude_prov(ctx):
+    metres = _altitude(ctx)[0]
+    if metres is None:
+        return ctx.prov("no [insulation] altitude_m: up to 3050 m assumed", "default")
+    return ctx.prov(f"[insulation] altitude_m {fmt(metres)}", source_of(ctx.declared.insulation, "altitude_m"))
+
+
 def _pad_openings(ctx, layer):
     """({net: openings of the pads that get a part soldered}, {net: openings of edge connector contacts}) of a layer."""
     key = ("pad openings", layer)
@@ -146,22 +173,25 @@ def _options(ctx, layer, a, b):
     if not outer:
         return out
     state = _assembly(ctx)
+    bare_column = uncoated(ctx)
+    # an uncoated termination: above 3050 m A6 does not hold, and there is no column of its own
+    term_columns = ("A6", "B3") if _altitude(ctx)[1] else ("A6",)
     if state is None:
         exp = _exposed_gap(ctx, layer, a, b)
-        return out + ([(exp[0], ("B2",), (exp[2], exp[3]), exp[1])] if exp else [])
+        return out + ([(exp[0], (bare_column,), (exp[2], exp[3]), exp[1])] if exp else [])
     coated = state == "assembled_coated"
     split = {n: _split(ctx, layer, n) for n in (a, b)}
 
     def add(columns, one, two, net):
         if not one.is_empty and not two.is_empty:
             out.append((one.distance(two), columns, (one, two), net))
-    add(("A7" if coated else "A6",), split[a][0], split[b][0], a)
+    add(("A7",) if coated else term_columns, split[a][0], split[b][0], a)
     for net, other in ((a, b), (b, a)):
         term, bare, contacts, _rest = split[net]
-        add(("A7",) if coated else ("A6", "B2"), term, split[other][3], net)
-        add(("A5",) if coated else ("B2",), bare, geoms[other], net)
+        add(("A7",) if coated else tuple(dict.fromkeys(("A6", bare_column))), term, split[other][3], net)
+        add(("A5",) if coated else (bare_column,), bare, geoms[other], net)
         if coated:
-            add(("B2",), contacts, geoms[other], net)
+            add((bare_column,), contacts, geoms[other], net)
     return out
 
 
@@ -187,12 +217,21 @@ def _prov(ctx, outer):
     out = [ctx.prov(PROV, "default")]
     if not outer:
         return out
-    out.append(ctx.prov(f"{COATING}; mask openings read from the board", "default"))
+    out += [ctx.prov(f"{COATING}; mask openings read from the board", "default"), altitude_prov(ctx)]
     if _assembly(ctx):
         fitted = ("the exposed pads of the fitted parts of the schematic" if ctx.netlist.components
                   else "every exposed pad (no schematic says which parts are fitted)")
         out += [ctx.env_prov("assembly", "board assembly:"), ctx.prov(f"component terminations: {fitted}", "default")]
     return out
+
+
+def _altitude_note(ctx):
+    if not _altitude(ctx)[1]:
+        return ""
+    note = f" (above 3050 m: B3 for uncoated copper"
+    if _assembly(ctx) == "assembled":
+        note += "; no column for uncoated terminations up there, so the stricter of A6 and B3"
+    return note + ")"
 
 
 def _clearance(ctx):
@@ -220,7 +259,8 @@ def _clearance(ctx):
         findings.append(Finding("warning", f"voltage of {name} is missing: its distances to other nets are not checked",
                                 {"net": name}, [ctx.v_prov(name)]))
     top = max(vmax.values()) - min(vmax.values())
-    reach = max(*(required_mm(top, c) for c in TABLES), ADJACENT_MM) + 0.05
+    columns = [c for c in TABLES if c != "B3" or _altitude(ctx)[1]]
+    reach = max(*(required_mm(top, c) for c in columns), ADJACENT_MM) + 0.05
     unknown_seen = set()
     for layer, geoms in _layer_geoms(ctx).items():
         ctx.progress(f"Distances between nets in {layer}")
@@ -268,11 +308,11 @@ def _clearance(ctx):
     fails = [f for f in findings if f.severity == "error"]
     worst = min((r["distance_mm"] / r["required_mm"] for r in rows), default=None)
     if fails:
-        return Result("fail", f"{len(fails)} net pairs below {PROV}", findings, [], {"rows": rows})
+        return Result("fail", f"{len(fails)} net pairs below {PROV}{_altitude_note(ctx)}", findings, [], {"rows": rows})
     unknown = [f for f in findings if f.severity == "info" and f.message.startswith("voltage of ")]
     low = sum(1 for f in findings if f.severity == "warning") - len(missing)
     summary = (f"{checked} net pairs with more than {MIN_DELTA_V:g} V between them are close enough to matter, all meet {PROV}"
-               + (f" ({ASSEMBLED[_assembly(ctx)]})" if _assembly(ctx) else "")
+               + (f" ({ASSEMBLED[_assembly(ctx)]})" if _assembly(ctx) else "") + _altitude_note(ctx)
                + (f" ({COATING})" if any(r["table"] == "B4" for r in rows) else "")
                + (f"; tightest at {fmt(worst * 100, 3)} % of the requirement" if worst else
                   "; no such pair is within the required distance anywhere"))
@@ -312,7 +352,7 @@ def _clearance_without(ctx):
                 {"x": round((pa.x + pb.x) / 2, 3), "y": round((pa.y + pb.y) / 2, 3), "layer": layer, "net": a, "refs": [a, b]},
                 _prov(ctx, ctx.is_outer(layer)), {"distance_mm": d, "holds_v": hv, "table": table}))
     return Result("info", "no net voltages: reporting how much the tightest gap of each layer holds"
-                  + (f" ({ASSEMBLED[_assembly(ctx)]})" if _assembly(ctx) else ""),
+                  + (f" ({ASSEMBLED[_assembly(ctx)]})" if _assembly(ctx) else "") + _altitude_note(ctx),
                   findings, [], {"rows": rows})
 
 
@@ -320,6 +360,7 @@ def _copper_nets(ctx):
     return sorted(ctx.board.nets)
 
 
-INPUTS = ("board", "netlist", "settings.environment", "settings.nets", "settings.stackup", "settings.accepted")
+INPUTS = ("board", "netlist", "settings.environment", "settings.insulation", "settings.nets", "settings.stackup",
+          "settings.accepted")
 register(Check("voltage.clearance", "Voltage", "Clearance by voltage", ["v_max"], _clearance, _clearance_without, INPUTS,
                scope=filters.nets(_copper_nets)))

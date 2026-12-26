@@ -1221,8 +1221,9 @@ value:
 | A7 | 0.13 | 0.13 | 0.13 | 0.13 | 0.4 | 0.4 | 0.4 | 0.8 | 0.8 | 0.00305 |
 
 The sources are cited at the top of the module; B1, B2 and B4 were checked against them too. Limits: pairs with 15 V or
-less between them are not judged (as on the bare board); A6 and B2 hold up to 3050 m and nothing here looks at the altitude
-(B3, the uncoated column above it, is not implemented); the coating is assumed to cover every termination; component bodies
+less between them are not judged (as on the bare board). B2 and A6 hold up to 3050 m: with `[insulation] altitude_m` above it,
+B3 replaces B2 (also under the screws, see "Mechanics") and an uncoated termination, which has no column up there, takes the
+stricter of A6 and B3; without an altitude, up to 3050 m is assumed and the provenance says so. The coating is assumed to cover every termination; component bodies
 and lead shapes above the board are not modelled, only the copper.
 
 ## Creepage and clearance (checks/creepage.py, iec60664.py, surface_path.py)

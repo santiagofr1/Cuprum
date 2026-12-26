@@ -116,3 +116,10 @@ def test_validation_of_the_new_tables():
     _declared, errors = validate(bad, ctx)
     assert {e["path"] for e in errors} == {"enclosure.lid.side", "enclosure.lid.max_height_mm", "mounting.head_mm", "holes.H1.x",
                                            "heatsinks.fin.area"}
+
+
+def test_screw_head_above_3050_m_takes_b3(env):
+    """60 V: 0.6 mm by B2, 1.5 mm by B3 (#164)."""
+    text = '[nets."/A"]\nv_max = 60\n[mounting]\nhead_mm = 6.4\n[insulation]\naltitude_m = 4000\n'
+    res = env("mechanics.screws", text)
+    assert next(r for r in res.data["rows"] if r["net"] == "/A")["required_mm"] == 1.5

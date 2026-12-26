@@ -196,3 +196,31 @@ def test_assembled_without_voltages(tmp_path, state, holds, table):
     res = make(folder, *parts(0.55), volts=False, tracks=False)
     row = front(res)
     assert (row["holds_v"], row["table"]) == (holds, table)
+
+
+HIGH = "\n[insulation]\naltitude_m = {}\n"
+
+
+@pytest.mark.parametrize("altitude,table,need,status", [(3050, "B2", 0.6, "pass"), (3051, "B3", 1.5, "fail")])
+def test_bare_exposed_copper_above_3050_m_takes_b3(tmp_path, altitude, table, need, status):
+    """Pads 0.62 mm apart at 60 V: B2 asks 0.6 mm up to 3050 m, B3 1.5 mm above (#164)."""
+    toml = '[nets."A"]\nv_max = 60\n\n[nets."B"]\nv_max = 0\n' + HIGH.format(altitude)
+    res = make(tmp_path / "t", *parts(0.62), toml=toml, tracks=False)
+    row = front(res)
+    assert (row["table"], row["required_mm"], res.status) == (table, need, status), res.summary
+
+
+@pytest.mark.parametrize("state,table,need", [("assembled", "B3", 1.5), ("assembled_coated", "A7", 0.13)])
+def test_terminations_above_3050_m(tmp_path, state, table, need):
+    """A6 stops at 3050 m: above it an uncoated termination takes the stricter of A6 and B3; a coated one stays A7."""
+    toml = f'[environment]\nassembly = "{state}"\n\n[nets."A"]\nv_max = 60\n\n[nets."B"]\nv_max = 0\n' + HIGH.format(4000)
+    res = make(tmp_path / "t", *parts(0.7), toml=toml, tracks=False)
+    row = front(res)
+    assert (row["table"], row["required_mm"]) == (table, need), res.summary
+    if state == "assembled":
+        assert "above 3050 m" in res.summary and res.status == "fail"
+
+
+def test_values_of_b3():
+    assert [required_mm(v, "B3") for v in EDGES] == [0.1] * 3 + [0.6] * 2 + [1.5] * 2 + [3.2] * 4 + [6.4] * 2 + [12.5] * 4
+    assert required_mm(600, "B3") == pytest.approx(12.5 + 100 * 0.025)

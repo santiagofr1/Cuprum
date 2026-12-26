@@ -20,6 +20,8 @@ TABLE = [(15, 0.05, 0.1, 0.05, 0.13, 0.13, 0.13),
          (250, 0.2, 1.25, 0.4, 0.4, 0.8, 0.4),
          (300, 0.2, 1.25, 0.4, 0.4, 0.8, 0.8),
          (500, 0.25, 2.5, 0.8, 0.8, 1.5, 0.8)]
+# B3 (uncoated above 3050 m), from the same calculator and the second and third pages
+B3 = [0.1, 0.1, 0.6, 1.5, 3.2, 3.2, 6.4, 12.5, 12.5]
 PER_VOLT = (0.0025, 0.005, 0.00305, 0.00305, 0.00305, 0.00305)
 COLUMNS = ("B1", "B2", "B4", "A5", "A6", "A7")
 
@@ -31,3 +33,8 @@ def test_column(index, column):
     assert values == [row[index + 1] for row in TABLE]
     assert per_volt == PER_VOLT[index]
     assert V.required_mm(1000, column) == pytest.approx(TABLE[-1][index + 1] + 500 * PER_VOLT[index])
+
+
+def test_column_b3():
+    assert V.TABLES["B3"] == (B3, 0.025)
+    assert V.required_mm(1000, "B3") == pytest.approx(12.5 + 500 * 0.025)

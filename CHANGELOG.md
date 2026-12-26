@@ -6,6 +6,8 @@
 
 - Creepage (IEC 60664-1): basic and reinforced insulation of a barrier on the mains are read at the rationalized voltage of
   Tables F.3 and F.4 (230 V at the 250 V row: 2.5 mm instead of 2.3 mm in pollution degree 2, material group IIIa).
+- Clearance by voltage and screws: with `[insulation] altitude_m` above 3050 m, uncoated copper is judged by column B3 of
+  IPC-2221 (it was B2), and uncoated terminations by the stricter of A6 and B3.
 - Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):
   half of the category voltage, which is the rated one up to 85 °C (polymer: 105 °C) and 2/3 of it at 125 °C. It was half
   of the rating at any temperature. The check takes the thermal solve, so it is not part of the quick run.

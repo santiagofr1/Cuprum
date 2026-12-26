@@ -13,7 +13,7 @@ from ..model.settings import source_of
 from . import Check, Finding, Result, filters, fmt, register
 from .integrity import _copy
 from .parts import listed, net_volts
-from .voltage_clear import ADJACENT_MM, PROV, required_mm
+from .voltage_clear import ADJACENT_MM, PROV, altitude_prov, required_mm, uncoated
 
 HEIGHT_FIELD = "Cuprum_Height"
 MODEL_TIMEOUT_S = 300
@@ -226,7 +226,7 @@ def _screws(ctx):
                 dv = max(abs(top - low), abs((ctx.v_min(net) or 0.0) - high))
                 if dv <= 0:
                     continue
-                need = required_mm(dv, "B2" if layer in outer else "B1")   # under a screw the mask is not insulation: uncoated
+                need = required_mm(dv, uncoated(ctx) if layer in outer else "B1")   # under a screw the mask is not insulation
                 if net not in worst or distance / need < worst[net][0]:
                     worst[net] = distance / need, distance, need, dv, layer, what
         for net, (_ratio, distance, need, dv, layer, what) in sorted(worst.items()):
@@ -236,7 +236,7 @@ def _screws(ctx):
                     f"{ref}: {net} is {fmt(distance, 3)} mm from the {what} in {layer} and with {fmt(dv)} V between them "
                     f"{fmt(need, 3)} mm are needed ({PROV}, uncoated)",
                     {"x": round(pad.x, 3), "y": round(pad.y, 3), "layer": layer, "net": net, "refs": [ref]},
-                    [ctx.v_prov(net), *screw, ctx.prov(PROV, "default")]
+                    [ctx.v_prov(net), *screw, ctx.prov(PROV, "default"), altitude_prov(ctx)]
                     + ([ctx.prov(f"screw head of {ref}", head_source)] if what == "screw head" else []),
                     {"distance_mm": distance, "required_mm": need, "delta_v": dv}))
     errors = len(findings)
@@ -271,5 +271,5 @@ register(
     Check("mechanics.heatsink", "Mechanics", "Heatsink area", [], _heatsink, inputs=(*HEIGHT_INPUTS, "inferred"), cost="slow",
           scope=filters.parts(_footprint_refs)),
     Check("mechanics.screws", "Mechanics", "Mounting holes and screw heads", [], _screws,
-          inputs=("board", "settings.nets", "settings.mechanics"), scope=filters.nets(_copper_nets)),
+          inputs=("board", "settings.nets", "settings.mechanics", "settings.insulation"), scope=filters.nets(_copper_nets)),
 )

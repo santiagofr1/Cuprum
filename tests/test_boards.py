@@ -72,6 +72,34 @@ def test_split(tmp_path):
     assert res.status == "pass" and not res.findings
 
 
+def with_plane_points(tmp_path, name, points):
+    """The return path of board `name` with x of some points of its ground plane changed: {old x: new x}."""
+    folder = copy_board(tmp_path, name)
+    pcb = folder / f"{name}.kicad_pcb"
+    text = pcb.read_text()
+    for old, new in points.items():
+        text, found = re.subn(rf"\(xy {old} ", f"(xy {new} ", text)
+        assert found
+    pcb.write_text(text)
+    return run_check(load_env(folder)[2], "emc.returnpath")
+
+
+@pytest.mark.parametrize("slot,found", [(0.4, 0), (0.6, 1)])
+def test_return_path_ignores_gaps_under_half_a_millimetre(tmp_path, slot, found):
+    res = with_plane_points(tmp_path, "split", {29.5: 30 - slot / 2, 30.5: 30 + slot / 2})
+    assert res.data["gaps"] == found and len(res.findings) == found, messages(res)
+
+
+def test_return_path_says_when_there_is_no_reference_plane(tmp_path):
+    """A plane under a quarter of the track is not its reference crossed by a gap."""
+    res = with_plane_points(tmp_path, "split_ok", {58: 20})
+    (f,) = res.findings
+    assert f.data["cause"] == "no_plane" and "no reference plane under most of it" in f.message, f.message
+    assert "1 net" in res.summary and "without a reference plane" in res.summary
+    res = run_check(env(tmp_path / "gap", "split"), "emc.returnpath")
+    assert res.findings[0].data["cause"] == "gap" and "without a reference plane" not in res.summary
+
+
 def test_declared_kind_decides_what_is_checked(tmp_path):
     toml = C._toml(C._net("/CLK", kind="signal"))
     res = run_check(env(tmp_path, "split", toml), "emc.returnpath")

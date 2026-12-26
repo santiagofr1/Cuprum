@@ -987,7 +987,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole to copper, silk text, silkscreen to pad; see "Manufacturing checks") plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors; info when the fab publishes no value for something |
 | Integrity | Solder mask bridges | the mask left between openings of pads and untented vias of different nets (see "Manufacturing checks") | no web narrower than the fab minimum (warn) |
 | Integrity | Copper slivers | the copper a disc of the minimum track width cannot reach (see "Manufacturing checks") | none (warn) |
-| Integrity | Acid traps | sharp wedges of bare board where a track meets a pad, a via or a track (see "Manufacturing checks") | none (warn) |
+| Integrity | Acid traps | sharp wedges of bare board where a track meets a pad, a via or a track (see "Manufacturing checks") | warn below about 45 degrees, else info |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding), then the cross section through every live cell (`solvers/sections.py`): the signed current that crosses it vs the IPC-2221 current (k 0.048 outer, 0.024 inner) of its width for `copper_rise_c`; cells within 1 mm of an injection pad get no verdict (sections of other cells may cross those zones); a finding gives the width, the current, x, y and the nearest pad of the case net ("near J1.2 at (x, y)"), one per hot region and per section. Concentration peaks apart, as info (at most 10): a cell at least 2.5 times denser than the average of its own section and denser than IPC allows per mm of that section | max section ratio ≤ 1 (warn > 0.8); peaks never change it |
 | Current | Power tree | what `power_tree.build` could and could not compute (see "Power tree") | fail on errors, warn on anything not computed |
 | Current | Return under sensing | the DC currents known on each ground net, superposed per scenario: the voltage between the ground pads of the parts that read analog nets, and the current that passes under them (see "Return current under sensing") | offset ≤ the stricter of `return_offset_mv` and `return_offset_pct` of the smallest shunt signal (warn) |
@@ -1118,8 +1118,8 @@ Cuprum's own choice:
 **Reference plane**: filled zones of ground and power nets. The reference of a net on a layer is the nearest layer of the
 stackup with plane under at least half of those tracks, else under the most of them. Holes of a plane under 3 mm both ways are
 antipads and fill artifacts, and planes are closed over slits under 0.1 mm. Around the net's own vias and through-hole pads
-(their copper plus 1 mm) nothing is reported. A gap is 0.2 mm of track or more without plane under it, measured on the
-geometry. Edge stretches next to a gap are the gap's, not the edge's.
+(their copper plus 1 mm) nothing is reported. A gap is 0.5 mm of track or more without plane under it, measured on the
+geometry. When the reference covers under half of the tracks, the finding says there is no reference plane instead of a gap. Edge stretches next to a gap are the gap's, not the edge's.
 
 **Layer changes**: a via with tracks of its net on two layers whose references differ. Both planes of one net: the distance to
 the nearest via or plated pad of that net spanning both. Different nets: to the farther pad of the nearest capacitor (`C*`)
@@ -1180,9 +1180,10 @@ The other three are geometry on `BoardModel`, and also run on snapshots:
   under 0.01 mm thick (artifacts of fill and polygons) and tracks narrower than the minimum (DRC). KiCad's `copper_sliver`
   looks at zone angles with fixed tolerances and `connection_width` at necks between items; neither takes a fab width.
 - **Acid traps**: per net and layer, vertices of the union of tracks, pads and vias where the two sides, measured 0.05 mm
-  along the outline, close less than 80 degrees of bare board. Left out: wedges a pour of the net covers, and pairs of tracks
+  along the outline, close less than 80 degrees of bare board. Below about 45 degrees (44 in the code: a 45 degree entry is how boards
+  are routed, and the outline rounds) the finding of that net and layer is a warning, else an info. Left out: wedges a pour of the net covers, and pairs of tracks
   that meet outside pads and vias, which Track angles judges (with its exception for chamfered tees). No fab publishes a
-  figure; 80 is Cuprum's choice.
+  figure; 80 and 45 are Cuprum's choices.
 
 ## Thermal reliefs (checks/reliefs.py)
 

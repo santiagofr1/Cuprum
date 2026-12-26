@@ -23,6 +23,8 @@ SLIVER_LONG = 2.0        # a sliver is at least this many minimum widths long; s
 LEG = 0.05               # mm along the outline to each side of a vertex: the sides of a wedge are measured there
 TRAP_DEG = 80.0          # a wedge sharper than this holds etchant; the 10 degrees under a right angle are slack for
                          # tracks that enter a pad a little off square
+WARN_DEG = 44.0          # a trap sharper than this is a warning, the rest are listed as info. Leaving a pad at 45 degrees is
+                         # how boards are routed: 1 degree of slack keeps those out despite the rounding of the outline
 MAX_LISTED = 60
 
 
@@ -268,25 +270,29 @@ def _joined_in_the_open(tracks, joints, vertex):
 
 def _traps(ctx):
     prov = [ctx.prov(f"copper of the board; no fab publishes a limit, Cuprum takes a wedge sharper than {TRAP_DEG:g} "
-                     "degrees as a trap", "default")]
+                     "degrees as a trap and warns only below about 45", "default")]
     groups = {}
     for hit in acid_traps(ctx.board):
         if not ctx.judges_net(hit[4]):
             continue
         groups.setdefault((hit[3], hit[4]), []).append(hit)
     std = {l.name: l.std for l in ctx.board.layers}
-    findings, total = [], 0
+    findings, total, sharp = [], 0, 0
     for (layer, net), hits in sorted(groups.items()):
         angle, x, y = min(hits)[:3]
+        below = sum(h[0] < WARN_DEG for h in hits)
         total += len(hits)
+        sharp += below
+        many = f", {below} of them sharper than 45" if 0 < below < len(hits) else ""
         text = (f"{net or 'copper without a net'} on {layer}: {len(hits)} acid trap(s) where a track meets copper of its net, "
-                f"the sharpest {fmt(angle, 2)} degrees. Enter the pad or the track at a right angle, or fill the wedge")
-        findings.append(Finding("warning", text, _where(x, y, layer, net), prov,
+                f"the sharpest {fmt(angle, 2)} degrees{many}. Enter the pad or the track at a right angle, or fill the wedge")
+        findings.append(Finding("warning" if below else "info", text, _where(x, y, layer, net), prov,
                                 {"rule_id": f"fab.acid_trap.{std[layer]}", "nets": [net], "angle_deg": angle, "places": len(hits),
-                                 "at": [[round(h[1], 3), round(h[2], 3)] for h in hits[:20]]}))
+                                 "sharp": below, "at": [[round(h[1], 3), round(h[2], 3)] for h in hits[:20]]}))
     findings.sort(key=lambda f: f.data["angle_deg"])
-    summary = f"{total} acid trap(s) at track junctions" if total else "no acid traps at track junctions"
-    return Result(worst_status(findings), summary, _capped(findings), [], {"traps": total})
+    summary = (f"{total} acid trap(s) at track junctions, {sharp} sharper than 45 degrees" if total
+               else "no acid traps at track junctions")
+    return Result(worst_status(findings), summary, _capped(findings), [], {"traps": total, "sharp": sharp})
 
 
 def _opening_pins(ctx):

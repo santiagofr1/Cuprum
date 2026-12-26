@@ -4,6 +4,10 @@
 
 ### Changed
 
+- Acid traps: only those sharper than about 45 degrees are warnings; the blunter ones (up to 80) are info, so the common
+  45 degree entry into a pad no longer warns.
+- Return path: a gap starts at 0.5 mm of track without plane under it (it was 0.2), and a finding says when the cause is
+  that there is no reference plane.
 - Differential pairs: the length of each net includes the pad-to-die length of its two end pads, as KiCad counts it (it was
   ignored, and could hide a real mismatch). Snapshots are now format 3; those of 1 and 2 still open, without it.
 - Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):

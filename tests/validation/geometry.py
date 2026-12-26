@@ -306,15 +306,15 @@ def courtyards(Row, tmp):
 
 # ---------------------------------------------------------------- differential pairs
 def _kicad_lengths(pcb, nets):
-    """({net: mm}, uncoupled mm or None) from KiCad's length and uncoupled length rules, without via height and pad-to-die
-    lengths, which Cuprum does not count."""
+    """({net: mm}, uncoupled mm or None) from KiCad's length and uncoupled length rules, with pad-to-die lengths as Cuprum
+    counts them, and without via height, which it does not."""
     rules = "".join(f'(rule "L{i}" (constraint length (max 0.001mm)) (condition "A.NetName == \'{K.quoted(n)}\'"))\n'
                     for i, n in enumerate(nets))
     rules += ('(rule "u" (constraint diff_pair_gap (min 0.01mm) (opt 0.2mm) (max 5mm)) (constraint diff_pair_uncoupled '
               '(max 0.0001mm)) (condition "A.inDiffPair(\'*\')"))\n')
     lengths, uncoupled = {}, None
     for v in K.drc(pcb, rules, severities={"length_out_of_range": "error", "diff_pair_uncoupled_length_too_long": "error"},
-                   constraints={"use_height_for_length_calcs": False}, flags=("--all-track-errors",), die_lengths=False):
+                   constraints={"use_height_for_length_calcs": False}, flags=("--all-track-errors",)):
         if v["type"] == "length_out_of_range":
             lengths[nets[int(K.rule_of(v)[1:])]] = K.actual(v)
         elif v["type"] == "diff_pair_uncoupled_length_too_long":

@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Differential pairs: the length of each net includes the pad-to-die length of its two end pads, as KiCad counts it (it was
+  ignored, and could hide a real mismatch). Snapshots are now format 3; those of 1 and 2 still open, without it.
 - Capacitor voltage: the limit of a tantalum capacitor now falls with its temperature (the board under it, or the ambient):
   half of the category voltage, which is the rated one up to 85 °C (polymer: 105 °C) and 2/3 of it at 125 °C. It was half
   of the rating at any temperature. The check takes the thermal solve, so it is not part of the quick run.

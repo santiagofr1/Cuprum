@@ -59,6 +59,8 @@ def differences(a, b, allowed=1e-3):
         if len(pads[0]) != len(pads[1]):
             out.append(f"{f.ref}: {len(pads[0])} / {len(pads[1])} pads")
         for p, q in zip(*pads):
+            if round(p.die_mm - q.die_mm, 4):
+                out.append(f"pad {p.id} has {p.die_mm} / {q.die_mm} mm of pad-to-die length")
             if (p.connect, p.gap, p.spoke_width) != (q.connect, q.gap, q.spoke_width):
                 out.append(f"pad {p.id} joins zones as {(p.connect, p.gap, p.spoke_width)} / {(q.connect, q.gap, q.spoke_width)}")
             if (p.id, p.net, p.kind, p.layers, list(p.openings)) != (q.id, q.net, q.kind, q.layers, list(q.openings)) or \

@@ -1131,7 +1131,7 @@ reported are not repeated (with a snapshot or without `kicad-cli` they are all r
 a TestPoint footprint) is measured from the junction. Branches to other pads are destinations, not stubs.
 
 **Pairs**: the length of a net is the longest of the shortest paths along its tracks between two of its pads, so stubs do not
-count. Spacing: every 0.25 mm of each net, the gap to the other on the same layer; the pair's usual gap is the median of those
+count, plus the pad-to-die length that the board gives those two pads (`Pad.die_mm`; an older snapshot does not have it). Spacing: every 0.25 mm of each net, the gap to the other on the same layer; the pair's usual gap is the median of those
 under 1 mm, and what is wider by 0.2 mm, or has no partner on its layer, is uncoupled.
 
 One finding per net and layer (plane) or per net or pair, with the places in `data.at`.

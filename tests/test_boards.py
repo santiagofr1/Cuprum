@@ -133,6 +133,29 @@ def test_pairs(tmp_path):
     assert res.status == "pass" and not res.findings and res.data["pairs"][0]["mismatch_mm"] < 0.1
 
 
+def test_pair_length_counts_pad_to_die(tmp_path):
+    """The length inside the package (pad-to-die, a property of the pad) is part of the net: 3 mm in one pad of a matched
+    pair unbalances it, and the same in both nets does not."""
+    def with_die(sub, lengths):
+        folder = copy_board(tmp_path / sub, "pairs_ok")
+        pcb = folder / "pairs_ok.kicad_pcb"
+        first, *rest = pcb.read_text().split('(footprint "')             # J1 and J2: pad 1 is /D_P, pad 2 /D_N
+        for num, die in lengths.items():
+            rest[0], found = re.subn(rf'(\(pad "{num}" [^\n]*)', rf'\1 (die_length {die})', rest[0])
+            assert found == 1
+        pcb.write_text('(footprint "'.join([first, *rest]))
+        return run_check(load_env(folder)[2], "emc.pairs")
+
+    base = with_die("none", {}).data["pairs"][0]
+    res = with_die("one", {1: 3})
+    row = res.data["pairs"][0]
+    assert row["length_a_mm"] == pytest.approx(base["length_a_mm"] + 3)
+    assert row["length_b_mm"] == pytest.approx(base["length_b_mm"])
+    assert [f.data["rule_id"] for f in res.findings] == ["pair_length"]
+    res = with_die("both", {1: 3, 2: 3})
+    assert res.status == "pass" and res.data["pairs"][0]["length_b_mm"] == pytest.approx(base["length_b_mm"] + 3)
+
+
 def test_declared_pair(tmp_path):
     """Nets whose names do not say they are a pair."""
     toml = C._toml(C._net("/CLK", pair="GND", kind="highspeed"))

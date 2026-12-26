@@ -12,8 +12,8 @@ from shapely.errors import ShapelyError
 from ..model.encode import pack, unpack
 from ..schematic import netlist_from
 
-FORMAT = 2                              # 2: how pads join zones (thermal reliefs)
-READS = (1, FORMAT)                     # an older one opens: what it lacks is left unknown
+FORMAT = 3                              # 2: how pads join zones (thermal reliefs); 3: pad-to-die length of the pads
+READS = (1, 2, FORMAT)                     # an older one opens: what it lacks is left unknown
 MAX_BYTES = 1 << 30                     # of one entry once decompressed: a broken or hostile file must not fill the memory
 ENTRIES = ("snapshot.json", "model.json", "geometry.bin", "netlist.json")
 

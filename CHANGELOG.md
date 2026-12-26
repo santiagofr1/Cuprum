@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Thermal map: large boards solve in about half the time and a quarter less memory, with the same temperatures.
 - Resistor power: a resistor between a power rail of known voltage and ground gets V²/R without a declared current (it
   got no power), in the check and in the thermal map. A declared current through it still wins.
 - Datasheet import: the thermal resistance is that of the package of the footprint (it was the highest of every package

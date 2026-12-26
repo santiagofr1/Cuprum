@@ -1406,7 +1406,8 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   result), half to each of the two layers it joins in the via's cell. Two passes: the DC cases
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
   from the thermal one; barrels at the mean of their two layers there), the loss change is reported, and the network is solved again. Direct solve
-  (`splu`), multigrid-preconditioned CG (pyamg) above 100 k nodes (400 k in dc.py). Output per scenario: temperature per cell and layer, board
+  (`splu`), multigrid-preconditioned CG (pyamg) above 100 k nodes (400 k in dc.py). The thermal matrices of one network differ only in
+  the face losses, so the multigrid of the first serves the Newton steps and the self-heating solve, in single precision. Output per scenario: temperature per cell and layer, board
   temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance of the final
   pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (sheets) + via_barrels, the last two adding up to `loss2_w - lost_w` (or `loss1_w` without a
   second pass), `solver_in` = the heat the solver really put on the nodes and `unplaced` = `in_total - solver_in` (about 0: a part or copper

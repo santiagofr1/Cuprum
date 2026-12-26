@@ -9,6 +9,7 @@ import numpy as np
 from ..geometry import Grid
 from . import thermal as th
 from .dc import bridges
+from .linear import Reuse
 
 MAX_CELLS = 400_000
 STEP_MM = 0.5
@@ -257,8 +258,10 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
                 res.loss[case.name] = {"pass1_w": r.loss_w}
         res.loss1_w = sum(v["pass1_w"] for v in res.loss.values())
     net = th.Network(model)
-    sol = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, stop=stop)
+    reuse = Reuse()
+    sol = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, stop=stop, reuse=reuse)
     if dc1 and copper_loss:
+        reuse = Reuse()                  # not held while the currents are solved again: it is the larger part of the memory
         say("Second pass: copper resistance at the first temperature map")
         model.q = [a.copy() for a in q_parts]
         res.lost_w = res.via_loss_w = 0.0
@@ -279,14 +282,14 @@ def run_scenario(name, board, stack, board_mm, sources, cases, dc_solve, env, *,
         res.loss2_w = sum(v.get("pass2_w", 0.0) for v in res.loss.values())
         for k in range(L):
             net.q[net.idx[k][inside]] = model.q[k][inside]
-        sol = th.solve(model, net, sol.rise, radiation=radiation, h_fixed=h_fixed, stop=stop)
+        sol = th.solve(model, net, sol.rise, radiation=radiation, h_fixed=h_fixed, stop=stop, reuse=reuse)
     res.sol, res.nodes = sol, sol.n_nodes
     # superposition: with the final pass's coefficient of every cell held, the network is linear, so the copper's own rise is
     # the solve with only its sources (and the rest of the rise is the parts')
     cu_q = np.zeros(net.n)
     for k in range(L):
         cu_q[net.idx[k][inside]] = (model.q[k] - q_parts[k])[inside]
-    only = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, q=cu_q, hA=sol.hA, stop=stop) if cu_q.any() else None
+    only = th.solve(model, net, radiation=radiation, h_fixed=h_fixed, q=cu_q, hA=sol.hA, stop=stop, reuse=reuse) if cu_q.any() else None
     res.self_heat = {n: (only.T[k] - env["ambient"] if only else np.where(inside, 0.0, np.nan)) for k, n in enumerate(stack.names)}
     res.T = {n: sol.T[k] for k, n in enumerate(stack.names)}
     for ref, masks in cells.items():

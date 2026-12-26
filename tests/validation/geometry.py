@@ -354,7 +354,7 @@ not compared, or is prepared so that it means the same:
 
 - Clearance: gaps with pour on both sides are not asked (on `Load` KiCad says 0.713 and 0.741 mm between two fills made
   0.700 mm apart, which is the clearance of the zone and what Cuprum measures); footprint and pad local clearances are removed from the copy (no rule judges such a pad). The columns of
-  IPC-2221B for exposed copper and terminations have no counterpart in KiCad: only the distances are compared.
+  IPC-2221 for exposed copper and terminations have no counterpart in KiCad: only the distances are compared.
 - Creepage: KiCad 10.0.9 measures on one face at a time (no path over an edge or the wall of a slot), counts floating copper
   between the two sides as insulation or finds no path (IEC 60664-1 subtracts it), and its minimum groove width had no
   effect on the result (it does not bridge a slot of 0.8 mm at 1 mm). No comparison covers those three.

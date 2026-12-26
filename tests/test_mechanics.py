@@ -74,10 +74,10 @@ def test_screw_head_against_copper_by_voltage(env):
     nets = '[nets."/A"]\nv_max = 60\n'
     res = env("mechanics.screws", nets)
     assert res.status == "warn" and "screw head of H1 is not declared" in messages(res, "warning")[0]
-    # a 6.4 mm head leaves 3.25 - 3.2 = 0.05 mm to the pad of /A: 60 V needs 0.6 mm (B2)
+    # a 6.4 mm head leaves 3.25 - 3.2 = 0.05 mm to the pad of /A: 60 V needs 0.64 mm (B2)
     res = env("mechanics.screws", nets + "[mounting]\nhead_mm = 6.4\n")
     row = next(r for r in res.data["rows"] if r["net"] == "/A")
-    assert res.status == "fail" and row["required_mm"] == 0.6 and row["distance_mm"] == pytest.approx(0.05, abs=1e-3)
+    assert res.status == "fail" and row["required_mm"] == 0.64 and row["distance_mm"] == pytest.approx(0.05, abs=1e-3)
     assert not any(r["net"] == "GND" for r in res.data["rows"])           # at the potential of the screws
     assert env("mechanics.screws", nets + "[mounting]\nhead_mm = 5\n").status == "pass"
     assert env("mechanics.screws", nets + "[mounting]\nhead_mm = 6.4\n[holes.H1]\nhead_mm = 0\n").status == "pass"
@@ -119,7 +119,7 @@ def test_validation_of_the_new_tables():
 
 
 def test_screw_head_above_3050_m_takes_b3(env):
-    """60 V: 0.6 mm by B2, 1.5 mm by B3 (#164)."""
+    """60 V: 0.64 mm by B2, 1.5 mm by B3 (#164)."""
     text = '[nets."/A"]\nv_max = 60\n[mounting]\nhead_mm = 6.4\n[insulation]\naltitude_m = 4000\n'
     res = env("mechanics.screws", text)
     assert next(r for r in res.data["rows"] if r["net"] == "/A")["required_mm"] == 1.5

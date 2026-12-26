@@ -33,7 +33,7 @@ def _P(name, w, h, **kw):
 
 # ---------------------------------------------------------------------------------------------- clearance
 def clearance_dims(ok=False):
-    return dict(gap=0.25 if ok else 0.10, width=0.3, volts=60.0)
+    return dict(gap=0.35 if ok else 0.10, width=0.3, volts=60.0)
 
 
 def _clearance(name, ok):
@@ -59,7 +59,7 @@ def clearance_ok():
 
 
 def clearance_expected():
-    return dict(required_mm=0.13, gap_mm=clearance_dims()["gap"], ok_gap_mm=clearance_dims(True)["gap"])
+    return dict(required_mm=0.3, gap_mm=clearance_dims()["gap"], ok_gap_mm=clearance_dims(True)["gap"])
 
 
 # ---------------------------------------------------------------------------------------------- no_volts

@@ -45,7 +45,7 @@ fault_amps = 30
 injections = [ { pad = "J1.3", amps = -14.5 }, { pad = "R5.2", amps = 7.25 }, { pad = "R41.2", amps = 7.25 } ]
 
 [parts.D10]
-power_w = 0.675
+power_w = 0.45
 theta_jb = 17
 
 [parts.U16]

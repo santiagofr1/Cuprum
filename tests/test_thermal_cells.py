@@ -44,14 +44,14 @@ def test_a_hot_spot_sheds_more_per_area_than_the_board_around_it():
     for i, j in ((20, 20), (0, 0)):
         rise = sol.T[0][i, j] - AMBIENT
         conv, rad, _ = th.face_h(m, rise, "top")
-        assert hA[i, j] == pytest.approx((conv + rad) * net.cell_area)
+        assert hA[i, j] == pytest.approx((conv + rad) * net.area[0])
     assert sol.balance_err < 1e-4
     # with one coefficient for the whole face, that of its mean rise, the spot came out hotter
     top, bottom = sol.dT_faces
     mean = np.zeros(net.n)
     for face, nodes, rise in (("top", net.top, top), ("bottom", net.bottom, bottom)):
         conv, rad, _ = th.face_h(m, rise, face)
-        mean[nodes] += (conv + rad) * net.cell_area
+        mean[nodes] += (conv + rad) * net.area
     assert np.nanmax(th.solve(m, net, hA=mean).T[0]) > np.nanmax(sol.T[0]) + 0.5
 
 

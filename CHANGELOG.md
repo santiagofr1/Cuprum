@@ -4,8 +4,12 @@
 
 ### Changed
 
-- Accuracy: the causes tried for the difference with published θJA are listed with their numbers. The model is
-  unchanged. Parts narrower than the 0.5 mm thermal grid can read up to 20 % cooler than the same model finely meshed.
+- Thermal map: the cells around the pads of a heated part are cut in two, and next to them in four, and the heat of a part
+  is spread by the area its pads cover of each cell. A part smaller than the 0.5 mm grid read up to 20 % cooler than finely
+  meshed, and a small diode up to 38 K cooler; it now agrees with a fine grid within a few percent. **Boards with small
+  parts read hotter than before, and a part can fail that passed.** The maps and probes stay on the 0.5 mm grid. The solve
+  takes up to a quarter longer on large boards.
+- Accuracy: the causes tried for the difference with published θJA are listed with their numbers.
 - Validation: the values of kicad-irdrop are stored (`tests/validation/references/irdrop.json`) and regenerated with
   `accuracy.py --irdrop`, so the test no longer needs 4.4 GB nor pcbnew.
 - Thermal map: large boards solve in about half the time and a quarter less memory, with the same temperatures.

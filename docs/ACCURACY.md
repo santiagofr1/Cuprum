@@ -12,13 +12,13 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | ΔT = P/(2hA) | 1 | 0 | 0.0 % | 0.0 % |
 | Thermal | fin equation | 2 | 0 | 0.0 % | 0.0 % |
 | Thermal | heat balance, by hand | 1 | 0 | 0.1 % | 0.1 % |
-| Thermal | 3D FEM (scikit-fem) | 6 | 0 | 0.1 K | 0.3 K |
+| Thermal | 3D FEM (scikit-fem) | 6 | 0 | 0.1 K | 0.2 K |
 | Thermal | 3D FEM, small heated area | 3 | 1 | 4.7 % | 13.0 % |
 | Thermal | plate correlations | 9 | 0 | 4.2 % | 6.1 % |
-| Thermal | θJA of AN-1028 | 5 | 5 | 44.4 % | 56.8 % |
-| Thermal | θJA of LM1117 | 5 | 0 | 5.3 % | 6.9 % |
-| Thermal | θJA of AN-1026 | 5 | 5 | 21.4 % | 26.8 % |
-| Thermal | θJA of 64AN140E | 9 | 3 | 10.5 % | 18.7 % |
+| Thermal | θJA of AN-1028 | 5 | 5 | 46.0 % | 54.5 % |
+| Thermal | θJA of LM1117 | 5 | 0 | 7.0 % | 9.7 % |
+| Thermal | θJA of AN-1026 | 5 | 5 | 40.5 % | 49.5 % |
+| Thermal | θJA of 64AN140E | 9 | 3 | 9.4 % | 18.1 % |
 | Clearance by voltage | KiCad 10 DRC | 7 | 0 | 0.0 pairs | 0.0 pairs |
 | Creepage | KiCad 10 DRC | 11 | 0 | 0.0 mm | 0.0 mm |
 | Thermal reliefs | KiCad 10 DRC | 7 | 0 | 0.0 pads | 0.0 pads |
@@ -47,12 +47,12 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | fin 100 x 10 mm, near the source | fin equation | 51.00 K | 51.00 K | +0.0 % | ±5 % |
 | Thermal | fin 100 x 10 mm, at the far end | fin equation | 9.34 K | 9.34 K | +0.0 % | ±5 % |
 | Thermal | plate heated evenly, 4 W, natural convection and radiation | heat balance, by hand | 73.77 K | 73.86 K | +0.1 % | ±1 % |
-| Thermal | `heat` under the part, F.Cu | 3D FEM (scikit-fem) | 27.28 K | 27.29 K | +0.0 K | ±1 K |
+| Thermal | `heat` under the part, F.Cu | 3D FEM (scikit-fem) | 27.28 K | 27.28 K | +0.0 K | ±1 K |
 | Thermal | `heat` under the part, B.Cu | 3D FEM (scikit-fem) | 16.47 K | 16.43 K | -0.0 K | ±1 K |
-| Thermal | `heat` on its pour, F.Cu | 3D FEM (scikit-fem) | 18.46 K | 18.75 K | +0.3 K | ±1 K |
-| Thermal | `heat` on its pour, B.Cu | 3D FEM (scikit-fem) | 15.31 K | 15.39 K | +0.1 K | ±1 K |
-| Thermal | `heat` outside the pour, F.Cu | 3D FEM (scikit-fem) | 12.77 K | 12.87 K | +0.1 K | ±1 K |
-| Thermal | `heat` outside the pour, B.Cu | 3D FEM (scikit-fem) | 13.36 K | 13.43 K | +0.1 K | ±1 K |
+| Thermal | `heat` on its pour, F.Cu | 3D FEM (scikit-fem) | 18.46 K | 18.65 K | +0.2 K | ±1 K |
+| Thermal | `heat` on its pour, B.Cu | 3D FEM (scikit-fem) | 15.31 K | 15.36 K | +0.0 K | ±1 K |
+| Thermal | `heat` outside the pour, F.Cu | 3D FEM (scikit-fem) | 12.77 K | 12.85 K | +0.1 K | ±1 K |
+| Thermal | `heat` outside the pour, B.Cu | 3D FEM (scikit-fem) | 13.36 K | 13.40 K | +0.0 K | ±1 K |
 | Thermal | 7 x 7 mm pad on a bare board | 3D FEM, small heated area | 150.82 K | 149.98 K | -0.6 % | ±5 % |
 | Thermal | 5 x 5 mm pad on a bare board | 3D FEM, small heated area | 202.48 K | 201.19 K | -0.6 % | ±5 % |
 | Thermal | 2.5 x 2.5 mm pad on a bare board | 3D FEM, small heated area | 353.85 K | 307.86 K | -13.0 % | ±5 % (**outside**) |
@@ -65,30 +65,30 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Thermal | convection, 150 mm square plate, face up | plate correlations | 8.24 W/m²K | 7.98 W/m²K | -3.3 % | ±10 % |
 | Thermal | convection, 150 mm square plate, face down | plate correlations | 4.12 W/m²K | 3.99 W/m²K | -3.3 % | ±10 % |
 | Thermal | convection, 150 mm square plate, vertical, mean of both faces | plate correlations | 6.37 W/m²K | 5.98 W/m²K | -6.1 % | ±10 % |
-| Thermal | SOT-223 MOSFET, 0.066 in² top | θJA of AN-1028 | 86.20 K/W | 128.32 K/W | +48.9 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 0.3 in² top | θJA of AN-1028 | 59.80 K/W | 81.40 K/W | +36.1 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 0.53 in² top | θJA of AN-1028 | 49.90 K/W | 68.42 K/W | +37.1 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 0.76 in² top | θJA of AN-1028 | 43.70 K/W | 62.60 K/W | +43.2 % | ±15 % (**outside**) |
-| Thermal | SOT-223 MOSFET, 1 in² top | θJA of AN-1028 | 38.90 K/W | 60.99 K/W | +56.8 % | ±15 % (**outside**) |
-| Thermal | SOT-223 LM1117, 0.066 in² top | θJA of LM1117 | 123.00 K/W | 131.23 K/W | +6.7 % | ±15 % |
-| Thermal | SOT-223 LM1117, 0.3 in² top | θJA of LM1117 | 84.00 K/W | 88.56 K/W | +5.4 % | ±15 % |
-| Thermal | SOT-223 LM1117, 0.53 in² top | θJA of LM1117 | 75.00 K/W | 77.05 K/W | +2.7 % | ±15 % |
-| Thermal | SOT-223 LM1117, 0.76 in² top | θJA of LM1117 | 69.00 K/W | 72.32 K/W | +4.8 % | ±15 % |
-| Thermal | SOT-223 LM1117, 1 in² top | θJA of LM1117 | 66.00 K/W | 70.58 K/W | +6.9 % | ±15 % |
-| Thermal | SuperSOT-6, 0.01 in² top | θJA of AN-1026 | 144.20 K/W | 175.75 K/W | +21.9 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.05 in² top | θJA of AN-1026 | 117.90 K/W | 149.54 K/W | +26.8 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.1 in² top | θJA of AN-1026 | 107.00 K/W | 133.22 K/W | +24.5 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.25 in² top | θJA of AN-1026 | 92.80 K/W | 108.27 K/W | +16.7 % | ±15 % (**outside**) |
-| Thermal | SuperSOT-6, 0.4 in² top | θJA of AN-1026 | 85.40 K/W | 99.91 K/W | +17.0 % | ±15 % (**outside**) |
-| Thermal | TO-252, JESD51 1 layer, 49 mm² top | θJA of 64AN140E | 132.20 K/W | 119.50 K/W | -9.6 % | ±15 % |
-| Thermal | TO-252, JESD51 1 layer, 300 mm² top | θJA of 64AN140E | 62.00 K/W | 58.30 K/W | -6.0 % | ±15 % |
-| Thermal | TO-252, JESD51 1 layer, 600 mm² top | θJA of 64AN140E | 46.70 K/W | 45.57 K/W | -2.4 % | ±15 % |
-| Thermal | TO-252, JESD51 1 layer, 1200 mm² top | θJA of 64AN140E | 35.00 K/W | 37.81 K/W | +8.0 % | ±15 % |
-| Thermal | TO-252, 2 layers with vias, 100 mm² bottom | θJA of 64AN140E | 89.90 K/W | 86.55 K/W | -3.7 % | ±15 % |
-| Thermal | TO-252, 2 layers with vias, 600 mm² bottom | θJA of 64AN140E | 53.80 K/W | 45.05 K/W | -16.3 % | ±15 % (**outside**) |
-| Thermal | TO-252, 2 layers with vias, 1200 mm² bottom | θJA of 64AN140E | 43.10 K/W | 35.04 K/W | -18.7 % | ±15 % (**outside**) |
-| Thermal | TO-252, 2 layers with vias, 5505 mm² bottom | θJA of 64AN140E | 30.60 K/W | 25.74 K/W | -15.9 % | ±15 % (**outside**) |
-| Thermal | TO-252, JESD51 2s2p (4 layers) | θJA of 64AN140E | 23.20 K/W | 19.89 K/W | -14.3 % | ±15 % |
+| Thermal | SOT-223 MOSFET, 0.066 in² top | θJA of AN-1028 | 86.20 K/W | 130.88 K/W | +51.8 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.3 in² top | θJA of AN-1028 | 59.80 K/W | 82.59 K/W | +38.1 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.53 in² top | θJA of AN-1028 | 49.90 K/W | 69.15 K/W | +38.6 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 0.76 in² top | θJA of AN-1028 | 43.70 K/W | 64.24 K/W | +47.0 % | ±15 % (**outside**) |
+| Thermal | SOT-223 MOSFET, 1 in² top | θJA of AN-1028 | 38.90 K/W | 60.10 K/W | +54.5 % | ±15 % (**outside**) |
+| Thermal | SOT-223 LM1117, 0.066 in² top | θJA of LM1117 | 123.00 K/W | 134.93 K/W | +9.7 % | ±15 % |
+| Thermal | SOT-223 LM1117, 0.3 in² top | θJA of LM1117 | 84.00 K/W | 89.93 K/W | +7.1 % | ±15 % |
+| Thermal | SOT-223 LM1117, 0.53 in² top | θJA of LM1117 | 75.00 K/W | 78.46 K/W | +4.6 % | ±15 % |
+| Thermal | SOT-223 LM1117, 0.76 in² top | θJA of LM1117 | 69.00 K/W | 73.94 K/W | +7.2 % | ±15 % |
+| Thermal | SOT-223 LM1117, 1 in² top | θJA of LM1117 | 66.00 K/W | 70.26 K/W | +6.5 % | ±15 % |
+| Thermal | SuperSOT-6, 0.01 in² top | θJA of AN-1026 | 144.20 K/W | 215.58 K/W | +49.5 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.05 in² top | θJA of AN-1026 | 117.90 K/W | 167.00 K/W | +41.6 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.1 in² top | θJA of AN-1026 | 107.00 K/W | 150.83 K/W | +41.0 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.25 in² top | θJA of AN-1026 | 92.80 K/W | 124.77 K/W | +34.5 % | ±15 % (**outside**) |
+| Thermal | SuperSOT-6, 0.4 in² top | θJA of AN-1026 | 85.40 K/W | 116.09 K/W | +35.9 % | ±15 % (**outside**) |
+| Thermal | TO-252, JESD51 1 layer, 49 mm² top | θJA of 64AN140E | 132.20 K/W | 126.11 K/W | -4.6 % | ±15 % |
+| Thermal | TO-252, JESD51 1 layer, 300 mm² top | θJA of 64AN140E | 62.00 K/W | 58.14 K/W | -6.2 % | ±15 % |
+| Thermal | TO-252, JESD51 1 layer, 600 mm² top | θJA of 64AN140E | 46.70 K/W | 45.22 K/W | -3.2 % | ±15 % |
+| Thermal | TO-252, JESD51 1 layer, 1200 mm² top | θJA of 64AN140E | 35.00 K/W | 37.37 K/W | +6.8 % | ±15 % |
+| Thermal | TO-252, 2 layers with vias, 100 mm² bottom | θJA of 64AN140E | 89.90 K/W | 88.69 K/W | -1.3 % | ±15 % |
+| Thermal | TO-252, 2 layers with vias, 600 mm² bottom | θJA of 64AN140E | 53.80 K/W | 45.30 K/W | -15.8 % | ±15 % (**outside**) |
+| Thermal | TO-252, 2 layers with vias, 1200 mm² bottom | θJA of 64AN140E | 43.10 K/W | 35.28 K/W | -18.1 % | ±15 % (**outside**) |
+| Thermal | TO-252, 2 layers with vias, 5505 mm² bottom | θJA of 64AN140E | 30.60 K/W | 25.97 K/W | -15.1 % | ±15 % (**outside**) |
+| Thermal | TO-252, JESD51 2s2p (4 layers) | θJA of 64AN140E | 23.20 K/W | 20.06 K/W | -13.5 % | ±15 % |
 | Clearance by voltage | `Load`: copper distance between two nets on a layer | KiCad 10 DRC | 100.00 pairs | 100.00 pairs | +0.0 pairs | ±0 pairs |
 | Clearance by voltage | `kelvin`: copper distance between two nets on a layer | KiCad 10 DRC | 10.00 pairs | 10.00 pairs | +0.0 pairs | ±0 pairs |
 | Clearance by voltage | `pairs`: copper distance between two nets on a layer | KiCad 10 DRC | 2.00 pairs | 2.00 pairs | +0.0 pairs | ±0 pairs |
@@ -131,7 +131,7 @@ pull request and daily, and fails when one leaves its tolerance, or when one mar
 | Courtyard overlap | demo CM5_MINIMA_3: overlapping pairs | KiCad 10 DRC | 2.00 pairs | 2.00 pairs | +0.0 pairs | ±0 pairs |
 | Differential pair length | `pairs`: the net that differs most of 2 | KiCad 10 DRC | 48.86 mm | 48.86 mm | -0.0 mm | ±0.01 mm |
 | Differential pair length | `pairs_ok`: the net that differs most of 2 | KiCad 10 DRC | 40.86 mm | 40.86 mm | -0.0 mm | ±0.01 mm |
-| Differential pair length | demo CM5_MINIMA_3: the net that differs most of 16 | KiCad 10 DRC | 55.40 mm | 55.41 mm | +0.0 mm | ±0.01 mm |
+| Differential pair length | demo CM5_MINIMA_3: the net that differs most of 16 | KiCad 10 DRC | 55.41 mm | 55.42 mm | +0.0 mm | ±0.01 mm |
 | Differential pair length | demo One-Air-Max: the net that differs most of 2 | KiCad 10 DRC | 11.78 mm | 11.78 mm | +0.0 mm | ±0.01 mm |
 | Voltage budget | `budget` with remote sense: what the 5 V load loses | ngspice | 69.66 mV | 69.73 mV | +0.1 % | ±3 % |
 | Voltage budget | `budget` without remote sense: what the 5 V load loses | ngspice | 119.23 mV | 119.38 mV | +0.1 % | ±3 % |
@@ -174,12 +174,11 @@ too cool to 60 % too hot.
 
 What the numbers show, and what they do not:
 
-- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +3 % to +7 % against TI, +36 % to +57 %
-  against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
-- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
-  +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
-- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -16 % to -19 % with 600 mm² or more on the
-  back, and -14 % on the four layer board (one layer and little copper: -10 % to +8 %). ROHM does not say whether its values are measured, and its θJC is taken from a
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +5 % to +10 % against TI, +38 % to +55 %
+  against Fairchild's SOT-223, and +35 % to +50 % for the SuperSOT-6.
+- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out far hotter. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
+- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -15 % to -18 % with 600 mm² or more on the
+  back, and -14 % on the four layer board (one layer and little copper: -6 % to +7 %). ROHM does not say whether its values are measured, and its θJC is taken from a
   datasheet of one of its regulators, not from the note. What makes the rest is not known.
 - The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
   86 K/W for a SOT-223. No single correction fits both.
@@ -202,7 +201,7 @@ the unsafe side (the large planes of ROHM) worse.
 
 | Change | AN-1028 | LM1117 | AN-1026 | 64AN140E | Why not |
 |---|---|---|---|---|---|
-| None | +36 to +57 | +3 to +7 | +17 to +27 | -19 to +8 | |
+| None | +38 to +55 | +5 to +10 | +35 to +50 | -18 to +7 | |
 | Convection length of the hot spot (cells over half the highest rise, side/4), not of the board | +25 to +48 | -4 to -1 | +9 to +17 | -22 to +3 | more unsafe; the air over a flat board flows in from its edges |
 | Convection at the mean rise of each face, not of each cell | +48 to +68 | +10 to +15 | +26 to +37 | -15 to +14 | a hot spot would not lose more for being hotter |
 | Full correlation 0.54 Ra^1/4 (3 % more convection) | +35 to +56 | +2 to +6 | +16 to +26 | -19 to +7 | more unsafe |
@@ -214,13 +213,10 @@ the unsafe side (the large planes of ROHM) worse.
 | θJC of ROHM 6 K/W instead of 3 | | | | -12 to +17 | no source for it |
 | Fairchild tracks 0.15 or 0.5 mm wide | within 0.1 | | within 2 | | makes no difference |
 | Dielectric slabs of 0.2 mm | +39 to +58 | +4 to +9 | +18 to +30 | -18 to +9 | small gain on ROHM for over twice the slabs |
-| Grid of 0.25 mm | +40 to +54 | +6 to +11 | +33 to +52 | -18 to +8 | see below |
 
-The grid matters for the smallest parts. At the default step of 0.5 mm the pads of a SuperSOT-6 are narrower than a cell, which
-spreads their heat over more board than they cover: on the smallest and largest of its boards θJA goes from +22 % and +17 % at
-0.5 mm to +50 % and +35 % at 0.125 mm, where it stops moving. So the model itself is farther from AN-1026 than the table
-says, and on parts that small the default grid reads up to 20 % cooler than the same model finely meshed. Refining the grid
-under small parts is not done.
+The cells around the pads of a heated part are refined (#173), so these numbers no longer depend on the grid: on the
+SuperSOT-6, the SOT-223 and the TO-252 boards the default grid is within 2 % of a uniform grid of 0.125 mm. Before, on a part
+smaller than a cell it read up to 20 % cooler than finely meshed, and up to 38 K cooler on a small diode of `Load`.
 
 ## Geometry against KiCad's DRC
 

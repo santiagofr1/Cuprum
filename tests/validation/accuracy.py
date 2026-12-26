@@ -385,12 +385,11 @@ too cool to 60 % too hot.
 
 What the numbers show, and what they do not:
 
-- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +3 % to +7 % against TI, +36 % to +57 %
-  against Fairchild's SOT-223, and +17 % to +27 % for the SuperSOT-6.
-- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out at +105 %, with them at
-  +22 %. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
-- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -16 % to -19 % with 600 mm² or more on the
-  back, and -14 % on the four layer board (one layer and little copper: -10 % to +8 %). ROHM does not say whether its values are measured, and its θJC is taken from a
+- Against TI and Fairchild, which measured, Cuprum reads **high** (safe side): +5 % to +10 % against TI, +38 % to +55 %
+  against Fairchild's SOT-223, and +35 % to +50 % for the SuperSOT-6.
+- The thin tracks of the Fairchild boards carry heat: without them the smallest SuperSOT-6 came out far hotter. Their width is not given (0.15 to 0.5 mm makes 2 %); Fairchild says they do not matter.
+- Against the JESD51 boards of ROHM it reads **low** (unsafe side) on large planes: -15 % to -18 % with 600 mm² or more on the
+  back, and -14 % on the four layer board (one layer and little copper: -6 % to +7 %). ROHM does not say whether its values are measured, and its θJC is taken from a
   datasheet of one of its regulators, not from the note. What makes the rest is not known.
 - The references disagree among themselves: on the same test board and areas, TI measures 66 to 123 K/W and Fairchild 39 to
   86 K/W for a SOT-223. No single correction fits both.
@@ -413,7 +412,7 @@ the unsafe side (the large planes of ROHM) worse.
 
 | Change | AN-1028 | LM1117 | AN-1026 | 64AN140E | Why not |
 |---|---|---|---|---|---|
-| None | +36 to +57 | +3 to +7 | +17 to +27 | -19 to +8 | |
+| None | +38 to +55 | +5 to +10 | +35 to +50 | -18 to +7 | |
 | Convection length of the hot spot (cells over half the highest rise, side/4), not of the board | +25 to +48 | -4 to -1 | +9 to +17 | -22 to +3 | more unsafe; the air over a flat board flows in from its edges |
 | Convection at the mean rise of each face, not of each cell | +48 to +68 | +10 to +15 | +26 to +37 | -15 to +14 | a hot spot would not lose more for being hotter |
 | Full correlation 0.54 Ra^1/4 (3 % more convection) | +35 to +56 | +2 to +6 | +16 to +26 | -19 to +7 | more unsafe |
@@ -425,13 +424,10 @@ the unsafe side (the large planes of ROHM) worse.
 | θJC of ROHM 6 K/W instead of 3 | | | | -12 to +17 | no source for it |
 | Fairchild tracks 0.15 or 0.5 mm wide | within 0.1 | | within 2 | | makes no difference |
 | Dielectric slabs of 0.2 mm | +39 to +58 | +4 to +9 | +18 to +30 | -18 to +9 | small gain on ROHM for over twice the slabs |
-| Grid of 0.25 mm | +40 to +54 | +6 to +11 | +33 to +52 | -18 to +8 | see below |
 
-The grid matters for the smallest parts. At the default step of 0.5 mm the pads of a SuperSOT-6 are narrower than a cell, which
-spreads their heat over more board than they cover: on the smallest and largest of its boards θJA goes from +22 % and +17 % at
-0.5 mm to +50 % and +35 % at 0.125 mm, where it stops moving. So the model itself is farther from AN-1026 than the table
-says, and on parts that small the default grid reads up to 20 % cooler than the same model finely meshed. Refining the grid
-under small parts is not done.
+The cells around the pads of a heated part are refined (#173), so these numbers no longer depend on the grid: on the
+SuperSOT-6, the SOT-223 and the TO-252 boards the default grid is within 2 % of a uniform grid of 0.125 mm. Before, on a part
+smaller than a cell it read up to 20 % cooler than finely meshed, and up to 38 K cooler on a small diode of `Load`.
 """
 
 

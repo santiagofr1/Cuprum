@@ -6,6 +6,9 @@ SLAB_MM. Joined by
     thickness (half of each slab next to it);
   - through each slab: k_FR4_Z*A/d, plus the plated barrel of every via and hole;
   - the outer faces, where every cell loses heat to the ambient by convection + radiation according to its own temperature.
+Cells may be refined where heat is made (#173): a Model is drawn on a grid of pixels, and `side` says how many pixels wide
+the cells are in every block of `block` x `block` of them. Two neighbouring cells of any size are joined by their two half
+cells in series.
 FR4 is a woven laminate and conducts better along the weave than across it: k_FR4_XY = 0.8 W/m.K in-plane and
 k_FR4_Z = 0.3 W/m.K through the thickness. Measured: K. Azar and J. E. Graebner, "Experimental determination of thermal
 conductivity of printed wiring boards", SEMI-THERM XII, 1996, 0.81 and 0.29; F. Sarvar, N. J. Poole and P. A. Witting,
@@ -43,9 +46,10 @@ class Package:
     power: float                      # W made at the junction
     theta_jb: float                   # K/W, above 0
     theta_jc: float                   # K/W, junction to the top of the case
-    cells: List[np.ndarray]           # bool (ny, nx) per layer: the cells under its pads, the board end of theta_jb
+    cells: List                       # per layer, the pixels under its pads (bool (ny, nx) or their indices): the board end of theta_jb
     area_m2: float = 0.0              # top of the case; 0: not known, so no heat leaves it to the air
     face: str = "top"
+    weights: List = None              # per layer, the share of each of those pixels that is under a pad; None: all of it
 
 
 @dataclass
@@ -66,6 +70,9 @@ class Model:
     covered: dict = field(default_factory=dict)   # face -> fraction (ny, nx) of each cell under the case of a package
     conv_factor: float = 1.0          # multiplies both convection correlations ([environment] convection_factor)
     emissivity: float = EMISSIVITY
+    block: int = 1                    # pixels along the side of the largest cells
+    side: np.ndarray = None           # int (ny/block, nx/block): pixels along the side of the cells of each block, a divisor
+                                      # of `block`; None: every pixel is a cell. `inside` and `fill` are the same all over a cell
 
     @property
     def area_m2(self):
@@ -87,7 +94,7 @@ class Model:
 
 @dataclass
 class Solution:
-    T: List[np.ndarray]               # C per layer, NaN outside the outline
+    T: List[np.ndarray]               # C per layer on the pixels of the model, NaN outside the outline
     h: dict                           # {model, conv_top, ... means over the face; top, top_min, top_max} W/m2K
     dT_faces: tuple                   # mean top and bottom face rise (K)
     q_in: float
@@ -112,25 +119,22 @@ class Network:
     def __init__(self, m: Model):
         self.m = m
         L = len(m.fill)
-        ny, nx = m.inside.shape
-        inner = int(m.inside.sum())
+        leaf, size = self._cells(m)                       # cell of each inside pixel (-1 outside), pixels along its side
+        pixel_leaf = leaf[m.inside]
+        count = np.bincount(pixel_leaf)
+        inner = len(count)
         level_layer, slabs = [0], []        # the copper layer of each level (None: inside a dielectric); (m, gap) of each slab
         for k, gap in enumerate(m.gaps_mm[:L - 1]):
-            count = max(int(math.ceil(gap / SLAB_MM - 1e-9)), 1)
-            slabs += [(gap * 1e-3 / count, k)] * count
-            level_layer += [None] * (count - 1) + [k + 1]
+            parts = max(int(math.ceil(gap / SLAB_MM - 1e-9)), 1)
+            slabs += [(gap * 1e-3 / parts, k)] * parts
+            level_layer += [None] * (parts - 1) + [k + 1]
         share = np.zeros(len(level_layer))
         for i, (d, _) in enumerate(slabs):
             share[i:i + 2] += d / 2
         share = share * (m.t_share_m * L / share.sum()) if slabs else np.array([m.t_share_m])
-        level, n = [], 0
-        for _ in level_layer:
-            ii = np.full((ny, nx), -1, np.int64)
-            ii[m.inside] = np.arange(n, n + inner)
-            n += inner
-            level.append(ii)
-        self.idx = [ii for ii, k in zip(level, level_layer) if k is not None]
-        self.cell_area = (m.step_mm * 1e-3) ** 2
+        n = inner * len(level_layer)
+        self.idx = [np.where(leaf >= 0, leaf + i * inner, -1) for i, k in enumerate(level_layer) if k is not None]
+        area = count * (m.step_mm * 1e-3) ** 2            # m2 of each cell
         rows, cols, vals = [], [], []
         diag = np.zeros(n + len(m.packages))
 
@@ -142,40 +146,77 @@ class Network:
             np.add.at(diag, a, g)
             np.add.at(diag, b, g)
 
-        for ii, k, t in zip(level, level_layer, share):
-            gs = np.full((ny, nx), K_FR4_XY * t)
+        a, c, length, sa, sc = self._sides(leaf, size)
+        for i, (k, t) in enumerate(zip(level_layer, share)):
+            gs = np.full(inner, K_FR4_XY * t)
             if k is not None:
-                gs = gs + K_CU * m.t_cu_m[k] * m.fill[k]
-            for a, c, ga, gc in ((ii[:-1, :], ii[1:, :], gs[:-1, :], gs[1:, :]),
-                                 (ii[:, :-1], ii[:, 1:], gs[:, :-1], gs[:, 1:])):
-                ok = (a >= 0) & (c >= 0)
-                edge(a[ok], c[ok], (2 * ga * gc / (ga + gc))[ok])
+                gs[pixel_leaf] += K_CU * m.t_cu_m[k] * m.fill[k][m.inside]      # the same on every pixel of a cell
+            ga, gc = gs[a], gs[c]
+            edge(a + i * inner, c + i * inner, length * (2 * ga * gc / (sa * gc + sc * ga)))     # the two half cells in series
+        every_cell = np.arange(inner)
         for i, (d, k) in enumerate(slabs):
-            a, c = level[i][m.inside], level[i + 1][m.inside]
-            edge(a, c, np.full(len(a), m.vertical_scale * K_FR4_Z * self.cell_area / d))
+            edge(every_cell + i * inner, every_cell + (i + 1) * inner, m.vertical_scale * K_FR4_Z * area / d)
             sel = [v for v in m.vias if v[2] <= k < v[3] and m.inside[v[0], v[1]]]
             if sel:
-                ii = np.array([v[0] for v in sel])
-                jj = np.array([v[1] for v in sel])
+                via = leaf[[v[0] for v in sel], [v[1] for v in sel]]
                 dr = np.array([v[4] for v in sel])
-                edge(level[i][ii, jj], level[i + 1][ii, jj], K_CU * math.pi * dr * 1e-3 * PLATING_M / d)
+                edge(via + i * inner, via + (i + 1) * inner, K_CU * math.pi * dr * 1e-3 * PLATING_M / d)
         self.junction, self.under = np.arange(n, n + len(m.packages)), []
-        for j, p in zip(self.junction, m.packages):      # theta_jb, shared evenly by the cells under the pads
+        for j, p in zip(self.junction, m.packages):      # theta_jb, shared evenly by the area under the pads
             nodes = np.concatenate([self.idx[k][mask] for k, mask in enumerate(p.cells)])
-            self.under.append(nodes)
-            edge(np.full(len(nodes), j), nodes, np.full(len(nodes), 1.0 / (p.theta_jb * len(nodes))))
+            share = np.ones(len(nodes)) if p.weights is None else np.concatenate(p.weights)
+            share = share / share.sum()
+            self.under.append((nodes, share))
+            edge(np.full(len(nodes), j), nodes, share / p.theta_jb)
         self.cells_n, n = n, n + len(m.packages)
         self.n = n
         every = np.arange(n, dtype=np.int32)
         r, c_, v = np.concatenate(rows + [every]), np.concatenate(cols + [every]), np.concatenate(vals + [diag])
         rows.clear(), cols.clear(), vals.clear()
         self.lap = sp.coo_matrix((v, (r, c_)), shape=(n, n)).tocsr()
-        self.q = np.zeros(n)
-        for k in range(L):
-            self.q[self.idx[k][m.inside]] = m.q[k][m.inside]
+        self.area = area                                  # per cell, in the order of the nodes of a layer
+        first = [ii[m.inside].min() if inner else 0 for ii in (self.idx[0], self.idx[-1])]
+        self.top, self.bottom = (np.arange(a, a + inner) for a in first)
+        self.open = {face: area - np.bincount(pixel_leaf, weights=cov[m.inside], minlength=inner) * (m.step_mm * 1e-3) ** 2
+                     for face, cov in m.covered.items()}
+        self.q = self.spread(m.q)
         self.q[self.junction] = [p.power for p in m.packages]
-        self.top = self.idx[0][m.inside]
-        self.bottom = self.idx[-1][m.inside]
+
+    @staticmethod
+    def _cells(m):
+        """(cell of each pixel inside the outline, -1 outside; pixels along the side of its cell)."""
+        ny, nx = m.inside.shape
+        if m.side is None:
+            leaf = np.full((ny, nx), -1, np.int32)
+            leaf[m.inside] = np.arange(int(m.inside.sum()))
+            return leaf, np.ones((ny, nx), np.int8)
+        size = np.repeat(np.repeat(m.side.astype(np.int8), m.block, 0), m.block, 1)
+        i, j = (x.astype(np.int32) for x in np.ogrid[:ny, :nx])
+        first = (i % size == 0) & (j % size == 0) & m.inside                    # the pixel that names each cell
+        number = (np.cumsum(first, dtype=np.int32) - 1).reshape(ny, nx)
+        leaf = np.where(m.inside, number[i - i % size, j - j % size], -1)
+        return leaf, size
+
+    @staticmethod
+    def _sides(leaf, size):
+        """(cell, cell, pixels of side shared, pixels along the side of each) of every two cells that touch."""
+        out = [[] for _ in range(5)]
+        for axis in (0, 1):
+            a, c = (np.s_[:-1, :], np.s_[1:, :]) if axis == 0 else (np.s_[:, :-1], np.s_[:, 1:])
+            ok = (leaf[a] >= 0) & (leaf[c] >= 0) & (leaf[a] != leaf[c])
+            length = np.minimum(size[a], size[c])
+            # the shared side is as long as the smaller cell: taken once, at its first pixel
+            ok &= (np.arange(ok.shape[1 - axis]) % length if axis == 0 else np.arange(ok.shape[0])[:, None] % length) == 0
+            for part, v in zip(out, (leaf[a], leaf[c], length, size[a], size[c])):
+                part.append(v[ok])
+        return [np.concatenate(p) for p in out]
+
+    def spread(self, maps):
+        """Node vector of the sum over each cell of `maps`, one pixel map of watts per layer."""
+        out = np.zeros(self.n)
+        for k, q in enumerate(maps):
+            out += np.bincount(self.idx[k][self.m.inside], weights=q[self.m.inside], minlength=self.n)
+        return out
 
 
 def face_h(m: Model, rise, face, radiation=True, h_fixed=None):
@@ -247,7 +288,6 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
     reuse = reuse or Reuse()
     L = len(m.fill)
     qv = net.q if q is None else q
-    cell = net.cell_area
 
     def faces(rise):
         """[(nodes, conv W/K, rad W/K, slope W/K)] of the two outer faces (one layer: both are on the same nodes) and of the
@@ -255,7 +295,7 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
         out = []
         for face, nodes in (("top", net.top), ("bottom", net.bottom)):
             conv, rad, slope = face_h(m, rise[nodes], face, radiation, h_fixed)
-            open_ = cell * (1 - m.covered[face][m.inside]) if face in m.covered else cell
+            open_ = net.open.get(face, net.area)
             out.append((nodes, conv * open_, rad * open_, slope * open_))
         if m.packages:
             cases = [case_h(m, p, float(rise[j]), radiation, h_fixed) for j, p in zip(net.junction, m.packages)]
@@ -303,13 +343,14 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
     h = {"model": convection_model(m, h_fixed), "area_m2": m.area_m2, "perimeter_m": m.perimeter_m, "length_m": m.length_m}
     for name, nodes in (("top", net.top), ("bottom", net.bottom)):     # of the surface, under a package case or not
         conv, rad, _ = face_h(m, rise[nodes], name, radiation, h_fixed)
-        h.update({f"conv_{name}": float(conv.mean()), f"rad_{name}": float(rad.mean()), name: float((conv + rad).mean()),
+        mean = lambda v: float(np.average(v, weights=net.area))
+        h.update({f"conv_{name}": mean(conv), f"rad_{name}": mean(rad), name: mean(conv + rad),
                   f"{name}_min": float((conv + rad).min()), f"{name}_max": float((conv + rad).max())})
-    dT = (float(rise[net.top].mean()), float(rise[net.bottom].mean()))
+    dT = tuple(float(np.average(rise[n], weights=net.area)) for n in (net.top, net.bottom))
     packages = []
     for j, p, under in zip(net.junction, m.packages, net.under):
         x_case, conv, rad, _ = case_h(m, p, float(rise[j]), radiation, h_fixed)
         packages.append({"ref": p.ref, "t_junction": m.ambient + float(rise[j]), "t_case": m.ambient + x_case,
-                         "to_board_w": float((rise[j] - rise[under]).mean() / p.theta_jb), "to_air_w": float((conv + rad) * rise[j])})
+                         "to_board_w": float(((rise[j] - rise[under[0]]) * under[1]).sum() / p.theta_jb), "to_air_w": float((conv + rad) * rise[j])})
     return Solution(T, h, dT, q_in, q_out, abs(q_out - q_in) / q_in if q_in > 0 else 0.0, iterations, net.n, q_top, q_bot,
                     rad_top, rad_bot, rise, hA, q_case, rad_case, packages)

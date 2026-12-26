@@ -163,15 +163,7 @@ Every phase was compared with an outside reference where one exists ([ACCURACY.m
 
 | Issue | What is missing |
 |---|---|
-| #155 Thermal against published boards | 13 of 24 cases outside ±15 % (-19 % to +57 %); the vendors disagree among themselves on the same board |
-| #170 Thermal solve memory and time | slabs of the thick dielectric cost up to 2.7x memory and 6x time on large boards |
-| #157 Memory of the `dc_irdrop` validation | 4.35 GB at peak, run the suite with `-n 2` |
-| #162 Datasheet import | thermal resistance taken from the worst package, not the part's own |
-| #166 Differential pairs | length ignores pad-to-die |
-| #167 Differential pairs | uncoupled length and branched nets not validated |
-| #168 Resistor power | a resistor from a rail to ground gets no power |
-| #169 Noisy heuristics | acid traps and return path |
-| #158 `AGENTS.md` | check which theta_jb the user is asked for |
+| #155 Thermal against published boards | not every case within ±15 %; the causes tried one by one are in ACCURACY.md; parts narrower than the grid read cooler than finely meshed |
 | #49 IEC 62368-1 | not implemented (paid standard) |
 
 **No trusted reference tool exists** for: copper slivers, acid traps, return path, plane edge, reference plane changes, decoupling

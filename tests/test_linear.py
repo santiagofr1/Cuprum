@@ -24,6 +24,28 @@ def test_thermal_by_conjugate_gradients(monkeypatch):
     assert np.allclose(thermal._linsolve(A, b), direct, rtol=0, atol=1e-7 * np.abs(direct).max())
 
 
+def test_a_kept_preconditioner_gives_the_same_and_is_built_again_when_it_no_longer_serves(monkeypatch):
+    A, b = system()
+    reuse = linear.Reuse()
+    linear.solve_spd(A, b, 0, 1e-12, reuse=reuse)
+    first = reuse.M
+    for leak, kept in ((0.02, True), (100.0, False)):
+        B = A + leak * sp.identity(A.shape[0])
+        if not kept:                                   # too few iterations for the old one: it falls back to a new one
+            monkeypatch.setattr(linear, "MAXITER", 8)
+        x = linear.solve_spd(B, b, 0, 1e-12, reuse=reuse)
+        assert np.allclose(x, linear.solve_spd(B, b, 10 ** 9, 1e-12), rtol=0, atol=1e-9 * np.abs(x).max())
+        assert (reuse.M is first) == kept
+
+
+def test_a_system_too_ill_conditioned_for_single_precision_is_solved_in_double():
+    A, b = system()
+    A = (A + 1e40 * sp.identity(A.shape[0])).tocsr()     # beyond the range of single precision
+    reuse = linear.Reuse()
+    x = linear.solve_spd(A, b, 0, 1e-10, reuse=reuse)
+    assert reuse.dtype is None and np.allclose(x, b / 1e40, rtol=1e-6, atol=1e-50)
+
+
 def test_no_convergence_is_an_error(monkeypatch):
     A, b = system()
     monkeypatch.setattr(linear, "MAXITER", 2)

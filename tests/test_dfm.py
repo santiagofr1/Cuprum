@@ -117,6 +117,16 @@ def test_acid_trap_where_a_track_leaves_a_pad_at_40_degrees(tmp_path):
     assert not acid_traps(filled)
 
 
+@pytest.mark.parametrize("degrees,severity", [(40, "warning"), (43, "warning"), (45, "info"), (60, "info"), (75, "info")])
+def test_acid_trap_warns_only_below_45_degrees(tmp_path, degrees, severity):
+    """Leaving a pad at 45 degrees is how boards are routed: it is listed, but it is no warning."""
+    res = run(context(tmp_path / "t", leaving(3, round(3 * tan(radians(degrees)), 6))), "integrity.acid_traps")
+    (f,) = res.findings
+    assert f.severity == severity and res.status == ("warn" if severity == "warning" else "pass")
+    assert f.data["angle_deg"] == pytest.approx(degrees, abs=0.5) and f.data["sharp"] == (severity == "warning")
+    assert res.data == {"traps": 1, "sharp": int(severity == "warning")}
+
+
 @pytest.mark.parametrize("dx,dy", [(0, 3), (3, 0), (0.3, 3)], ids=["down", "right", "a little off square"])
 def test_square_entry_is_no_trap(tmp_path, dx, dy):
     assert not run(context(tmp_path / "t", leaving(dx, dy)), "integrity.acid_traps").findings

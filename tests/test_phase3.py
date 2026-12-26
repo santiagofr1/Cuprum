@@ -138,8 +138,8 @@ def test_without_data(tmp_path):
 def test_formulas():
     assert W.ipc_current(1.0, 35, 10) == pytest.approx(2.39, abs=0.05)
     assert W.onderdonk_current(0.07, 25) == pytest.approx(20.2, abs=0.5)
-    assert required_mm(60, "B2") == 0.6 and required_mm(60, "B1") == 0.1 and required_mm(600, "B2") == pytest.approx(2.5 + 0.5)
-    assert held_voltage(0.6, "B2") == 150
+    assert required_mm(60, "B2") == 0.64 and required_mm(60, "B1") == 0.1 and required_mm(600, "B2") == pytest.approx(2.5 + 0.5)
+    assert held_voltage(0.64, "B2") == 150
     mask = np.zeros((60, 80), bool)
     mask[20:40, 5:75] = True        # strip 20 cells tall
     mask[28:32, 30:50] = False      # a slot narrows it

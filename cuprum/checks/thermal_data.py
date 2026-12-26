@@ -6,7 +6,7 @@ from typing import List, Optional
 from ..engine.registry import Artifact, register_artifact
 from ..config import PartSettings, is_heatsinked, sink_of, tree_power
 from ..model.settings import source_of
-from ..infer_parts import part_power
+from ..infer_parts import part_power, rail_power
 from ..solvers import thermal_board as tb
 from ..values import Value, stated
 
@@ -28,8 +28,19 @@ def _eff(declared, ref, attr, inferred):
     return v if v is not None else inferred
 
 
+def _rail(ctx, ref):
+    """(V²/R, rail) of a resistor from a rail to ground (rail_power)."""
+    p = ctx.inferred.parts[ref]
+    if p.role != "resistor":
+        return Value(), None
+    with ctx.unnoted():     # a voltage that changes a power changes the rows, so the key of "thermal": no input of its own
+        nets = {net: found for _pin, net in p.pins if (found := ctx.net(net))}
+    return rail_power(p, nets)
+
+
 def _power(ctx, ref, cases, scenario) -> Value:
-    """Power of a part in a scenario: declared, else its field, else the power tree, else what the currents say."""
+    """Power of a part in a scenario: declared, else its field, else the power tree, else what the currents say, else
+    V²/R of a resistor from a rail to ground."""
     d = ctx.declared.parts.get(ref)
     if d is not None and d.power_w is not None:
         return Value(**stated(d.power_w, "power_w" in d.proposed))
@@ -41,7 +52,8 @@ def _power(ctx, ref, cases, scenario) -> Value:
         return found
     other = part_power(ctx.inferred, ref, cases)
     # a link may also carry [[currents]] written by hand, which the tree does not know: the larger loss is taken
-    return found if found.known and not (other.known and other.value > found.value) else other
+    best = found if found.known and not (other.known and other.value > found.value) else other
+    return best if best.known else _rail(ctx, ref)[0]
 
 
 def part_rows(ctx, scenario):
@@ -56,7 +68,9 @@ def part_rows(ctx, scenario):
                 missing.append(ref)
             continue
         jc = _eff(ctx.declared, ref, "theta_jc", p.theta_jc.value)
+        by_volts, rail = _rail(ctx, ref)
         rows.append({"ref": ref, "power": power, "value": p.value, "role": p.role,
+                     "rail": rail if power == by_volts else None,      # the net its power is worked out from
                      "theta_jc": None if jc is None else float(jc),
                      "theta_jc_source": source_of(d, "theta_jc") if d and d.theta_jc is not None else p.theta_jc.source,
                      "heatsink": is_heatsinked(ctx.declared, ref, p),

@@ -1,6 +1,7 @@
 """Everything a check needs: board, facts, netlist, merged configuration with provenance, shared solver cache."""
 import contextlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -10,7 +11,9 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Callable, List
 
+from ..infer_parts import PartInfo, rail_power
 from ..model.settings import CurrentCase, source_of
+from ..schematic import parse_value
 from ..engine import keys, registry
 from ..engine.registry import Artifact, register_artifact
 from ..engine.store import MISS, Store
@@ -45,7 +48,8 @@ def has_need(need, project, declared, merged, netlist):
     if need == "heat":
         return (bool(tree) or any(case_problem(c) is None for c in declared.currents) or
                 any((p.power_w or 0) > 0 for p in declared.parts.values()) or
-                any(c.fields.get("Cuprum_P") for c in netlist.components.values()))
+                any(c.fields.get("Cuprum_P") for c in netlist.components.values()) or
+                _rail_resistor(nets, netlist))
     if need == "schematic":
         return bool(netlist.components)
     if need == "kicad_files":
@@ -53,6 +57,18 @@ def has_need(need, project, declared, merged, netlist):
     if need == "kicad_cli":
         return shutil.which("kicad-cli") is not None
     return True
+
+
+def _rail_resistor(nets, netlist):
+    """Is a resistor from a rail to ground, of known voltage, fitted? It heats without a current case."""
+    named = {n["name"]: n for n in nets}
+    for ref, comp in netlist.components.items():
+        if re.match(r"R\d", ref):
+            pins = [(pin, net) for pin, (net, _f, _t) in netlist.pins_of(ref).items()]
+            part = PartInfo(ref, comp.value, role="resistor", num=parse_value(comp.value), pins=pins, dnp=comp.dnp)
+            if rail_power(part, named)[0].known:
+                return True
+    return False
 
 
 class Cancelled(Exception):

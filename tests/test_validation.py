@@ -12,8 +12,6 @@ from accuracy import GROUPS, table  # noqa: E402
 
 @pytest.mark.parametrize("group", list(GROUPS))
 def test_accuracy(tmp_path, group):
-    if group == "dc_irdrop":
-        pytest.importorskip("pcbnew_reference", reason="kicad-irdrop reads the board with pcbnew", exc_type=ImportError)
     rows = list(GROUPS[group](tmp_path))
     print("\n" + table(rows))
     # a row known to be outside its tolerance has to stay so: when the model changes, OUTSIDE in accuracy.py changes with it

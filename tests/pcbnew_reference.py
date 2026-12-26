@@ -90,7 +90,8 @@ def _pad(ref, pad, names, fp_connect):
     return Pad(ref, str(pad.GetNumber()), pad.GetNetname(), KINDS[pad.GetAttribute()], *_xy(pad.GetPosition()), _xy(pad.GetSize()),
                _xy(pad.GetDrillSize()), {n: _pad_shape(pad, i) for i, n in names.items() if pad.IsOnLayer(i)},
                {names[cu]: _pad_shape(pad, mask, pad.GetSolderMaskExpansion(cu)) for cu, mask in MASKS.items()
-                if cu in names and pad.IsOnLayer(mask)}, connect, None if gap is None else MM(gap), None if width is None else MM(width))
+                if cu in names and pad.IsOnLayer(mask)}, connect, None if gap is None else MM(gap), None if width is None else MM(width),
+               MM(pad.GetPadToDieLength()))
 
 
 def _footprint(fp, names):

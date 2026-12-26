@@ -18,7 +18,7 @@ from typing import List
 import numpy as np
 import scipy.sparse as sp
 
-from .linear import solve_spd
+from .linear import Reuse, solve_spd
 
 K_CU = 385.0                    # W/m.K
 K_FR4_XY, K_FR4_Z = 0.8, 0.3    # W/m.K, along the laminate and across it
@@ -132,11 +132,15 @@ class Network:
         self.idx = [ii for ii, k in zip(level, level_layer) if k is not None]
         self.cell_area = (m.step_mm * 1e-3) ** 2
         rows, cols, vals = [], [], []
+        diag = np.zeros(n + len(m.packages))
 
-        def edge(a, b, g):
-            rows.extend([a, b, a, b])
-            cols.extend([b, a, a, b])
-            vals.extend([-g, -g, g, g])
+        def edge(a, b, g):              # a conductance g between the nodes a and b: its two diagonal terms are summed here
+            a, b = a.astype(np.int32), b.astype(np.int32)     # half the memory of the matrix while it is built
+            rows.extend([a, b])
+            cols.extend([b, a])
+            vals.extend([-g, -g])
+            np.add.at(diag, a, g)
+            np.add.at(diag, b, g)
 
         for ii, k, t in zip(level, level_layer, share):
             gs = np.full((ny, nx), K_FR4_XY * t)
@@ -162,7 +166,9 @@ class Network:
             edge(np.full(len(nodes), j), nodes, np.full(len(nodes), 1.0 / (p.theta_jb * len(nodes))))
         self.cells_n, n = n, n + len(m.packages)
         self.n = n
-        r, c_, v = np.concatenate(rows), np.concatenate(cols), np.concatenate(vals)
+        every = np.arange(n, dtype=np.int32)
+        r, c_, v = np.concatenate(rows + [every]), np.concatenate(cols + [every]), np.concatenate(vals + [diag])
+        rows.clear(), cols.clear(), vals.clear()
         self.lap = sp.coo_matrix((v, (r, c_)), shape=(n, n)).tocsr()
         self.q = np.zeros(n)
         for k in range(L):
@@ -223,17 +229,22 @@ def convection_model(m: Model, h_fixed=None):
     return "fixed" if h_fixed is not None else "forced" if m.airflow == "forced" and m.speed_ms > 0 else "natural"
 
 
-def _linsolve(A, q, stop=None):
-    return solve_spd(A, q, CG_THRESHOLD, rtol=1e-10, stop=stop)
+def _linsolve(A, q, stop=None, reuse=None, x0=None):
+    return solve_spd(A, q, CG_THRESHOLD, 1e-10, stop, reuse, x0)
 
 
-def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=None, q=None, hA=None, stop=None) -> Solution:
+def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=None, q=None, hA=None, stop=None,
+          reuse: Reuse = None) -> Solution:
     """Solve the temperature field. Every outer cell loses heat according to its own temperature (face_h), so the balance is
     not linear: it is solved by Newton's method from `start` (a rise in K, or the `rise` of an earlier Solution) until no node
     moves more than TOL_K. The loss grows faster than the temperature, so Newton does not overshoot for long.
 
-    With `hA` (W/K per node, the `hA` of a Solution) the network is linear and solved once with those coefficients."""
+    With `hA` (W/K per node, the `hA` of a Solution) the network is linear and solved once with those coefficients.
+
+    The matrices of a network differ only in the losses of the outer faces, so the preconditioner of the first serves the
+    rest; a `reuse` object carries it into later solves of the same network."""
     net = net or Network(m)
+    reuse = reuse or Reuse()
     L = len(m.fill)
     qv = net.q if q is None else q
     cell = net.cell_area
@@ -258,7 +269,7 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
         return total
 
     if hA is not None:
-        rise, iterations = _linsolve(net.lap + sp.diags(hA), qv, stop), 1
+        rise, iterations = _linsolve(net.lap + sp.diags(hA), qv, stop, reuse), 1
     else:
         rise = np.full(net.n, float(start)) if np.isscalar(start) else np.asarray(start, float)
         linear = not radiation and convection_model(m, h_fixed) != "natural"
@@ -268,7 +279,7 @@ def solve(m: Model, net: Network = None, start=10.0, radiation=True, h_fixed=Non
             now = faces(rise)
             lost = add((n, (c + r) * rise[n]) for n, c, r, _ in now)
             slope = add((n, s) for n, _, _, s in now)
-            new = _linsolve(net.lap + sp.diags(slope), qv - lost + slope * rise, stop)
+            new = _linsolve(net.lap + sp.diags(slope), qv - lost + slope * rise, stop, reuse, rise)
             moved, rise = float(np.abs(new - rise).max()), new
             if linear or moved < TOL_K:
                 break

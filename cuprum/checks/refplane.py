@@ -14,7 +14,7 @@ from .signals import NONE_TEXT, covered, covered_text, kind_prov
 
 ANTIPAD_MM = 3.0        # a hole in a plane smaller than this both ways is gone around
 SLIT_MM = 0.05          # planes are closed over slits twice this wide: artifacts of the fill
-MIN_GAP_MM = 0.2        # less of a track than this without plane under it is not a gap
+MIN_GAP_MM = 0.5        # less of a track than this without plane under it is not a gap
 VIA_AROUND_MM = 1.0     # around the own vias and through-hole pads of a net, past their copper, the plane is theirs to open
 EDGE_RUN_MM = 2.0       # a track near the edge of the plane for less than this only passes by
 NEAR_VIA_MM = 1.5       # how far from a via the plane it changes from is looked for
@@ -157,8 +157,8 @@ def return_path(ctx):
     """Tracks over a gap of their reference plane."""
     if early := _nothing(ctx):
         return early
-    findings, count, total = [], 0, 0.0
-    for (net, layer), (_lines_, _width, ref) in routes(ctx).items():
+    findings, count, total, unplaned = [], 0, 0.0, 0
+    for (net, layer), (lines, _width, ref) in routes(ctx).items():
         if not ctx.judges_net(net):
             continue
         gaps = sorted(_gaps(ctx, net, layer), key=lambda g: (-g.length, _mid(g)))
@@ -167,19 +167,28 @@ def return_path(ctx):
         length = sum(g.length for g in gaps)
         at = _mid(gaps[0])
         count, total = count + len(gaps), total + length
+        whole = MultiLineString(lines)
+        share = 0.0 if ref is None else whole.intersection(planes(ctx)[0][ref]).length / max(whole.length, 1e-9)
+        unplaned += share < 0.5
         if ref is None:
             text = (f"{net} on {layer}: {fmt(length, 3)} mm of track with no reference plane on any other layer "
                     f"(longest at {fmt(at[0], 4)}, {fmt(at[1], 4)}): its return current has no path under it")
+        elif share < 0.5:
+            text = (f"{net} on {layer}: {fmt(length, 3)} mm of track with no reference plane under it, the longest "
+                    f"{fmt(gaps[0].length, 3)} mm at ({fmt(at[0], 4)}, {fmt(at[1], 4)}). There is no reference plane under most of it "
+                    f"(the best, {ref}, covers {fmt(100 * share, 2)} %): pour one on the layer next to it")
         else:
             text = (f"{net} on {layer} crosses {len(gaps)} gap(s) of its reference plane on {ref}, {fmt(length, 3)} mm in total, "
                     f"the longest {fmt(gaps[0].length, 3)} mm at ({fmt(at[0], 4)}, {fmt(at[1], 4)}): its return current has to detour")
         findings.append(Finding("warning", text, _where(net, layer, at),
                                 [kind_prov(ctx, net), ctx.prov("planes: filled zones of ground and power nets", "inferred")],
                                 {"rule_id": f"plane_gap.{layer}", "nets": [net], "reference": ref, "gaps": len(gaps),
+                                 "cause": "no_plane" if share < 0.5 else "gap",
                                  "length_mm": length, "longest_mm": gaps[0].length, "at": [list(_mid(g)) for g in gaps[:20]]}))
     findings.sort(key=lambda f: -f.data["length_mm"])
     nets, text = _intro(ctx, "tracks")
-    summary = (f"{count} gaps over {fmt(total, 3)} mm in the reference plane under the {text}" if findings
+    why = f"; {unplaned} of them without a reference plane under most of their tracks" if unplaned else ""
+    summary = (f"{count} gaps over {fmt(total, 3)} mm in the reference plane under the {text}{why}" if findings
                else f"no track leaves its reference plane: {text}")
     return Result("warn" if findings else "pass", summary + " (heuristic, never fails)", findings, [],
                   {"gaps": count, "gap_mm": total, "nets": nets})

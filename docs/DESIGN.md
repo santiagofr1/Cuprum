@@ -22,7 +22,7 @@ draws the results on the board.
    next to every result.
 2. **Ask the question backwards when data is missing.** Without a current, a net still gets
    "its narrowest neck carries X A at +ΔT"; without a voltage, a clearance still gets
-   "this gap holds X V by IPC-2221B" (B1, B2 or B4; A5, A6 or A7 on an assembled board).
+   "this gap holds X V by IPC-2221C" (B1, B2 or B4; B5, A6 or A7 on an assembled board).
 3. **The real copper is the model.** Every check works on the filled zones, tracks, pads and
    vias of every copper layer (inner layers included), with the thickness from the stackup.
 4. **One geometry for drawing and computing.** The viewer draws the same polygons the solvers
@@ -890,6 +890,8 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V
 - **Power nets** (kind `power`): the net touches a resistor ≤ 0.1 Ω (shunt), a fuse (F*), a regulator
   VIN/VOUT pin, a connector pad with drill > 1.0 mm or pad ≥ 2 mm (pin headers are excluded: their
   1.0 mm drills are signals), or its tracks are mostly ≥ 0.8 mm wide (length-weighted).
+  An SMD pad under 2 mm on its narrow side (the finger of a data connector) does not count when the name says a data
+  line (USB D+/D-, DP/DM, or a `_P`/`_N` or `_DP`/`_DM` pair with both ends on the board); the `why` says it was skipped.
 - **Analog nets**: a name containing SENSE, ADC, REF, VREF, NTC, ISET or DAC, or a pin of an
   op-amp/comparator/ADC/DAC/reference part (`(LM|TL|OPA|AD|MCP|LMV|TLV|INA|MAX|LT)\d+`) with a
   function like `+`, `-`, `IN+`, `IN-`, `VREF`, `REF`, `CH\d`, `AIN\d`. The name rule runs before the
@@ -909,7 +911,10 @@ line naming the parts, e.g. "AMS1117-3.3 (U10): 3.3 V output" or "Name says 12 V
   when a pad of the resistor is an injection (current = largest |sum of injections| at one of its pads, over
   the cases of one scenario), diode Vf·I (0.45 V for SS/SB/MBR/BAT/1N58/Schottky,
   else 0.8 V), linear regulator (Vin − Vout)·Iout with Iout the declared outgoing current on the
-  output net. The form shows the highest power over the scenarios. Tmax 125 °C (MCU modules ESP32/WROOM/STM32: 85 °C); TO-220/247/264 transistors are
+  output net. A fitted two-terminal resistor between a net of kind `power` with a known `v_max` and a `ground` net (0 V
+  when none is stated) that no other source gives a power takes V²/R, `inferred`, its `why` naming the rail and the
+  source of its voltage (`rail_power`); it heats the board and counts as a heat source. A current declared through it
+  wins, so it is not counted twice. The form shows the highest power over the scenarios. Tmax 125 °C (MCU modules ESP32/WROOM/STM32: 85 °C); TO-220/247/264 transistors are
   inferred to have a heatsink.
 - **Ratings for later checks**: rated volts from `Cuprum_Vmax`, a `Voltage`/`Vmax`/`V_rated` field, any field
   holding just `50V`, or the value (`10uF/50V`); rated watts from a `Power`/`Wattage` field, the value
@@ -987,7 +992,7 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Integrity | Fab rules | DRC against the bundled `.kicad_dru` of the chosen fab (min track, space, drill, hole to copper, silk text, silkscreen to pad; see "Manufacturing checks") plus the rules of `fab_rules.py`: annular ring of vias and of plated through-hole pads separately, and track width and spacing of each copper layer by its weight (stackup or declared `copper_um`) and the layer count; the limits applied are in the result data | no errors; info when the fab publishes no value for something |
 | Integrity | Solder mask bridges | the mask left between openings of pads and untented vias of different nets (see "Manufacturing checks") | no web narrower than the fab minimum (warn) |
 | Integrity | Copper slivers | the copper a disc of the minimum track width cannot reach (see "Manufacturing checks") | none (warn) |
-| Integrity | Acid traps | sharp wedges of bare board where a track meets a pad, a via or a track (see "Manufacturing checks") | none (warn) |
+| Integrity | Acid traps | sharp wedges of bare board where a track meets a pad, a via or a track (see "Manufacturing checks") | warn below about 45 degrees, else info |
 | Current | Current density | DC solver per current case (cases that are not solvable, i.e. without an entry and an exit point, are skipped with an info finding), then the cross section through every live cell (`solvers/sections.py`): the signed current that crosses it vs the IPC-2221 current (k 0.048 outer, 0.024 inner) of its width for `copper_rise_c`; cells within 1 mm of an injection pad get no verdict (sections of other cells may cross those zones); a finding gives the width, the current, x, y and the nearest pad of the case net ("near J1.2 at (x, y)"), one per hot region and per section. Concentration peaks apart, as info (at most 10): a cell at least 2.5 times denser than the average of its own section and denser than IPC allows per mm of that section | max section ratio ≤ 1 (warn > 0.8); peaks never change it |
 | Current | Power tree | what `power_tree.build` could and could not compute (see "Power tree") | fail on errors, warn on anything not computed |
 | Current | Return under sensing | the DC currents known on each ground net, superposed per scenario: the voltage between the ground pads of the parts that read analog nets, and the current that passes under them (see "Return current under sensing") | offset ≤ the stricter of `return_offset_mv` and `return_offset_pct` of the smallest shunt signal (warn) |
@@ -1000,11 +1005,11 @@ the first Current check that runs. (`kicad-cli` itself may list DRC and ERC find
 | Voltage | Ground offset | potential of every analog part's ground pin during each case | ≤ 10 mV warn |
 | Voltage | Kelvin sense | for every shunt (R ≤ 0.1 Ω) with a pad on a case net (not a ground net): V(sense pad) − V(shunt pad) for the resistor/IC pads on the same net that also touch an analog net, vs I·R | ≤ 1 % of shunt drop (warn 0.5 %) |
 | Voltage | Creepage and clearance | per barrier of `[barriers]`, the paths on the outer layers against IEC 60664-1 (see "Creepage and clearance") | distance ≥ required; warn when something cannot be evaluated; info without a barrier |
-| Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221B Table 6-1: B1 on inner layers; on outer layers of a bare board B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (permanent polymer coating, which the solder mask is assumed to be) for the distance between the coppers; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) ; an assembled board (`[environment] assembly`) has its own columns, see "Assembled board" | meets table |
+| Voltage | Clearance by voltage | min copper distance between every pair of nets with known v_max and more than 15 V between them (STRtree `dwithin`), vs IPC-2221C Table 6-1: B1 on inner layers; on outer layers of a bare board B2 (uncoated) for the distance from copper exposed by a solder mask opening to the other net and B4 (solder mask, assumed to be a permanent coating) for the distance from copper under the mask to the other net; one finding per pair, the one with the lowest distance / requirement, saying table and why. Openings (`geometry.mask_openings`): pads on F.Mask/B.Mask with their mask expansion, vias not tented on that side, tracks with a mask opening, drawings, texts and zones on the mask layer. Above 500 V the per-volt term is added to the 301-500 V value. Without voltages: the tightest gap per layer and the voltage it holds (B2 when exposed copper is part of that gap, else B4) ; an assembled board (`[environment] assembly`) has its own columns, see "Assembled board" | meets table |
 | Thermal | Coupled heat map | compares `[measurements]` (see "Calibration"). Per scenario: 2D network per copper layer, FR4 and via coupling, convection + radiation, copper I²R from the DC solver (two passes); needs a heat source (a part power or a case) | every part's board temperature ≤ t_max; copper self-heating (the rise caused by the copper's own I²R alone, from a second solve with only those sources and the final pass's conductances and per-cell h, by superposition) at the hottest cell carrying current (Js ≥ 1 mA/mm): error above 2 × copper_rise_c, warning above copper_rise_c + 5 K; part Tmax uses the total temperature. Heatsinked parts are not in the board heat: the summary says "N heatsinked parts not in the board map (see Junction)", and it is at least warn, naming them, when some cannot be computed. Overlays: total temperature and copper self-heating (K) per layer |
 | Thermal | Junction | parts heating the board: board temperature under the part + P·θjb, or the junction of the two-resistor model when θjc is given too (see thermal.py); without θjb the board temperature alone, said so and counted in the summary. Heatsinked parts, per scenario and without the board solve: heatsink Ts = ambient + θsa·ΣP of the parts on it, case Tc = Ts + P·θcs, junction Tj = Tc + P·θjc (rows of kind `sink`); one part of unknown power leaves its whole heatsink uncomputed. Also runs without a heat source when there are heatsinked parts | error above t_max, warning within 10 K, and warning naming what is missing for a heatsinked part that cannot be computed |
 | Thermal | Thermal vias | parts ≥ 0.5 W with an exposed pad (SMD footprint with 3+ pads: pad named EP/0/PAD, or its largest pad when ≥ 4 mm² or the footprint is QFN/DFN/SOIC-EP/TO-252/TO-263/SOT-223): vias inside the pad | ≥ ceil(P / 0.25 W) (warn) |
-| Parts | Resistor power | P (declared or I²R of the scenario) vs rating (`p_rated_w`, field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
+| Parts | Resistor power | P (declared, I²R of the scenario, else V²/R from a rail to ground) vs rating (`p_rated_w`, field, value, package, THT footprint name; unknown: info listing) derated: 100 % up to 70 °C, linear to 0 at 155 °C (thick film) at the board temperature under the part | error P > derated rating, warning P > 0.5 × it |
 | Parts | Capacitor voltage | V across = \|v_max(A) − v_max(B)\| (ground 0) vs rated voltage (`v_rated`, value, `Voltage` field, `Cuprum_Vmax`); ceramic (C_0402…C_2220 or Device:C): error > rated, warning > 0.5 × rated (DC-bias capacitance loss); aluminium electrolytic: error > 0.8 × rated; tantalum: error > 0.5 × category voltage (rated up to 85 °C, linear to 2/3 of it at 125 °C; 105 °C for polymer, told by "polymer" or "KO-CAP" in the value, footprint or fields, else MnO2 is assumed; temperature: board under the part, else ambient); film/other: error > rated; no rating: info listing | ok |
 | Parts | Semiconductor voltage | largest \|Δ v_max\| among the pins of diodes, transistors and regulators vs `v_rated` or a rating from a field (`Cuprum_Vmax`, `Vmax`, `Voltage`; never from the value); TVS: warning when the net exceeds its stand-off; no rating: info listing | error above, warning above 0.8 × |
 | Parts | Semiconductor power | power of every other part with `p_rated_w` (declared or computed, per scenario) against it, not derated for the temperature | error above, warning above 0.5 ×; warn when the power is unknown |
@@ -1118,8 +1123,8 @@ Cuprum's own choice:
 **Reference plane**: filled zones of ground and power nets. The reference of a net on a layer is the nearest layer of the
 stackup with plane under at least half of those tracks, else under the most of them. Holes of a plane under 3 mm both ways are
 antipads and fill artifacts, and planes are closed over slits under 0.1 mm. Around the net's own vias and through-hole pads
-(their copper plus 1 mm) nothing is reported. A gap is 0.2 mm of track or more without plane under it, measured on the
-geometry. Edge stretches next to a gap are the gap's, not the edge's.
+(their copper plus 1 mm) nothing is reported. A gap is 0.5 mm of track or more without plane under it, measured on the
+geometry. When the reference covers under half of the tracks, the finding says there is no reference plane instead of a gap. Edge stretches next to a gap are the gap's, not the edge's.
 
 **Layer changes**: a via with tracks of its net on two layers whose references differ. Both planes of one net: the distance to
 the nearest via or plated pad of that net spanning both. Different nets: to the farther pad of the nearest capacitor (`C*`)
@@ -1131,8 +1136,21 @@ reported are not repeated (with a snapshot or without `kicad-cli` they are all r
 a TestPoint footprint) is measured from the junction. Branches to other pads are destinations, not stubs.
 
 **Pairs**: the length of a net is the longest of the shortest paths along its tracks between two of its pads, so stubs do not
-count. Spacing: every 0.25 mm of each net, the gap to the other on the same layer; the pair's usual gap is the median of those
-under 1 mm, and what is wider by 0.2 mm, or has no partner on its layer, is uncoupled.
+count, plus the pad-to-die length that the board gives those two pads (`Pad.die_mm`; an older snapshot does not have it). Spacing: every 0.25 mm of each net, the gap to the other on the same layer; the pair's usual gap is the median of those
+under 1 mm, and what is wider by 0.2 mm, or has no partner on its layer, is uncoupled; the worse of the two nets is given.
+
+Against KiCad 10 (its DRC constraints `length`, `skew` and `diff_pair_uncoupled`), by choice:
+
+- **Uncoupled length.** KiCad takes all the track of the longer net minus the stretches where a segment of one net runs
+  parallel to one of the other with nothing between them, at any distance unless a `diff_pair_gap` rule bounds it; diagonal
+  fan out that is not parallel counts as uncoupled even when it is at the gap. Cuprum measures the gap along both nets and
+  compares it with the usual gap of the pair, so it needs no rule and does not call two tracks far apart coupled. The two
+  figures can differ by several millimetres, either way: compare them with the limit of the same tool.
+- **Branched nets.** KiCad's net length is all the copper of the net (and the pad-to-die of every pad on it), branches
+  included, unless a `fromTo()` rule picks two pads. Cuprum takes the path between pads, which is what delays the signal; a
+  branch is the stub check's to report.
+- **Vias.** KiCad adds the height of each via from the stackup to the net length; Cuprum does not. A pair whose two nets
+  change layers alike has the same mismatch either way, but the lengths read shorter than KiCad's.
 
 One finding per net and layer (plane) or per net or pair, with the places in `data.at`.
 
@@ -1167,9 +1185,10 @@ The other three are geometry on `BoardModel`, and also run on snapshots:
   under 0.01 mm thick (artifacts of fill and polygons) and tracks narrower than the minimum (DRC). KiCad's `copper_sliver`
   looks at zone angles with fixed tolerances and `connection_width` at necks between items; neither takes a fab width.
 - **Acid traps**: per net and layer, vertices of the union of tracks, pads and vias where the two sides, measured 0.05 mm
-  along the outline, close less than 80 degrees of bare board. Left out: wedges a pour of the net covers, and pairs of tracks
+  along the outline, close less than 80 degrees of bare board. Below about 45 degrees (44 in the code: a 45 degree entry is how boards
+  are routed, and the outline rounds) the finding of that net and layer is a warning, else an info. Left out: wedges a pour of the net covers, and pairs of tracks
   that meet outside pads and vias, which Track angles judges (with its exception for chamfered tees). No fab publishes a
-  figure; 80 is Cuprum's choice.
+  figure; 80 and 45 are Cuprum's choices.
 
 ## Thermal reliefs (checks/reliefs.py)
 
@@ -1202,28 +1221,35 @@ that are not in the schematic, and edge connector contacts are not terminations.
 
 | Between (nets A and B, either order) | Uncoated | Conformal coating |
 | --- | --- | --- |
-| termination and termination | A6 | A7 |
-| termination and any other copper of the other net | stricter of A6 and B2 | A7 |
-| other exposed copper and the other net | B2 | A5 (edge contacts: B2) |
-| both coppers under solder mask | B4 | B4 |
+| termination and termination | A7 | A6 |
+| termination and any other copper of the other net | stricter of A7 and B2 | A6 |
+| other exposed copper and the other net | B2 | B5 (edge contacts: B2) |
+| copper under solder mask and the other net | B4 | B4 |
 
-The second row takes the stricter column because the table names no column for a termination facing a conductor that is
-none: nothing that fails on the bare board passes there for being assembled. Between two terminations A6 replaces B2, and
-above 30 V it asks for less (60 V: 0.5 mm against 0.6 mm); below, for more (24 V: 0.25 mm against 0.1 mm).
+B4 applies wherever one of the two conductors is under the mask, on top of the row above; two exposed conductors are not
+judged by it (at 101-150 V it asks 0.8 mm, more than the 0.64 mm of B2). The second row takes the stricter column because
+the table names no column for a termination facing a conductor that is none: nothing that fails on the bare board passes
+there for being assembled. Between two terminations A7 replaces B2, and from 31 to 100 V it asks for less (60 V: 0.5 mm
+against 0.64 mm); at 30 V and below, for more (24 V: 0.25 mm against 0.1 mm).
 
-Values (mm) up to each voltage (DC or AC peak); above 500 V, the last column is added per volt over 500 to the 301-500 V
-value:
+Values (mm) up to each voltage (DC or AC peak) of IPC-2221C (December 2023); above 500 V, the last column is added per volt
+over 500 to the 301-500 V value:
 
 | | 15 | 30 | 50 | 100 | 150 | 170 | 250 | 300 | 500 | per V |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A5 | 0.13 | 0.13 | 0.13 | 0.13 | 0.4 | 0.4 | 0.4 | 0.4 | 0.8 | 0.00305 |
-| A6 | 0.13 | 0.25 | 0.4 | 0.5 | 0.8 | 0.8 | 0.8 | 0.8 | 1.5 | 0.00305 |
-| A7 | 0.13 | 0.13 | 0.13 | 0.13 | 0.4 | 0.4 | 0.4 | 0.8 | 0.8 | 0.00305 |
+| B1 | 0.05 | 0.05 | 0.1 | 0.1 | 0.2 | 0.2 | 0.2 | 0.2 | 0.25 | 0.0025 |
+| B2 | 0.1 | 0.1 | 0.64 | 0.64 | 0.64 | 1.25 | 1.25 | 1.25 | 2.5 | 0.005 |
+| B3 | 0.1 | 0.1 | 0.64 | 1.5 | 3.2 | 3.2 | 6.4 | 12.5 | 12.5 | 0.025 |
+| B4 | 0.075 | 0.075 | 0.3 | 0.3 | 0.8 | 0.8 | 0.8 | 0.8 | 1.6 | 0.00305 |
+| B5 | 0.075 | 0.075 | 0.13 | 0.13 | 0.4 | 0.4 | 0.4 | 0.4 | 0.8 | 0.00305 |
+| A6 | 0.13 | 0.13 | 0.13 | 0.13 | 0.4 | 0.4 | 0.4 | 0.4 | 0.8 | 0.00305 |
+| A7 | 0.13 | 0.25 | 0.4 | 0.5 | 0.8 | 0.8 | 0.8 | 0.8 | 1.5 | 0.00305 |
+| A8 | 0.13 | 0.25 | 0.8 | 1.0 | 1.6 | 1.6 | 1.6 | 1.6 | 3.0 | 0.0061 |
 
-The sources are cited at the top of the module; B1, B2 and B4 were checked against them too. Limits: pairs with 15 V or
-less between them are not judged (as on the bare board); A6 and B2 hold up to 3050 m and nothing here looks at the altitude
-(B3, the uncoated column above it, is not implemented); the coating is assumed to cover every termination; component bodies
-and lead shapes above the board are not modelled, only the copper.
+The sources are cited at the top of the module. Limits: pairs with 15 V or less between them are not judged (as on the bare
+board). B2 and A7 hold up to 3050 m: with `[insulation] altitude_m` above it, B3 replaces B2 (also under the screws, see
+"Mechanics") and A8 replaces A7; without an altitude, up to 3050 m is assumed and the provenance says so. The coating is
+assumed to cover every termination; component bodies and lead shapes above the board are not modelled, only the copper.
 
 ## Creepage and clearance (checks/creepage.py, iec60664.py, surface_path.py)
 
@@ -1247,9 +1273,10 @@ rests on the draft alone. Table numbers are those of the draft, with those of 20
 | Reinforced clearance | 5.2.5 (3.1.5) | impulse: next preferred value, 160 % of one outside the series; peak and temporary overvoltage: 160 % (from the draft, more than 2002 asks; for solid insulation the temporary one is twice, which is not checked) |
 | Altitude | A.2 | factor on the clearance; between rows, the upper one |
 | Creepage | F.5 (4), general columns | r.m.s. voltage, pollution degree, material group; linear between rows; at least the clearance (5.3.2.5) |
+| Rationalized mains voltage | F.3, F.4 (3a, 3b), column line to line | creepage only, basic and reinforced, not with `off_mains`: the r.m.s. voltage is the largest of the working voltage, its rationalized value and that of `mains_v` (230 V is read at 250 V) |
 | Reinforced creepage | 5.3.5 (3.2.3) | twice basic |
 | Grooves | 6.7 (4.2) | slots narrower than 0.25 / 1.0 / 1.5 mm (pollution degree 1 / 2 / 3), or a third of a clearance under 3 mm, are bridged |
-| Material groups | 5.3.2.4 (2.7.1.3) | CTI: I ≥ 600, II ≥ 400, IIIa ≥ 175, IIIb ≥ 100 |
+| Material groups | 5.3.2.4 (2.7.1.3) | CTI: I ≥ 600, II ≥ 400, IIIa ≥ 175, IIIb ≥ 100; IIIb in pollution degree 3 above 630 V is a warning (footnote of F.5) |
 
 **Paths** (`surface_path.py`). Faces are the two outer layers, their conductors the whole copper of each net. The clearance is
 the shortest way through the air, the creepage the shortest way over the surface: a shortest path over the visibility graph
@@ -1290,7 +1317,7 @@ is the same over `area`, leaving out the parts mounted on that heatsink; without
 hole. On the outer layers the copper of every other net is measured from a disc of `head_mm` around it (`head_mm` 0: from the
 hole), on inner layers from the hole. The voltage between is that of the net (`v_min` to `v_max`) against the screw: the net of
 the hole's pad when it has one, else `chassis_v` (0 V by default, said in the result and the provenance). Above 0 V the distance
-is that of IPC-2221B Table 6-1, B2 (uncoated: the solder mask under a screw head is not taken as insulation) or B1 inside. A
+is that of IPC-2221C Table 6-1, B2 (B3 above 3050 m; uncoated: the solder mask under a screw head is not taken as insulation) or B1 inside. A
 hole without a declared head is checked at the barrel alone and warned; a net without a voltage closer than 0.6 mm is warned.
 The hole is taken as round (a slot by its long side), and component bodies under a screw head are not looked at.
 
@@ -1307,7 +1334,9 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
 - **Values** (never `typ` for a rating, only `high` or `medium` confidence, the most conservative of the entries):
   `v_rated` from `vds_max`, `vceo_max` or `vr_max` (a TVS: only an entry that says VRWM; a zener: none) or `VIN_max` of a
   regulator; `p_rated_w` from `power_dissipation` or `PD`, leaving out the entries given for a case temperature or a heatsink;
-  `t_max_c` from `tj_max`; `theta_jc` (heatsinked parts) or `theta_jb` (the others), the highest.
+  `t_max_c` from `tj_max`; `theta_jc` (heatsinked parts) or `theta_jb` (the others), the highest among the entries whose condition names the
+  package of the footprint (SOT-223, TO-252 = DPAK, TO-263 = D2PAK, SOIC, …). When none does, the highest of all, and the
+  citation and the report say to check it.
 - **Writing**: values go to `[parts.REF]` as `proposed`, with `cite.<key>` (manufacturer, part number, revision, page,
   section, parameter, conditions, confidence, file). A key that `cuprum.toml` has, or that the symbol gives (a field, or a
   rating in its value), is kept and the difference reported. Changing a value drops its citation.
@@ -1362,7 +1391,8 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   The copper self-heating is the linear solve with the final pass's coefficient of each cell held and only the copper's
   sources.
   **Two-resistor packages** (JEDEC JESD15-3, #53): a part on the board (not heatsinked) with θjb > 0 (junction to board,
-  measured as in JESD51-8) and θjc (junction to the top of the case) is a node of its own with its power: θjb to the
+  measured as in JESD51-8; also of a part with an exposed pad: the model is built of θJB and θJC(top), and θJC(bot), to
+  the pad on a cold plate, is not its board resistance — TI SPRA953 §2.4 and §4, ROHM 62AN156E) and θjc (junction to the top of the case) is a node of its own with its power: θjb to the
   cells under its pads, shared evenly (so the board end is their mean), and θjc in series with the case's convection and
   radiation to the ambient. The case is the box of the footprint's fabrication layer drawings (`Footprint.fab_box`); its
   top loses heat by the same law and coefficients as a cell of that face, at its own temperature, and the board area
@@ -1370,13 +1400,16 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   through θjb, said in a warning). The part's data has `t_junction`, `t_case`, `to_board_w`, `to_air_w`; the balance
   has `out.part_cases`. Assumptions: a boxy package of emissivity like the board's (not right for a bare metal lid), no
   heat from the case sides or the leads of their own, and the two-resistor model itself, which JEDEC gives as an
-  approximation whose error grows when the board or the air differ much from the test conditions. Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
+  approximation whose error grows when the board or the air differ much from the test conditions. JESD51-8 reads the board
+  1 mm from the package, Cuprum joins θjb to the cells under the pads, so some board conduction is likely counted twice
+  and a junction over an exposed pad reads hot (not quantified). Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
   spread over the cells of their pads on the layers they touch, plus the lateral copper loss per cell of every case of
   the scenario from the DC solver, plus the loss of every via barrel segment (g·ΔV², `segment_loss_w` of the DC
   result), half to each of the two layers it joins in the via's cell. Two passes: the DC cases
   are re-solved with `rho(T) = rho20·(1 + 0.00393·(T − 20))` from the first temperature map (the DC grid is sampled
   from the thermal one; barrels at the mean of their two layers there), the loss change is reported, and the network is solved again. Direct solve
-  (`splu`), multigrid-preconditioned CG (pyamg) above 100 k nodes (400 k in dc.py). Output per scenario: temperature per cell and layer, board
+  (`splu`), multigrid-preconditioned CG (pyamg) above 100 k nodes (400 k in dc.py). The thermal matrices of one network differ only in
+  the face losses, so the multigrid of the first serves the Newton steps and the self-heating solve, in single precision. Output per scenario: temperature per cell and layer, board
   temperature per part (maximum over its pad cells), hottest point, total heat in, and an energy balance of the final
   pass: `ThermalResult.balance()` (also `summary()["balance"]`), in watts. `in` = parts + copper (sheets) + via_barrels, the last two adding up to `loss2_w - lost_w` (or `loss1_w` without a
   second pass), `solver_in` = the heat the solver really put on the nodes and `unplaced` = `in_total - solver_in` (about 0: a part or copper

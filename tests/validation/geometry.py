@@ -306,15 +306,15 @@ def courtyards(Row, tmp):
 
 # ---------------------------------------------------------------- differential pairs
 def _kicad_lengths(pcb, nets):
-    """({net: mm}, uncoupled mm or None) from KiCad's length and uncoupled length rules, without via height and pad-to-die
-    lengths, which Cuprum does not count."""
+    """({net: mm}, uncoupled mm or None) from KiCad's length and uncoupled length rules, with pad-to-die lengths as Cuprum
+    counts them, and without via height, which it does not."""
     rules = "".join(f'(rule "L{i}" (constraint length (max 0.001mm)) (condition "A.NetName == \'{K.quoted(n)}\'"))\n'
                     for i, n in enumerate(nets))
     rules += ('(rule "u" (constraint diff_pair_gap (min 0.01mm) (opt 0.2mm) (max 5mm)) (constraint diff_pair_uncoupled '
               '(max 0.0001mm)) (condition "A.inDiffPair(\'*\')"))\n')
     lengths, uncoupled = {}, None
     for v in K.drc(pcb, rules, severities={"length_out_of_range": "error", "diff_pair_uncoupled_length_too_long": "error"},
-                   constraints={"use_height_for_length_calcs": False}, flags=("--all-track-errors",), die_lengths=False):
+                   constraints={"use_height_for_length_calcs": False}, flags=("--all-track-errors",)):
         if v["type"] == "length_out_of_range":
             lengths[nets[int(K.rule_of(v)[1:])]] = K.actual(v)
         elif v["type"] == "diff_pair_uncoupled_length_too_long":
@@ -354,7 +354,7 @@ not compared, or is prepared so that it means the same:
 
 - Clearance: gaps with pour on both sides are not asked (on `Load` KiCad says 0.713 and 0.741 mm between two fills made
   0.700 mm apart, which is the clearance of the zone and what Cuprum measures); footprint and pad local clearances are removed from the copy (no rule judges such a pad). The columns of
-  IPC-2221B for exposed copper and terminations have no counterpart in KiCad: only the distances are compared.
+  IPC-2221 for exposed copper and terminations have no counterpart in KiCad: only the distances are compared.
 - Creepage: KiCad 10.0.9 measures on one face at a time (no path over an edge or the wall of a slot), counts floating copper
   between the two sides as insulation or finds no path (IEC 60664-1 subtracts it), and its minimum groove width had no
   effect on the result (it does not bridge a slot of 0.8 mm at 1 mm). No comparison covers those three.

@@ -129,7 +129,8 @@ class NetTracks:
             path.append(other)
 
     def longest(self):
-        """Millimetres along the copper between the two pads farthest apart, or None when no two are joined by tracks."""
+        """Millimetres between the two pads farthest apart, along the copper and inside their packages (pad-to-die), or None
+        when no two are joined by tracks."""
         ends = [("pad", i) for i, nodes in self.pad_nodes.items() if nodes]
         best = None
         for i, start in enumerate(ends):
@@ -145,7 +146,8 @@ class NetTracks:
                         dist[other] = d + step
                         count += 1
                         heapq.heappush(queue, (d + step, count, other))
-            found = [dist[e] for e in ends[i + 1:] if e in dist]
+            die = self.pads[start[1]].die_mm
+            found = [dist[e] + die + self.pads[e[1]].die_mm for e in ends[i + 1:] if e in dist]
             best = max(found + ([best] if best is not None else []), default=None)
         return best
 

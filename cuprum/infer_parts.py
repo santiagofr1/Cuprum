@@ -30,6 +30,7 @@ class PartInfo:
     num: float = None
     lib: str = ""                                    # 'Device C': library and symbol name
     pins: List[tuple] = field(default_factory=list)  # (pin, net)
+    dnp: bool = False                                # not fitted
     candidate: bool = False
     why_candidate: str = ""
     power_w: Value = field(default_factory=Value)
@@ -65,7 +66,8 @@ def infer_parts(board, nl, inf) -> Dict[str, PartInfo]:
         value = comp.value if comp else fp_b.get("value", "")
         fpname = (comp.footprint if comp and comp.footprint else fp_b.get("fpid", ""))
         lib = f"{comp.lib} {comp.part}" if comp else ""
-        p = PartInfo(ref, value, fpname, role=_role(ref, value, lib), fields=dict(comp.fields) if comp else {}, lib=lib)
+        p = PartInfo(ref, value, fpname, role=_role(ref, value, lib), fields=dict(comp.fields) if comp else {}, lib=lib,
+                     dnp=bool(comp and comp.dnp))
         m = re.search(r"(0201|0402|0603|0805|1206|1210|2010|2512)", fpname)
         p.package = m.group(1) if m else ""
         p.num = parse_value(value) if p.role in ("resistor", "capacitor", "inductor") else None
@@ -177,6 +179,24 @@ def pad_currents(ref, currents):
 def through_current(ref, currents) -> float:
     """Current through a part: the largest |injection| at any of its pads (0 when no case touches it)."""
     return max((abs(v) for v in pad_currents(ref, currents).values()), default=0.0)
+
+
+def rail_power(part, nets):
+    """(V²/R of a resistor between a power rail and a ground net of known voltages, the rail), else (missing, None). `nets`
+    is {name: net of the merged configuration}. The ground is taken at 0 V when no voltage is stated for it."""
+    on = sorted({net for _pin, net in part.pins})
+    if part.dnp or part.role != "resistor" or not part.num or part.num <= 0 or len(part.pins) != 2 or len(on) != 2:
+        return Value(), None
+    by_kind = {nets[n]["kind"]["value"]: n for n in on if n in nets}
+    rail, ground = by_kind.get("power"), by_kind.get("ground")
+    if rail is None or ground is None or nets[rail]["v_max"]["value"] is None:
+        return Value(), None
+    high, low = (nets[rail]["v_max"], nets[rail]["v_min"]), (nets[ground]["v_max"], nets[ground]["v_min"])
+    v = max(abs(high[0]["value"] - (low[1]["value"] or 0)), abs((low[0]["value"] or 0) - (high[1]["value"] or 0)))
+    if not v:
+        return Value(), None
+    return Value(v ** 2 / part.num, "inferred", f"V²/R: {fmt(v)} V from {rail} (v_max {high[0]['source']}) to {ground} "
+                                               f"across {part.value}"), rail
 
 
 def part_power(inf, ref, currents) -> Value:

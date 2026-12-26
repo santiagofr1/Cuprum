@@ -112,3 +112,13 @@ dropped. `net()`, `part()`, copper, tracks and vias still see the whole board.
 - A rule is not run in the worst case of `[corners]`.
 - Saving a rule file does not start a run by itself under "Run on save"; the next run sees it (and asks for trust again).
 - Trusted rules need Linux, macOS or the Docker image, like the rest of Cuprum's external tools.
+
+## Thresholds of the built-in heuristics
+
+No fab or standard publishes these; they are Cuprum's choices. They are fixed (no `cuprum.toml` key): to judge a board by
+other figures, write a rule, or leave nets out with `[filters."CHECK.ID"]`.
+
+| Check | Threshold |
+| --- | --- |
+| `integrity.acid_traps` | A wedge of bare board sharper than 80 degrees, where a track meets a pad, a via or a track of its net, is a trap. It is a warning below about 45 degrees (44 in the code, so that the common 45 degree entry does not warn) and an info from there up to 80. |
+| `emc.returnpath` | A gap is 0.5 mm or more of track without plane under it. When the reference plane covers less than half of the tracks of a net on a layer, the finding says that there is no reference plane. |

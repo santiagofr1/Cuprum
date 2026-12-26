@@ -177,7 +177,7 @@ Unknown keys are errors for `validate`. Where Cuprum can take a value from a sym
 | --- | --- | --- | --- |
 | `power_w` | number ≥ 0 | Power the part dissipates, W. | Datasheet: supply current times voltage, I² R_DS(on) plus switching loss, or the part's own figure. Left out, Cuprum computes shunts, diodes, linear regulators and the power tree. |
 | `heatsink` | true \| false | The part sheds its heat on a heatsink, not into the board. | Mechanical design: ask the user. |
-| `theta_jb` | number ≥ 0 | Thermal resistance junction to board, K/W; 0 reports the board temperature only. | Datasheet, "Thermal information": R_θJB (junction to board). |
+| `theta_jb` | number ≥ 0 | Thermal resistance junction to board, K/W; 0 reports the board temperature only. | Datasheet, "Thermal information": R_θJB (junction to board), of the part's package. With an exposed pad too: R_θJB, not R_θJC(bot), which is measured to the pad on a cold plate, without a board. |
 | `theta_jc` | number ≥ 0 | Thermal resistance junction to case, K/W: of a heatsinked part, to the face on the heatsink; of one on the board with θjb, to the top of the case (two-resistor model). | Datasheet: R_θJC. On a heatsink, of the face on the heatsink (bottom or top); on the board, R_θJC(top). |
 | `theta_cs` | number ≥ 0 | Thermal resistance case to heatsink (interface), K/W. | Datasheet of the thermal pad or paste: its thermal resistance for the contact area. |
 | `sink` | text | Name of its heatsink; absent: one of its own, named after the ref. | Mechanical design: parts bolted to the same heatsink use the same name. |

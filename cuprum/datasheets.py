@@ -120,8 +120,52 @@ def _value_of(key, entry):
     return high
 
 
-def pick(data, key, heatsinked):
-    """(value, parameter, SpecValue) of the most conservative entry, or None; and whether low confidence ones were left out."""
+# ---- the package a thermal resistance is of ----
+FAMILIES = {"SO": "SOIC", "DPAK": "TO252", "D2PAK": "TO263", "DDPAK": "TO263", "MSOP": "VSSOP"}
+PACKAGE = re.compile(r"""(?<![A-Z0-9])(?:
+    (?P<dpak>D2-?PAK|DDPAK|DPAK)
+  | (?P<outline>SOT|TO|SC)-?\ ?(?P<number>\d+)(?P<full>FP|F)?(?:(?:-|\ ?\()(?P<pins>\d+)(?![\d.])\)?)?
+  | (?P<ic>SOIC|SOP|SO|HTSSOP|TSSOP|HVSSOP|VSSOP|MSOP|SSOP|WSON|VSON|SON|WQFN|VQFN|QFN|DFN|LQFP|TQFP|HTQFP)
+    (?:(?:-|\ ?\()(?P<leads>\d+)(?![\d.])\)?)?
+)(?![A-Z0-9])""", re.X)
+
+
+def packages(text):
+    """{(family, pins or None)} of the packages a text names."""
+    found = set()
+    for m in PACKAGE.finditer(str(text or "").upper().replace("_", " ")):
+        pins = m["leads"]
+        if m["dpak"]:
+            family = m["dpak"].replace("-", "")
+        elif m["ic"]:
+            family = m["ic"]
+        else:
+            family = m["outline"] + m["number"] + ("F" if m["full"] else "")
+            # of a part with a tab, documents and footprints count the pins differently; of a SOT-23 they tell packages apart
+            pins = (m["pins"] or "3") if family == "SOT23" else None
+        found.add((FAMILIES.get(family, family), pins and int(pins)))
+    return found
+
+
+def _same(a, b):
+    return a[0] == b[0] and (a[1] is None or b[1] is None or a[1] == b[1])
+
+
+def _of_package(found, footprint):
+    """(the entries of the package of the footprint, note). All of them, with a note that says why, when it cannot be told."""
+    named = [(packages(f"{f[2].get('condition')} {f[2].get('notes')}"), f) for f in found]
+    part = packages(str(footprint).split(":")[-1])
+    mine = [f for said, f in named if any(_same(a, b) for a in said for b in part)]
+    if mine:
+        return mine, ""
+    if not any(said for said, _ in named) and len({f[0] for f in found}) < 2:
+        return found, ""
+    return found, "package of the part not matched in the datasheet, the highest value is taken: check it"
+
+
+def pick(data, key, heatsinked, footprint=""):
+    """(value, parameter, SpecValue, note) of the most conservative entry, or None; and whether low confidence ones were left
+    out. Of a thermal resistance only the entries of the package of `footprint` count; the note says when they cannot be told."""
     found, doubtful = [], False
     for name, entry in _candidates(data, key, heatsinked):
         value = _value_of(key, entry)
@@ -133,8 +177,11 @@ def pick(data, key, heatsinked):
         found.append((value, name, entry))
     if not found:
         return None, doubtful
+    note = ""
+    if key.startswith("theta"):
+        found, note = _of_package(found, footprint)
     worst = max if key.startswith("theta") else min
-    return worst(found, key=lambda f: f[0]), doubtful
+    return (*worst(found, key=lambda f: f[0]), note), doubtful
 
 
 def citation(path, data, name, entry, pdf):
@@ -186,12 +233,12 @@ def collect(folder, netlist, inferred, declared):
         heatsinked = config.is_heatsinked(declared, ref, part)
         found_any = False
         for key in KEYS:
-            found, doubtful = pick(data, key, heatsinked)
+            found, doubtful = pick(data, key, heatsinked, part.footprint)
             if found is None:
                 if doubtful:
                     left.append(f"{ref} {key}: only low confidence values, check the datasheet")
                 continue
-            value, name, entry = found
+            value, name, entry, note = found
             found_any = True
             kept = getattr(mine, key) if mine is not None else None
             where = "cuprum.toml"
@@ -203,7 +250,9 @@ def collect(folder, netlist, inferred, declared):
                 continue
             table = write.setdefault(ref, {"cite": {}})
             table[key] = value
-            table["cite"][key] = citation(path, data, name, entry, pdf)
+            table["cite"][key] = citation(path, data, name, entry, pdf) + (f"; {note}" if note else "")
+            if note:
+                left.append(f"{ref} {key}: {note}")
         if not found_any:
             left.append(f"{ref}: {path.name} has no rating that can be used")
         if isinstance(data.get("transistor"), dict) and not (mine is not None and mine.soa):

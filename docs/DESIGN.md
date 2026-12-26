@@ -1367,7 +1367,8 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   The copper self-heating is the linear solve with the final pass's coefficient of each cell held and only the copper's
   sources.
   **Two-resistor packages** (JEDEC JESD15-3, #53): a part on the board (not heatsinked) with θjb > 0 (junction to board,
-  measured as in JESD51-8) and θjc (junction to the top of the case) is a node of its own with its power: θjb to the
+  measured as in JESD51-8; also of a part with an exposed pad: the model is built of θJB and θJC(top), and θJC(bot), to
+  the pad on a cold plate, is not its board resistance — TI SPRA953 §2.4 and §4, ROHM 62AN156E) and θjc (junction to the top of the case) is a node of its own with its power: θjb to the
   cells under its pads, shared evenly (so the board end is their mean), and θjc in series with the case's convection and
   radiation to the ambient. The case is the box of the footprint's fabrication layer drawings (`Footprint.fab_box`); its
   top loses heat by the same law and coefficients as a cell of that face, at its own temperature, and the board area
@@ -1375,7 +1376,9 @@ project) write to `cuprum.toml` what the kicad-happy `datasheets` skill left in 
   through θjb, said in a warning). The part's data has `t_junction`, `t_case`, `to_board_w`, `to_air_w`; the balance
   has `out.part_cases`. Assumptions: a boxy package of emissivity like the board's (not right for a bare metal lid), no
   heat from the case sides or the leads of their own, and the two-resistor model itself, which JEDEC gives as an
-  approximation whose error grows when the board or the air differ much from the test conditions. Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
+  approximation whose error grows when the board or the air differ much from the test conditions. JESD51-8 reads the board
+  1 mm from the package, Cuprum joins θjb to the cells under the pads, so some board conduction is likely counted twice
+  and a junction over an exposed pad reads hot (not quantified). Heat: part `power_w` (any provenance but missing; heatsink parts are left out and listed)
   spread over the cells of their pads on the layers they touch, plus the lateral copper loss per cell of every case of
   the scenario from the DC solver, plus the loss of every via barrel segment (g·ΔV², `segment_loss_w` of the DC
   result), half to each of the two layers it joins in the via's cell. Two passes: the DC cases

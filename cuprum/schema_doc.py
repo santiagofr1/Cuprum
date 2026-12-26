@@ -80,7 +80,8 @@ WHERE = {
         "power_w": "Datasheet: supply current times voltage, I² R_DS(on) plus switching loss, or the part's own figure. Left out, "
                    "Cuprum computes shunts, diodes, linear regulators and the power tree.",
         "heatsink": "Mechanical design: ask the user.",
-        "theta_jb": "Datasheet, \"Thermal information\": R_θJB (junction to board).",
+        "theta_jb": "Datasheet, \"Thermal information\": R_θJB (junction to board), of the part's package. With an exposed pad "
+                    "too: R_θJB, not R_θJC(bot), which is measured to the pad on a cold plate, without a board.",
         "theta_jc": "Datasheet: R_θJC. On a heatsink, of the face on the heatsink (bottom or top); on the board, R_θJC(top).",
         "theta_cs": "Datasheet of the thermal pad or paste: its thermal resistance for the contact area.",
         "sink": "Mechanical design: parts bolted to the same heatsink use the same name.",
